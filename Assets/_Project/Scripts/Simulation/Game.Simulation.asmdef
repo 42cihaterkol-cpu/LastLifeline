@@ -1,0 +1,16 @@
+{
+    "name": "Game.Simulation",
+    "rootNamespace": "",
+    "references": [
+        "GUID:353ebb197b8103c46a001f93de6d700a"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": true
+}
