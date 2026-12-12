@@ -8,6 +8,7 @@
   2. **Navigasyon & Rota Planlama:** Yıldız haritasında güvenli (uzun, düşük riskli) veya kestirme (kısa, yüksek riskli) hat seçimi; Undo/Redo hamle geçmişi ve optimal rota önerisi.
   3. **Yolculuk (Sefer & Hayatta Kalma):** Telsiz sinyalleri, asteroid/korsan dalgaları, darbede arka bölme kopması, takiyon motoruyla son 10 saniyeyi geri sarma ve kopan bölmeye yeniden kenetlenme.
   4. **Galaktik Pazar & Geliştirme:** Kargoları fiyat, kütle ve nadirlik kriterlerine göre sıralayıp satma; motor, kalkan ve modülleri güçlendirme.
+- **Hat / Koridor Hareket Kuralı:** Oyunda 360 derece serbest yönelimli uzay uçuşu **yoktur**; tren rayı mantığında olduğu gibi oyuncu Yıldız Haritası'nda rotayı belirler ve mekik yolculuk sırasında yalnızca seçili rota hattı (koridor) üzerinde ileri-geri itici kontrolüyle hareket eder, kendi başına rotadan çıkamaz. Bölme koptuğunda da aynı hat üzerinde geri giderek yeniden kenetlenir. *(Not: Sprint 1'deki ilk `ShipFlightSimulation` prototipi temel itici ivmelenmesi ve sönümleme fiziğini doğrulamak için yazılmıştır; StarMap rota hattı eklendiğinde dönüş ekseni kapatılarak hat-kilitli harekete geçilecektir.)*
 - **Birincil Kaynaklar:** Proje kökündeki `Docs/` klasöründe bulunan dokümanlar bağlayıcı kurallardır. Yeni bir özelliğe başlamadan önce ilgili sprint ve veri yapısı kurallarını buradan doğrula:
   - `Docs/Star Caravan — Oyun Tasarım ve Teknik Mimari Dokümanı (GDD).pdf`
   - `Docs/gd-week4-ProjectPresentation_88986e37dfca2db2400a63ed11a9212e.pdf`
@@ -117,10 +118,9 @@ Bağımlılıklar yalnızca yukarıdan aşağıya tek yönlü akar:
 
 ### Mevcut İlerleme (Checkpoint)
 - **TAMAMLANDI (Bölüm 0):** Git + Git LFS kurulumu, `_Project` klasör iskeleti, 4 `.asmdef` dosyası (`Collections`, `Simulation`, `Runtime`, `Tests.EditMode`) ve `ArchitectureSanityTests` yeşil tik ile doğrulandı.
-- **AKTİF AŞAMA (Sprint 1):** İskelet & Temel Uçuş.
-  1. `Game.Tests.EditMode` altında hazır koleksiyon, sıralama ve LINQ kullanımını denetleyen `BannedApiTests.cs` yazılacak.
-  2. `Game.Collections` altında `ArrayStack<T>` ve `RingQueue<T>` (dairesel kuyruk) sıfırdan yazılacak ve sınır durum testleri eklenecek.
-  3. Ardından `Game.Simulation` ve `Game.Runtime` üzerinde temel mekik itici/hareket kontrolüne geçilecek.
+- **TAMAMLANDI (Sprint 1):** İskelet & Temel Uçuş.
+  - `BannedApiTests`, `ArrayStack<T>`, `RingQueue<T>` (iptal bayrağıyla atlama), `ShipFlightSimulation`, `ShipController`, `DefaultShipFlightConfig`, `Ship_Hull` prefab ve `SectorFlight` sahnesi tamamlandı ve Unity Test Runner'da yeşil tik ile doğrulandı.
+- **SIRADAKİ AŞAMA (Kullanıcı Onayıyla — Sprint 2):** Modüler Gövde Zinciri (`DoublyLinkedList<T>` — `AddLast`, `InsertAfter`, `Remove`, `SplitAfter`, `Concat`, `Reverse` + sınır durum testleri ve `ShipChain`).
 
 ## 8. Çalışma ve İletişim Kuralları
 - Küçük, doğrulanabilir adımlarla ilerle; her veri yapısından sonra Unity Test Runner'da yeşil tik onayı bekle.

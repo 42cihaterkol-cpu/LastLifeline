@@ -3,7 +3,8 @@
     "rootNamespace": "",
     "references": [
         "GUID:353ebb197b8103c46a001f93de6d700a",
-        "GUID:510289a8667ac6c4eba18c0d4345ea3b"
+        "GUID:510289a8667ac6c4eba18c0d4345ea3b",
+        "Unity.InputSystem"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
