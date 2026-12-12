@@ -1,0 +1,127 @@
+# PROJE ANAYASASI: STAR CARAVAN: BIO-LOGISTICS (UNITY-101)
+
+## 1. Proje Özeti ve Referans Dokümanlar
+- **Oyun:** Star Caravan: Bio-Logistics (Unity 6 LTS, URP, C#, PC öncelikli + Steam Deck; 3D İzometrik Uzay Lojistiği, Ticaret, Rota Planlama ve Hayatta Kalma).
+- **Temel Felsefe:** Oyuncunun etkileşime girdiği her oyun mekaniği, arka planda sıfırdan yazılmış, Unity motorundan tamamen bağımsız (`noEngineReferences: true`) saf C# veri yapılarına dayanır.
+- **Temel Oyun Döngüsü (Core Loop — 4 Faz):**
+  1. **İstasyon (Kenetlenme & Yükleme):** Kuyruktan kolonist/bilim insanı alımı, biyolojik kargo yükleme, yeni modül (kargo, kalkan, taret) ekleme.
+  2. **Navigasyon & Rota Planlama:** Yıldız haritasında güvenli (uzun, düşük riskli) veya kestirme (kısa, yüksek riskli) hat seçimi; Undo/Redo hamle geçmişi ve optimal rota önerisi.
+  3. **Yolculuk (Sefer & Hayatta Kalma):** Telsiz sinyalleri, asteroid/korsan dalgaları, darbede arka bölme kopması, takiyon motoruyla son 10 saniyeyi geri sarma ve kopan bölmeye yeniden kenetlenme.
+  4. **Galaktik Pazar & Geliştirme:** Kargoları fiyat, kütle ve nadirlik kriterlerine göre sıralayıp satma; motor, kalkan ve modülleri güçlendirme.
+- **Birincil Kaynaklar:** Proje kökündeki `Docs/` klasöründe bulunan dokümanlar bağlayıcı kurallardır. Yeni bir özelliğe başlamadan önce ilgili sprint ve veri yapısı kurallarını buradan doğrula:
+  - `Docs/Star Caravan — Oyun Tasarım ve Teknik Mimari Dokümanı (GDD).pdf`
+  - `Docs/gd-week4-ProjectPresentation_88986e37dfca2db2400a63ed11a9212e.pdf`
+
+## 2. Klasör Yapısı ve Katmanlı Mimari (`.asmdef` Sınırları)
+
+```text
+Assets/_Project/
+├── Art/ & Audio/          # 3D modeller, materyaller, efektler, sesler
+├── Data/                  # ScriptableObject varlıkları (ModuleDefinition, CargoDefinition, SectorData)
+├── Prefabs/               # Ship_Hull, Module_Cargo, Module_Shield, Module_Turret
+├── Scenes/                # Boot, StarMap, SectorFlight, Station
+├── Scripts/
+│   ├── Collections/       # [Game.Collections] Saf C# (noEngineReferences: true)
+│   ├── Simulation/        # [Game.Simulation] Saf C# (noEngineReferences: true)
+│   ├── Runtime/           # [Game.Runtime] MonoBehaviour köprüleri, Input, Kamera, Görselleştirme
+│   └── Editor/            # Özel editör araçları
+└── Tests/
+    ├── EditMode/          # [Game.Tests.EditMode] Saf C# veri yapıları, sınır durumları ve BannedApiTests
+    └── PlayMode/          # Sahne geçişleri, fizik senkronizasyonu ve ChronoDrive geri sarma tutarlılığı
+```
+
+Bağımlılıklar yalnızca yukarıdan aşağıya tek yönlü akar:
+- `Assets/_Project/Scripts/Collections` (`Game.Collections.asmdef`): **Saf C#** (`noEngineReferences: true`). Özel veri yapıları (`ArrayStack<T>`, `RingQueue<T>`, `DoublyLinkedList<T>`, `MinHeap<T, P>`, sıralama algoritmaları). Hiçbir katmana bağımlı olamaz.
+- `Assets/_Project/Scripts/Simulation` (`Game.Simulation.asmdef`): **Saf C#** (`noEngineReferences: true`). Yalnızca `Game.Collections` referansı alabilir. Oyun kuralları (`ShipChain`, `DockQueue`, `RouteEditHistory`, `ChronoDrive`, `MarketBoard`, `AutoLoader`, `EventScheduler`, `RoutePlanner`).
+- `Assets/_Project/Scripts/Runtime` (`Game.Runtime.asmdef`): Unity motoruna bağımlı katman (`Game.Collections` + `Game.Simulation` referanslı). Yalnızca girdi alma, görselleştirme, `MonoBehaviour` yaşam döngüsü ve `ScriptableObject` verilerini saf C# `struct` olarak `Simulation` katmanına aktarma işini yapar.
+- `Assets/_Project/Scripts/Editor`: Özel Unity Editor araçları ve pencere uzantıları.
+- `Assets/_Project/Tests/EditMode` (`Game.Tests.EditMode.asmdef`): Saf C# birim testleri ve `BannedApiTests`.
+- `Assets/_Project/Tests/PlayMode`: Sahne geçişleri, fizik senkronizasyonu ve `ChronoDrive` geri sarma tutarlılık testleri.
+
+## 3. Altı Temel Mühendislik Kuralı (İhlal Edilemez)
+1. **Hazır Koleksiyon ve Sıralama Yasağı:** `Game.Collections` ve `Game.Simulation` katmanlarında `System.Collections.Generic` içindeki `Stack`, `Queue`, `LinkedList`, `PriorityQueue` ile `List.Sort`, `Array.Sort`, `OrderBy` ve `System.Linq` kullanımı **KESİNLİKLE YASAKTIR**. Tüm yapılar ve sıralamalar sıfırdan yazılır; `BannedApiTests` bunu otomatik denetler. Sıralama algoritması seçimi ve gerekçesi PR açıklamasında belirtilir.
+2. **Saf C# Çekirdek:** `Game.Collections` ve `Game.Simulation` içine `using UnityEngine;` veya `using UnityEditor;` eklenemez (`noEngineReferences: true`). EditMode testleri saniyeler/milisaniyeler içinde çalışır.
+3. **İnce MonoBehaviour Katmanı:** `Game.Runtime` bileşenleri yalnızca kullanıcı girdisi, görselleştirme ve Unity yaşam döngüsü köprüsüdür; oyun matematiği veya veri yapısı algoritması barındırmaz.
+4. **Zero-GC Hedefi:** `Update` ve `FixedUpdate` döngülerinde bellek tahsisi (`new`), LINQ, boxing veya string birleştirme yapılmaz.
+5. **Veri Odaklı Tasarım (`ScriptableObject`):** Statik tanımlar (`ModuleDefinition`, `CargoDefinition`, `SectorData`, dalga tanımları) `Assets/_Project/Data/` altında `public sealed class ... : ScriptableObject` (`[CreateAssetMenu]`, `[SerializeField, Min(...)] private` alanlar, salt-okunur property) olarak tutulur. **KRİTİK UYARI:** Play Mode'da bir `ScriptableObject` üzerine yazılan değerler kalıcı olur (persist); bu yüzden çalışma zamanı durumları **asla** `ScriptableObject` üzerinde tutulmaz, her zaman ayrı saf C# `struct` (örn. `ModuleState`) içinde saklanır.
+6. **Testsiz Birleştirme Yok (Definition of Done):** Her veri yapısı ve simülasyon PR'ı şu dört şartla teslim edilir:
+   - Sınır durumlarını (boş/dolu kapasite, wrap-around + grow sıra koruması, tek eleman, referans temizliği) kapsayan yeşil NUnit testleri.
+   - `/// <summary>` içinde **Big-O** zaman ve alan karmaşıklığı notu.
+   - Zero-GC doğrulaması.
+   - **Unity Profiler** kaydı/görüntüsü.
+
+## 4. Unity Temelleri, Yaşam Döngüsü ve Performans Kuralları
+
+### Bileşen ve Prefab Tasarımı
+- **Kalıtım yerine bileşim (Composition before inheritance):** Davranışları küçük, tek sorumluluklu bileşenlere böl; derin sınıf hiyerarşilerinden kaçın.
+- **Prefab ve Prefab Variants:** `Module_Cargo`, `Module_Shield`, `Module_Turret` gibi türleri ortak taban prefab'dan (`Module_Base` / `Ship_Hull`) türet; sahnelerde manuel kopya bırakma.
+- **`[SerializeField] private`:** Inspector'a açılacak alanları `public` yapmak yerine `[SerializeField] private` tanımla; kapsüllemeyi koru.
+- **Referansları tek seferde önbellekle:** `GetComponent` çağrısını yalnızca `Awake` içinde yapıp alanda sakla; `Update` içinde asla `GetComponent` veya `Find` çağırma.
+
+### Yaşam Döngüsü (Lifecycle) Sorumlulukları
+- `Awake`: Kendi bileşen referanslarını (`GetComponent`) al ve önbellekle.
+- `OnEnable`: Event aboneliklerini başlat (örn. telsiz/sinyal akışı).
+- `Start`: Diğer nesnelere erişim.
+- `FixedUpdate`: Fizik (sabit 50 Hz) ve `ChronoDrive` snapshot kaydı.
+- `Update`: Girdi (input) ve oyun mantığı.
+- `LateUpdate`: Kamera ve gövdeyi takip eden modül görselleri.
+- `OnDisable`: Event aboneliklerini kapat (`OnEnable` / `OnDisable` her zaman eşli kullanılır).
+- `OnDestroy`: Son temizlik.
+
+### Performans Kuralları ("Her karede çalışan hiçbir şey bedava değildir")
+| Kaçın (Yasak) | Tercih Et | Oyundaki Yeri |
+| :--- | :--- | :--- |
+| `Update` içinde `GetComponent`, `Find` | `Awake` içinde tek seferde al, alanda sakla | `ShipFollowView` |
+| Her karede `new`, LINQ, string birleştirme | Önceden ayrılmış diziler, `struct`, `StringBuilder` | `ChronoDrive` |
+| Sık `Instantiate` / `Destroy` döngüsü | `ArrayStack<T>` tabanlı `ObjectPool` | `ObjectPool` (mermi/asteroid) |
+| `Physics.RaycastAll` | `Physics.RaycastNonAlloc` + önceden ayrılmış dizi | Taret / düşman nişan alma |
+| `SendMessage`, string tabanlı event | C# `event` ve doğrudan referanslar | Telsiz / sinyal akışı |
+| Tahmine dayalı optimizasyon | Önce **Unity Profiler** ile ölç, sonra değiştir | Her sprint sonunda zorunlu |
+
+## 5. Veri Yapısı Sözleşmeleri, Sıralama Stratejisi ve Performans Hedefleri
+- **`ArrayStack<T>` (`RouteEditHistory`, `UIScreenStack`, `ObjectPool`):** `Push`, `Pop`, `TryPop`, `Peek`, `Clear` (`Pop` ve `Clear` sırasında referans temizliği). Command deseninde (`INavigationCommand`: `Do`, `Undo`, `Redo`) yeni `Do` çağrısında `_redo.Clear()` uygulanır. **Hedef:** 200 adım geri alma, harita/rota durumunu başlangıç haline birebir döndürmelidir.
+- **`RingQueue<T>` (`DockQueue`, telsiz mesajları, asteroid/düşman dalgaları, BFS):** `_head`, `_tail`, `_count` indisli dairesel tampon. Dolduğunda 2x `Grow()` ile genişler (wrap-around sırasını koruyarak). **`Dequeue` sırasında `_buffer[_head] = default;` ile referans serbest bırakılır.** Bekleme süresi dolan yolcular iptal bayrağı alır ve `Dequeue` sırasında atlanır.
+- **`DoublyLinkedList<T>` (`ShipChain`):** `Head`, `Tail`, `Count`; `AddLast`, `InsertAfter`, `Remove` O(1); `SplitAfter` (darbede bölme kopması), `Concat` (yeniden kenetlenme), `Reverse` (yön değiştirme). Modül takibi `LateUpdate` içinde `Prev` bağlantısıyla yapılır.
+- **Fixed-Capacity Ring Buffer / Deque (`ChronoDrive`):** `PushBack(in T item)` (kapasite doluyken en eskiyi ezer), `TryPopBack(out T item)` (en yeniyi döndürür). **Hedef:** 500 kayıt (50 Hz × 10 sn), `struct` snapshot, **0 GC**, **< 4 MB** bellek.
+- **Sıralama Algoritmaları (`MarketBoard`, `AutoLoader`, `ShipChain`):**
+  - Envantere tek tek kargo ekleme → **Insertion Sort** (neredeyse sıralı veride O(n)).
+  - Çoklu sütunlu Galaktik Pazar tablosu → **Merge Sort** (kararlı / stable; önceki sütun sırasını korur).
+  - 10.000+ satırlı liderlik/veri tablosu → **Hybrid Quick Sort** (in-place, ortalama O(n log n)).
+  - Modül Auto-Arrange → **Linked List Merge Sort** (kopyalamadan düğüm yeniden bağlama).
+  - Auto-Load → **Azalan sıralama + Greedy** (değer/kütle oranı).
+  - En kârlı ilk 5 (Top-K) rota → **Heap tabanlı kısmi sıralama** (O(n log k)).
+- **`MinHeap<TItem, TPriority>` & Rotalama (`EventScheduler`, `RoutePlanner`):**
+  - `Push`, `Pop`, `TryUpdatePriority` (decrease-key) — O(log n).
+  - **Eşit öncelik kuralı:** Öncelikler eşitse varış sırası (FIFO sıra numarası) ikincil anahtar olarak kullanılır.
+  - **Rotalama (BFS + Dijkstra):** Kenar maliyeti = `Mesafe × Tehlike Katsayısı (Asteroid/Düşman)`. **Performans hedefi:** 200 istasyon / 600 hat haritasında **< 1 ms**.
+
+## 6. Git ve Süreç Kuralları
+- **Repo Ayarları:** Asset Serialization: `Force Text`; Version Control: `Visible Meta Files`; `.gitignore`: `Library`, `Temp`, `Obj`, `Logs`, `UserSettings`; Git LFS: `.fbx`, `.png`, `.psd`, `.wav`; Smart Merge: `UnityYAMLMerge`.
+- **Çalışma Alışkanlıkları:**
+  - Çakışmaları azaltmak için sahnelerde değil **prefab'larda** çalış.
+  - Branch adlandırma: `feature/<konu>` (örn. `feature/ship-chain`), `fix/<konu>` (örn. `fix/queue-wrap`).
+  - **`main` dalına doğrudan push yasaktır.**
+  - **Bir `.meta` dosyası asla asset'inden ayrılmaz** (taşıma, yeniden adlandırma veya silme işlemlerinde birlikte işlenir).
+  - Her PR: yeşil testler, Big-O notu, sıralama gerekçesi (varsa) ve Profiler kaydı içerir.
+
+## 7. 6 Sprintlik Yol Haritası ve Mevcut İlerleme Durumu
+
+| Sprint | Odak Konusu | İnşa Edilecek Veri Yapıları | Oynanabilir Çıktı (Deliverable) |
+| :--- | :--- | :--- | :--- |
+| **Sprint 1** | İskelet & Temel Uçuş | `ArrayStack<T>`, `RingQueue<T>` + Birim Testler | Uzay mekiğinin sektörde temel hareketi ve itici kontrolü |
+| **Sprint 2** | Modüler Gövde Zinciri | `DoublyLinkedList<T>` (`SplitAfter`, `Concat`, `Reverse`) | Kargo/kalkan bölmelerini araya ekleme, darbede kopma ve kenetlenme |
+| **Sprint 3** | İstasyon & Sinyal Akışı | `RingQueue<T>` (iptal bayraklı), Stack tabanlı `ObjectPool` | İstasyon kenetlenme sırası, yolcu alımı, telsiz akışı ve asteroid/mermi havuzu |
+| **Sprint 4** | Yıldız Haritası & Rota Editörü | `INavigationCommand`, `RouteEditHistory`, `UIScreenStack` | Haritada durak seçimi, güvenli/kestirme hat değişimi (`Ctrl+Z`/`Ctrl+Y`) ve menüler |
+| **Sprint 5** | Galaktik Pazar & Kargo | Insertion, Merge, Quick Sort & Linked List Merge Sort | Çoklu sütunlu pazar tablosu, biyolojik kargo ticareti, Auto-Load ve Auto-Arrange |
+| **Sprint 6** | Dikey Kesit & Final | `ChronoDrive` (Deque), `MinHeap`, BFS + Dijkstra | 10 sn zaman geri sarma, VIP yolcular, güneş patlamaları, akıllı rota önerisi ve demo |
+
+### Mevcut İlerleme (Checkpoint)
+- **TAMAMLANDI (Bölüm 0):** Git + Git LFS kurulumu, `_Project` klasör iskeleti, 4 `.asmdef` dosyası (`Collections`, `Simulation`, `Runtime`, `Tests.EditMode`) ve `ArchitectureSanityTests` yeşil tik ile doğrulandı.
+- **AKTİF AŞAMA (Sprint 1):** İskelet & Temel Uçuş.
+  1. `Game.Tests.EditMode` altında hazır koleksiyon, sıralama ve LINQ kullanımını denetleyen `BannedApiTests.cs` yazılacak.
+  2. `Game.Collections` altında `ArrayStack<T>` ve `RingQueue<T>` (dairesel kuyruk) sıfırdan yazılacak ve sınır durum testleri eklenecek.
+  3. Ardından `Game.Simulation` ve `Game.Runtime` üzerinde temel mekik itici/hareket kontrolüne geçilecek.
+
+## 8. Çalışma ve İletişim Kuralları
+- Küçük, doğrulanabilir adımlarla ilerle; her veri yapısından sonra Unity Test Runner'da yeşil tik onayı bekle.
+- Kod üretirken mevcut mimari sınırları bozma ve her yeni sınıfın hangi katmana ait olduğunu açıkça belirt.
