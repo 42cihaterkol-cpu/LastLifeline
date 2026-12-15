@@ -13,10 +13,12 @@ MonoBehaviour:
   m_Name: ShieldModuleDef
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.ModuleDefinition
   displayName: Cargo Module
-  kind: 2
+  kind: 5
   mass: 12
   cargoCapacity: 20
   maxIntegrity: 100
-  shieldCapacity: 0
+  fuelCapacity: 80
+  baseDecaySeconds: 0
+  cryoCoolingFactor: 0.5
   spacing: 2.5
   prefab: {fileID: 6649360871453695493, guid: b5056c10458306b4e8c93afbd73b5561, type: 3}

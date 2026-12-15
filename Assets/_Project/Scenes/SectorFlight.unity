@@ -445,6 +445,8 @@ GameObject:
   - component: {fileID: 1530177288}
   - component: {fileID: 1530177287}
   - component: {fileID: 1530177286}
+  - component: {fileID: 1530177292}
+  - component: {fileID: 1530177291}
   m_Layer: 0
   m_Name: SectorSystems
   m_TagString: Untagged
@@ -470,7 +472,7 @@ MonoBehaviour:
   projectileSpeed: 35
   projectileLifetime: 2.5
   muzzleOffset: 2
-  autoSpawnWaves: 1
+  autoSpawnWaves: 0
   waveIntervalSeconds: 5
   asteroidsPerWave: 3
   waveSpawnAheadDistance: 28
@@ -543,6 +545,53 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1530177291
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1530177285}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ab4ca7969bb138844be6ade5160b3a6d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.StarMapAndHudController
+  shipController: {fileID: 81423151609131398}
+  chainController: {fileID: 81423151609131399}
+  defenseController: {fileID: 1530177292}
+  showOverlay: 1
+--- !u!114 &1530177292
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1530177285}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 66e994ec42a86cb48ac7304deaf5015f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.CorridorDefenseController
+  shipController: {fileID: 81423151609131398}
+  chainController: {fileID: 81423151609131399}
+  poolManager: {fileID: 1530177287}
+  radioFeed: {fileID: 1530177288}
+  mainCamera: {fileID: 0}
+  maxThreats: 32
+  turretRange: 20
+  turretDamage: 30
+  turretFireInterval: 0.45
+  tracerSpeed: 48
+  clickSelectRadius: 3
+  autoSpawnThreats: 1
+  spawnIntervalSeconds: 4
+  laneEdgeOffsetZ: 14
+  warningSeconds: 1.2
+  threatSpeed: 7.5
+  threatHitPoints: 60
+  threatDamage: 45
+  showWarningOverlay: 1
 --- !u!1001 &81423151609131397
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -611,6 +660,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: fed3f8ea25f03d24981f484438f7e4e3, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.ShipController
+--- !u!114 &81423151609131399 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: -8730412558487205002, guid: 0230e4d88abf53e4f96a4728d803f81f, type: 3}
+  m_PrefabInstance: {fileID: 81423151609131397}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 83fe349bf92c31f4aa288151480c192d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.ShipChainController
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

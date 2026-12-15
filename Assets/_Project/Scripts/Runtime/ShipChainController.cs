@@ -7,13 +7,14 @@ using Game.Simulation;
 namespace Game.Runtime
 {
     /// <summary>
-    /// <see cref="ShipChain"/> simülasyonunu sahnedeki modül görsellerine ve <see cref="ShipController"/>
-    /// hareketine bağlayan ince <c>MonoBehaviour</c> köprüsü. Katman: <c>Game.Runtime</c>.
+    /// <see cref="ShipChain"/> simülasyonunu sahnedeki 6 vagon tipine (<c>Hull</c>, <c>BioCargo</c>,
+    /// <c>Passenger</c>, <c>Freight</c>, <c>Turret</c>, <c>FuelCryo</c>) ve <see cref="ShipController"/>
+    /// yatay koridor hareketine bağlayan ince <c>MonoBehaviour</c> köprüsü. Katman: <c>Game.Runtime</c>.
     /// <para>
     /// Yaşam döngüsü: <c>Awake</c> (referans önbellekleme + zincir kurulumu) →
-    /// <c>OnEnable</c>/<c>OnDisable</c> (event abonelikleri) → <c>Start</c> (başlangıç modülleri) →
-    /// <c>Update</c> (girdi bayrakları) → <c>FixedUpdate</c> (50 Hz kopma/sürüklenme/kenetlenme) →
-    /// <c>LateUpdate</c> (<c>Prev</c> bağlantısı üzerinden modül takibi ve görsel senkronizasyon).
+    /// <c>OnEnable</c>/<c>OnDisable</c> (eşli event abonelikleri) → <c>Start</c> (başlangıç vagonları) →
+    /// <c>Update</c> (test tuşları) → <c>FixedUpdate</c> (50 Hz bozulma sayacı, sürüklenme, kenetlenme) →
+    /// <c>LateUpdate</c> (<c>Prev</c> bağlantısı üzerinden vagon takibi ve görsel senkronizasyon).
     /// </para>
     /// </summary>
     public sealed class ShipChainController : MonoBehaviour
@@ -25,6 +26,7 @@ namespace Game.Runtime
         [SerializeField, Min(0f)] private float recoupleCooldown = 0.75f;
         [SerializeField, Min(0f)] private float detachedLinearDrag = 1.8f;
         [SerializeField] private bool enableDebugHotkeys = true;
+        [SerializeField] private bool logEvents = true;
 
         private Transform _shipTransform;
         private ShipChain _chain;
@@ -33,15 +35,11 @@ namespace Game.Runtime
         private ModuleDefinition[] _knownDefinitions = new ModuleDefinition[8];
         private int _knownDefinitionCount;
 
-        private float _corridorDistance;
-        private FlightVector2 _lastHullPosition;
-        private bool _hasLastHullPosition;
-
         private bool _breakRequested;
         private bool _insertRequested;
         private bool _reverseRequested;
 
-        /// <summary>Arka plandaki saf C# modüler gövde zinciri. O(1).</summary>
+        /// <summary>Arka plandaki saf C# modüler vagon zinciri. O(1).</summary>
         public ShipChain Chain => _chain;
 
         private void Awake()
@@ -53,7 +51,9 @@ namespace Game.Runtime
 
             _shipTransform = shipController != null ? shipController.transform : transform;
             Vector3 startPos = _shipTransform.position;
-            float startHeadingRad = _shipTransform.eulerAngles.y * Mathf.Deg2Rad;
+            float startHeadingRad = shipController != null
+                ? shipController.CurrentState.HeadingRadians
+                : _shipTransform.eulerAngles.y * Mathf.Deg2Rad;
 
             _chain = new ShipChain(
                 ModuleSpec.CreateHull(),
@@ -72,21 +72,25 @@ namespace Game.Runtime
 
             _chain.SegmentDetached += HandleSegmentDetached;
             _chain.SegmentRecoupled += HandleSegmentRecoupled;
+            _chain.BioCargoSpoiled += HandleBioCargoSpoiled;
         }
 
         private void Start()
         {
-            if (initialModules == null)
+            if (initialModules != null)
             {
-                return;
+                for (int i = 0; i < initialModules.Length; i++)
+                {
+                    if (initialModules[i] != null)
+                    {
+                        AttachModuleLast(initialModules[i]);
+                    }
+                }
             }
 
-            for (int i = 0; i < initialModules.Length; i++)
+            if (shipController != null)
             {
-                if (initialModules[i] != null)
-                {
-                    AttachModuleLast(initialModules[i]);
-                }
+                shipController.SyncFuelCapacity(refill: true);
             }
         }
 
@@ -139,7 +143,9 @@ namespace Game.Runtime
                 _chain.ReverseModules();
             }
 
-            _chain.StepDetached(Time.fixedDeltaTime, detachedLinearDrag);
+            float dt = Time.fixedDeltaTime;
+            _chain.TickCargoDecay(dt);
+            _chain.StepDetached(dt, detachedLinearDrag);
 
             if (_chain.CanRecouple)
             {
@@ -155,20 +161,9 @@ namespace Game.Runtime
             }
 
             ShipFlightState hull = shipController.CurrentState;
-            if (_hasLastHullPosition)
-            {
-                float dx = hull.Position.X - _lastHullPosition.X;
-                float dz = hull.Position.Z - _lastHullPosition.Z;
-                FlightVector2 forward = hull.Forward;
-                _corridorDistance += (dx * forward.X) + (dz * forward.Z);
-            }
+            _chain.UpdateFollow(hull.Position, hull.HeadingRadians, hull.CorridorDistance);
 
-            _lastHullPosition = hull.Position;
-            _hasLastHullPosition = true;
-
-            _chain.UpdateFollow(hull.Position, hull.HeadingRadians, _corridorDistance);
-
-            float planeY = _shipTransform.position.y;
+            float planeY = shipController.FlightPlaneY;
 
             for (DLNode<ShipModuleState> n = _chain.Attached.Head.Next; n != null; n = n.Next)
             {
@@ -193,9 +188,10 @@ namespace Game.Runtime
 
             _chain.SegmentDetached -= HandleSegmentDetached;
             _chain.SegmentRecoupled -= HandleSegmentRecoupled;
+            _chain.BioCargoSpoiled -= HandleBioCargoSpoiled;
         }
 
-        /// <summary>Verilen modül tanımını zincirin sonuna ekler ve görsel prefabını oluşturur. O(1).</summary>
+        /// <summary>Verilen vagon tanımını zincirin sonuna ekler ve görsel prefabını oluşturur. O(1).</summary>
         public DLNode<ShipModuleState> AttachModuleLast(ModuleDefinition definition)
         {
             if (definition == null)
@@ -206,10 +202,15 @@ namespace Game.Runtime
             int definitionId = ResolveDefinitionId(definition);
             DLNode<ShipModuleState> node = _chain.AddModuleLast(definition.ToSpec(definitionId));
             RegisterModuleVisual(node, definition);
+            if (shipController != null)
+            {
+                shipController.SyncFuelCapacity();
+            }
+
             return node;
         }
 
-        /// <summary>Verilen modül tanımını ana gövdenin hemen arkasına araya ekler. O(n) konum hizalama.</summary>
+        /// <summary>Verilen vagon tanımını ana kokpitin hemen arkasına araya ekler. O(n) konum hizalama.</summary>
         public DLNode<ShipModuleState> InsertModuleAfterHull(ModuleDefinition definition)
         {
             if (definition == null)
@@ -220,6 +221,11 @@ namespace Game.Runtime
             int definitionId = ResolveDefinitionId(definition);
             DLNode<ShipModuleState> node = _chain.InsertModuleAfter(_chain.Hull, definition.ToSpec(definitionId));
             RegisterModuleVisual(node, definition);
+            if (shipController != null)
+            {
+                shipController.SyncFuelCapacity();
+            }
+
             return node;
         }
 
@@ -261,7 +267,7 @@ namespace Game.Runtime
                 return;
             }
 
-            float planeY = _shipTransform.position.y;
+            float planeY = shipController != null ? shipController.FlightPlaneY : _shipTransform.position.y;
             var pos = new Vector3(node.Value.Position.X, planeY, node.Value.Position.Z);
             Quaternion rot = Quaternion.Euler(0f, node.Value.HeadingRadians * Mathf.Rad2Deg, 0f);
             GameObject instance = Instantiate(definition.Prefab, pos, rot);
@@ -293,12 +299,36 @@ namespace Game.Runtime
 
         private void HandleSegmentDetached(DLNode<ShipModuleState> detachedHead)
         {
-            Debug.Log($"[ShipChainController] Arka bölme koptu (ModuleId: {detachedHead.Value.ModuleId}, Tür: {detachedHead.Value.Kind}).");
+            if (shipController != null)
+            {
+                shipController.SyncFuelCapacity();
+            }
+
+            if (logEvents)
+            {
+                Debug.Log($"[ShipChainController] Arka vagon koptu (ModuleId: {detachedHead.Value.ModuleId}, Tür: {detachedHead.Value.Kind}).");
+            }
         }
 
         private void HandleSegmentRecoupled()
         {
-            Debug.Log($"[ShipChainController] Kopan bölme yeniden kenetlendi. Bağlı modül sayısı: {_chain.AttachedCount}.");
+            if (shipController != null)
+            {
+                shipController.SyncFuelCapacity();
+            }
+
+            if (logEvents)
+            {
+                Debug.Log($"[ShipChainController] Kopan vagon yeniden kenetlendi. Bağlı vagon sayısı: {_chain.AttachedCount}.");
+            }
+        }
+
+        private void HandleBioCargoSpoiled(DLNode<ShipModuleState> bioNode)
+        {
+            if (logEvents)
+            {
+                Debug.LogWarning($"[ShipChainController] Biyo-Kargo bozuldu (ModuleId: {bioNode.Value.ModuleId})!");
+            }
         }
     }
 }
