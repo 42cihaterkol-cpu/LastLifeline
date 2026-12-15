@@ -399,12 +399,7 @@ namespace Game.Simulation
                         int detachedSlot = FindSlotIndexByHead(next);
                         if (detachedSlot >= 0)
                         {
-                            ApplyDamageToDetachedModule(
-                                detachedSlot,
-                                next,
-                                splash,
-                                isCouplingHit: false,
-                                detachedDriftVelocity: detachedDriftVelocity);
+                            ApplyDamageToDetachedModule(detachedSlot, next, splash);
                         }
                         else
                         {
@@ -419,22 +414,18 @@ namespace Game.Simulation
 
         /// <summary>
         /// <c>_detachedSlots</c> içindeki kopuk veya sürüklenen bir vagon zincirindeki <paramref name="targetNode"/>
-        /// düğümüne darbe uygular. O(S), 0 GC.
+        /// düğümüne darbe uygular. O(1) (+ <c>FuelCryo</c> komşu sıçraması), 0 GC.
         /// <para>
-        /// <paramref name="isCouplingHit"/> <c>true</c> ise (ön/arka %20 bağlantı darbesi) ve kopuk parçada birden fazla
-        /// vagon varsa patlama olmadan <see cref="DoublyLinkedList{T}.SplitAfter"/> ile arka kısım boş bir kopuk slota
-        /// ayrılır. Gövde darbesinde &lt;= %30 can sarı arızaya (<see cref="ModuleHealthStage.Malfunctioning"/>), %0 can ise
-        /// <see cref="DoublyLinkedList{T}.Remove"/> ile yok edilmeye yol açar (<c>FuelCryo</c> komşularına alan hasarı
-        /// uygular; ortadaki vagon patlarsa arkasındaki sağlam vagonlar yeni bir kopuk slota ayrılır; vagon kalmazsa slot boşalır).
+        /// Sadeleştirme kuralı gereği kopuk parçalar uzayda hasar alıp arızalanabilir (<c>&lt;= %30</c>) veya
+        /// <c>%0</c> canda <see cref="DoublyLinkedList{T}.Remove"/> ile yok olabilir (<c>FuelCryo</c> aynı
+        /// slottaki <c>Prev</c>/<c>Next</c> komşularına alan hasarı uygular), ancak kendi içinde tekrar
+        /// <see cref="DoublyLinkedList{T}.SplitAfter"/> yapmaz.
         /// </para>
         /// </summary>
         public ModuleDamageResult ApplyDamageToDetachedModule(
             int slotIndex,
             DLNode<ShipModuleState> targetNode,
-            float damage,
-            bool isCouplingHit,
-            bool isFrontCoupling = false,
-            FlightVector2 detachedDriftVelocity = default)
+            float damage)
         {
             if ((uint)slotIndex >= (uint)_detachedSlots.Length)
             {
@@ -462,61 +453,6 @@ namespace Game.Simulation
                     targetNode.Value.HealthStage);
             }
 
-            if (isCouplingHit)
-            {
-                DLNode<ShipModuleState> splitAfterNode = null;
-                if (isFrontCoupling && targetNode.Prev != null)
-                {
-                    splitAfterNode = targetNode.Prev;
-                }
-                else if (!isFrontCoupling && targetNode.Next != null)
-                {
-                    splitAfterNode = targetNode;
-                }
-                else if (targetNode.Prev != null)
-                {
-                    splitAfterNode = targetNode.Prev;
-                }
-                else if (targetNode.Next != null)
-                {
-                    splitAfterNode = targetNode;
-                }
-
-                if (splitAfterNode == null)
-                {
-                    return new ModuleDamageResult(
-                        false,
-                        false,
-                        false,
-                        targetNode.Value.Integrity,
-                        targetNode.Value.HealthStage);
-                }
-
-                int freeSlot = FindFirstEmptySlotIndex();
-                if (freeSlot < 0)
-                {
-                    return new ModuleDamageResult(
-                        false,
-                        false,
-                        false,
-                        targetNode.Value.Integrity,
-                        targetNode.Value.HealthStage);
-                }
-
-                segment.SplitAfter(splitAfterNode, _detachedSlots[freeSlot].List);
-                _detachedSlots[freeSlot].List.Head.Value.Velocity = detachedDriftVelocity;
-                _detachedSlots[freeSlot].CooldownRemaining = _recoupleCooldown;
-                _detachedSlots[freeSlot].IsDerelict = false;
-
-                SegmentDetached?.Invoke(_detachedSlots[freeSlot].List.Head);
-                return new ModuleDamageResult(
-                    true,
-                    false,
-                    false,
-                    targetNode.Value.Integrity,
-                    targetNode.Value.HealthStage);
-            }
-
             ModuleHealthStage oldStage = targetNode.Value.HealthStage;
             float remaining = MathF.Max(0f, targetNode.Value.Integrity - damage);
             targetNode.Value.Integrity = remaining;
@@ -529,7 +465,6 @@ namespace Game.Simulation
                 ModuleMalfunctioned?.Invoke(targetNode);
             }
 
-            bool detached = false;
             bool destroyed = false;
 
             if (newStage == ModuleHealthStage.Destroyed && targetNode.IsLinked)
@@ -538,31 +473,10 @@ namespace Game.Simulation
                 DLNode<ShipModuleState> next = targetNode.Next;
                 bool isCryo = targetNode.Value.Kind == ModuleKind.FuelCryo;
                 float splash = targetNode.Value.CryoExplosionSplashDamage;
-                int trailingSlotIndex = -1;
 
-                if (prev != null && next != null)
-                {
-                    // Ortadaki kopuk vagon patladığında arkasında kalan sağlam vagonlar yeni bir kopuk slota ayrılır
-                    int freeSlot = FindFirstEmptySlotIndex();
-                    if (freeSlot >= 0)
-                    {
-                        segment.SplitAfter(targetNode, _detachedSlots[freeSlot].List);
-                        _detachedSlots[freeSlot].List.Head.Value.Velocity = detachedDriftVelocity;
-                        _detachedSlots[freeSlot].CooldownRemaining = _recoupleCooldown;
-                        _detachedSlots[freeSlot].IsDerelict = false;
-                        detached = true;
-                        trailingSlotIndex = freeSlot;
-                        SegmentDetached?.Invoke(_detachedSlots[freeSlot].List.Head);
-                    }
-                    else
-                    {
-                        trailingSlotIndex = slotIndex;
-                    }
-                }
-                else if (next != null)
+                if (prev == null && next != null)
                 {
                     next.Value.Velocity = targetNode.Value.Velocity;
-                    trailingSlotIndex = slotIndex;
                 }
 
                 segment.Remove(targetNode);
@@ -579,27 +493,17 @@ namespace Game.Simulation
                 {
                     if (prev != null && prev.IsLinked)
                     {
-                        ApplyDamageToDetachedModule(
-                            slotIndex,
-                            prev,
-                            splash,
-                            isCouplingHit: false,
-                            detachedDriftVelocity: detachedDriftVelocity);
+                        ApplyDamageToDetachedModule(slotIndex, prev, splash);
                     }
 
-                    if (next != null && next.IsLinked && trailingSlotIndex >= 0)
+                    if (next != null && next.IsLinked)
                     {
-                        ApplyDamageToDetachedModule(
-                            trailingSlotIndex,
-                            next,
-                            splash,
-                            isCouplingHit: false,
-                            detachedDriftVelocity: detachedDriftVelocity);
+                        ApplyDamageToDetachedModule(slotIndex, next, splash);
                     }
                 }
             }
 
-            return new ModuleDamageResult(detached, destroyed, enteredMalfunction, remaining, newStage);
+            return new ModuleDamageResult(false, destroyed, enteredMalfunction, remaining, newStage);
         }
 
         /// <summary>
@@ -929,19 +833,25 @@ namespace Game.Simulation
 
         /// <summary>
         /// Tehlikeli/Kestirme rotada içeriği istasyona yanaşana kadar gizli (<c>IsUninspectedDerelict == true</c>)
+        /// ancak üzerine gelindiğinde tek kelimelik zayıf telemetri ipucu (<see cref="DerelictHintKind"/>) taşıyan
         /// sahipsiz bir enkaz vagonunu boş bir slota bırakır; oyuncu geri dönüp <c>Concat</c> ile çekebilir. O(S).
         /// </summary>
         public DLNode<ShipModuleState> SpawnDerelictWagon(
             in ModuleSpec spec,
             FlightVector2 position,
             float headingRadians,
-            DerelictRevealOutcome hiddenOutcome)
+            DerelictRevealOutcome hiddenOutcome,
+            DerelictHintKind telemetryHint = DerelictHintKind.None)
         {
             int freeSlot = FindFirstEmptySlotIndex();
             if (freeSlot < 0)
             {
                 return null;
             }
+
+            DerelictHintKind resolvedHint = telemetryHint != DerelictHintKind.None
+                ? telemetryHint
+                : ResolveDerelictHint(hiddenOutcome);
 
             var state = new ShipModuleState
             {
@@ -965,6 +875,7 @@ namespace Game.Simulation
                 BaseCriticalSeconds = spec.CriticalCountdownSeconds,
                 RemainingCriticalSeconds = spec.CriticalCountdownSeconds,
                 IsUninspectedDerelict = true,
+                DerelictHint = resolvedHint,
                 HiddenDerelictOutcome = hiddenOutcome,
                 RevealedDerelictOutcome = DerelictRevealOutcome.None,
                 Spacing = spec.Spacing,
@@ -1070,7 +981,8 @@ namespace Game.Simulation
                     n.Value.IntegrityRatio,
                     isDetached: false,
                     isUninspectedDerelict: n.Value.IsUninspectedDerelict,
-                    detachedSlotIndex: -1);
+                    detachedSlotIndex: -1,
+                    derelictHint: n.Value.DerelictHint);
             }
 
             if (written >= capacity)
@@ -1091,7 +1003,8 @@ namespace Game.Simulation
                         n.Value.IntegrityRatio,
                         isDetached: true,
                         isUninspectedDerelict: n.Value.IsUninspectedDerelict,
-                        detachedSlotIndex: slotIndex);
+                        detachedSlotIndex: slotIndex,
+                        derelictHint: n.Value.DerelictHint);
                 }
             }
 
@@ -1099,6 +1012,15 @@ namespace Game.Simulation
         }
 
         // ------------------------------------------------------------------ Yardımcılar
+
+        private static DerelictHintKind ResolveDerelictHint(DerelictRevealOutcome outcome) => outcome switch
+        {
+            DerelictRevealOutcome.IntactBioCargo => DerelictHintKind.CoolingLeak,
+            DerelictRevealOutcome.SpoiledBioCargo => DerelictHintKind.CoolingLeak,
+            DerelictRevealOutcome.SurvivingPassengers => DerelictHintKind.FaintLifeSign,
+            DerelictRevealOutcome.SparePartsFreight => DerelictHintKind.HeavyMetal,
+            _ => DerelictHintKind.None,
+        };
 
         private int SortActiveDetachedSlotsDescending()
         {

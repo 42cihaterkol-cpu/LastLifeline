@@ -728,7 +728,7 @@ namespace Game.Simulation
                 }
             }
 
-            // Kopuk / sürüklenen vagonlara çarpışma kontrolü (0 GC)
+            // Kopuk / sürüklenen vagonlara çarpışma kontrolü (0 GC; alt-parçalara tekrar bölünmez)
             for (int i = 0; i < _detachedTargetCount; i++)
             {
                 ref readonly DetachedCollisionTarget target = ref _detachedTargets[i];
@@ -741,32 +741,15 @@ namespace Game.Simulation
                 float dz = threat.Position.Z - target.Position.Z;
                 if ((dx * dx) + (dz * dz) <= hitRadiusSq)
                 {
-                    FlightVector2 forward = target.Forward;
-                    FlightVector2 drift = new FlightVector2(-forward.X * 1.5f, -forward.Z * 1.5f);
-
-                    float halfLength = target.Spacing * 0.5f;
-                    float along = (dx * forward.X) + (dz * forward.Z);
-                    float normalizedAlong = halfLength > 1e-4f ? along / halfLength : 0f;
-
-                    bool isFrontCoupling = normalizedAlong >= 0.6f && target.Node.Prev != null;
-                    bool isRearCoupling = !isFrontCoupling && normalizedAlong <= -0.6f && target.Node.Next != null;
-                    bool isCouplingHit = isFrontCoupling || isRearCoupling;
-
-                    ModuleHitZone hitZone = isFrontCoupling
-                        ? ModuleHitZone.FrontCoupling
-                        : (isRearCoupling ? ModuleHitZone.RearCoupling : ModuleHitZone.CenterBody);
-                    float appliedDamage = isCouplingHit ? 0f : threat.Damage;
                     int hitModuleId = target.Node.Value.ModuleId;
+                    float appliedDamage = threat.Damage;
 
                     ModuleDamageResult result = chain.ApplyDamageToDetachedModule(
                         target.SlotIndex,
                         target.Node,
-                        appliedDamage,
-                        isCouplingHit,
-                        isFrontCoupling,
-                        drift);
+                        appliedDamage);
 
-                    if (result.Detached || result.Destroyed)
+                    if (result.Destroyed)
                     {
                         SyncDetachedModulePositions(chain);
                     }
@@ -775,8 +758,8 @@ namespace Game.Simulation
                         threat.ThreatId,
                         hitModuleId,
                         appliedDamage,
-                        result.Detached,
-                        hitZone));
+                        segmentDetached: false,
+                        ModuleHitZone.CenterBody));
                     return true;
                 }
             }

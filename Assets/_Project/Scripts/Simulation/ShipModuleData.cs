@@ -47,6 +47,24 @@ namespace Game.Simulation
         SparePartsFreight = 4,
     }
 
+    /// <summary>
+    /// Enkaz vagonlarının üzerine gelindiğinde gösterilen tek kelimelik zayıf telemetri ipucu.
+    /// Tam kör RNG yerine oyuncuya yönlendirici sinyal verir. Katman: <c>Game.Simulation</c>.
+    /// </summary>
+    public enum DerelictHintKind
+    {
+        None = 0,
+
+        /// <summary>"Soğutma Sızıntısı" — Biyo-Kargo (<see cref="ModuleKind.BioCargo"/>) sinyali.</summary>
+        CoolingLeak = 1,
+
+        /// <summary>"Zayıf Yaşam Sinyali" — Yolcu (<see cref="ModuleKind.Passenger"/>) sinyali.</summary>
+        FaintLifeSign = 2,
+
+        /// <summary>"Ağır Metal" — Yük / Yedek Parça (<see cref="ModuleKind.Freight"/>) sinyali.</summary>
+        HeavyMetal = 3,
+    }
+
     /// <summary>Sabit durarak tamir işleminin başarısızlık nedeni. Katman: <c>Game.Simulation</c>.</summary>
     public enum RepairFailReason
     {
@@ -213,6 +231,7 @@ namespace Game.Simulation
         public float RemainingCriticalSeconds;
         public bool IsCriticalLost;
         public bool IsUninspectedDerelict;
+        public DerelictHintKind DerelictHint;
         public DerelictRevealOutcome HiddenDerelictOutcome;
         public DerelictRevealOutcome RevealedDerelictOutcome;
         public float Spacing;
@@ -356,6 +375,7 @@ namespace Game.Simulation
         public readonly bool IsDetached;
         public readonly bool IsUninspectedDerelict;
         public readonly int DetachedSlotIndex;
+        public readonly DerelictHintKind DerelictHint;
 
         public WagonTelemetryEntry(
             int moduleId,
@@ -364,7 +384,8 @@ namespace Game.Simulation
             float integrityRatio,
             bool isDetached,
             bool isUninspectedDerelict,
-            int detachedSlotIndex = -1)
+            int detachedSlotIndex = -1,
+            DerelictHintKind derelictHint = DerelictHintKind.None)
         {
             ModuleId = moduleId;
             Kind = kind;
@@ -373,6 +394,7 @@ namespace Game.Simulation
             IsDetached = isDetached;
             IsUninspectedDerelict = isUninspectedDerelict;
             DetachedSlotIndex = detachedSlotIndex;
+            DerelictHint = derelictHint;
         }
     }
 }
