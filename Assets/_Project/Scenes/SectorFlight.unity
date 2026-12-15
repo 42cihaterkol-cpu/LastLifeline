@@ -432,6 +432,117 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &1530177285
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1530177290}
+  - component: {fileID: 1530177289}
+  - component: {fileID: 1530177288}
+  - component: {fileID: 1530177287}
+  - component: {fileID: 1530177286}
+  m_Layer: 0
+  m_Name: SectorSystems
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1530177286
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1530177285}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3cd499084d507994d8ec1ee65bec34eb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.SectorWaveAndTurretTester
+  poolManager: {fileID: 1530177287}
+  shipController: {fileID: 81423151609131398}
+  radioFeed: {fileID: 1530177288}
+  projectileSpeed: 35
+  projectileLifetime: 2.5
+  muzzleOffset: 2
+  autoSpawnWaves: 1
+  waveIntervalSeconds: 5
+  asteroidsPerWave: 3
+  waveSpawnAheadDistance: 28
+  waveLateralSpread: 10
+  asteroidSpeed: 9
+  asteroidLifetime: 6
+--- !u!114 &1530177287
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1530177285}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1c00014af29fc4440963ba4b06828784, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.SectorPoolManager
+  projectilePrefab: {fileID: 2172267085750264616, guid: b0ae59a6b969a7f4f810d8fac7f1ea81, type: 3}
+  projectilePrewarm: 32
+  projectileMaxPool: 64
+  asteroidPrefab: {fileID: 388419259689243219, guid: 6c2b21b1da7acf44bb613e671d2c82b2, type: 3}
+  asteroidPrewarm: 24
+  asteroidMaxPool: 48
+  poolRoot: {fileID: 0}
+--- !u!114 &1530177288
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1530177285}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: dbbcfe0a014ad1d42a5c5468c0bd53ad, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.RadioSignalFeed
+  dispatchInterval: 1.5
+  queueCapacity: 16
+  enableDebugHotkeys: 1
+  logSignals: 1
+--- !u!114 &1530177289
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1530177285}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 91b0f50fcf01f4a40a5b2b6fc70d3347, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.StationDockController
+  initialCapacity: 16
+  defaultPatienceSeconds: 8
+  enableDebugHotkeys: 1
+  logEvents: 1
+--- !u!4 &1530177290
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1530177285}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0.5, y: 0.35, z: 0.5}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &81423151609131397
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -489,6 +600,17 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 0230e4d88abf53e4f96a4728d803f81f, type: 3}
+--- !u!114 &81423151609131398 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 1220579634340670424, guid: 0230e4d88abf53e4f96a4728d803f81f, type: 3}
+  m_PrefabInstance: {fileID: 81423151609131397}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fed3f8ea25f03d24981f484438f7e4e3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.ShipController
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -497,3 +619,4 @@ SceneRoots:
   - {fileID: 410087041}
   - {fileID: 832575519}
   - {fileID: 81423151609131397}
+  - {fileID: 1530177290}
