@@ -118,9 +118,9 @@ Bağımlılıklar yalnızca yukarıdan aşağıya tek yönlü akar:
 
 ### Mevcut İlerleme (Checkpoint)
 - **TAMAMLANDI (Bölüm 0):** Git + Git LFS kurulumu, `_Project` klasör iskeleti, 4 `.asmdef` dosyası (`Collections`, `Simulation`, `Runtime`, `Tests.EditMode`) ve `ArchitectureSanityTests` yeşil tik ile doğrulandı.
-- **TAMAMLANDI (Sprint 1):** İskelet & Temel Uçuş.
-  - `BannedApiTests`, `ArrayStack<T>`, `RingQueue<T>` (iptal bayrağıyla atlama), `ShipFlightSimulation`, `ShipController`, `DefaultShipFlightConfig`, `Ship_Hull` prefab ve `SectorFlight` sahnesi tamamlandı ve Unity Test Runner'da yeşil tik ile doğrulandı.
-- **SIRADAKİ AŞAMA (Kullanıcı Onayıyla — Sprint 2):** Modüler Gövde Zinciri (`DoublyLinkedList<T>` — `AddLast`, `InsertAfter`, `Remove`, `SplitAfter`, `Concat`, `Reverse` + sınır durum testleri ve `ShipChain`).
+- **TAMAMLANDI (Sprint 1):** İskelet & Temel Uçuş (`BannedApiTests`, `ArrayStack<T>`, `RingQueue<T>`, `ShipFlightSimulation`, `ShipController`, `DefaultShipFlightConfig`, `Ship_Hull` prefab, `SectorFlight` sahnesi).
+- **TAMAMLANDI (Sprint 2):** Modüler Gövde Zinciri (`DoublyLinkedList<T>` — O(1) `SplitAfter`, `Concat`, lazy `Count`, `Reverse`; `ShipChain`, `ShipModuleData`, `ShipChainTests` — 128/128 yeşil test; `ModuleDefinition`, `ModuleView`, `ShipChainController`, `Module_Base` ve `Cargo`/`Shield`/`Turret` Prefab Variant'ları, Play Mode `I`/`B`/`R` + yeniden kenetlenme ve Profiler doğrulandı).
+- **SIRADAKİ AŞAMA (Kullanıcı Onayıyla — Sprint 3):** İstasyon & Sinyal Akışı (`RingQueue<T>` iptal bayraklı `DockQueue`, telsiz/sinyal akışı, `ArrayStack<T>` tabanlı `ObjectPool` ve asteroid/mermi havuzu).
 
 ## 8. Çalışma ve İletişim Kuralları
 - Küçük, doğrulanabilir adımlarla ilerle; her veri yapısından sonra Unity Test Runner'da yeşil tik onayı bekle.

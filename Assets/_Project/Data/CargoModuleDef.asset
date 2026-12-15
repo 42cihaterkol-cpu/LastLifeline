@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 95455a5789de4174f84d06034b7f18bf, type: 3}
+  m_Name: CargoModuleDef
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.ModuleDefinition
+  displayName: Cargo Module
+  kind: 1
+  mass: 12
+  cargoCapacity: 20
+  maxIntegrity: 100
+  shieldCapacity: 0
+  spacing: 2.5
+  prefab: {fileID: 7926985408254422544, guid: 4c3ef0e821a35b744a6787d84e9b468c, type: 3}

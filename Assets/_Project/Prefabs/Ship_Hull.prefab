@@ -10,6 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6607266346154299606}
   - component: {fileID: 1220579634340670424}
+  - component: {fileID: -8730412558487205002}
   m_Layer: 0
   m_Name: Ship_Hull
   m_TagString: Untagged
@@ -48,6 +49,28 @@ MonoBehaviour:
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.ShipController
   flightConfig: {fileID: 11400000, guid: 0f98ab0e9ddf64743baea4efe1ab7357, type: 2}
   flightPlaneY: 0
+--- !u!114 &-8730412558487205002
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 33577797967714419}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 83fe349bf92c31f4aa288151480c192d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.ShipChainController
+  shipController: {fileID: 1220579634340670424}
+  initialModules:
+  - {fileID: 11400000, guid: c9be26cc2a55cbe4199bb025431d4e6b, type: 2}
+  - {fileID: 11400000, guid: c9be26cc2a55cbe4199bb025431d4e6b, type: 2}
+  - {fileID: 11400000, guid: dd744d87f9569c24ea9aad38269f476c, type: 2}
+  insertableModule: {fileID: 11400000, guid: fd941b80e7fa5a147a2118c12bc5e9a5, type: 2}
+  recoupleDistance: 3.5
+  recoupleCooldown: 0.75
+  detachedLinearDrag: 1.8
+  enableDebugHotkeys: 1
 --- !u!1 &1008605689162911758
 GameObject:
   m_ObjectHideFlags: 0
