@@ -33,6 +33,9 @@ namespace Game.Tests.EditMode
         private static ModuleSpec FuelCryoSpec(int defId = 5, float mass = 14f, float integrity = 90f, float fuel = 80f, float coolingFactor = 0.5f, float spacing = 2.5f)
             => new ModuleSpec(defId, ModuleKind.FuelCryo, mass, 0, integrity, fuelCapacity: fuel, baseDecaySeconds: 0f, cryoCoolingFactor: coolingFactor, spacing: spacing);
 
+        private static ModuleSpec ThrusterSpec(int defId = 6, float mass = 16f, float integrity = 100f, float extraThrust = 9f, float maxSpeedBonus = 6f, float burnMult = 0.35f, float spacing = 2.5f)
+            => new ModuleSpec(defId, ModuleKind.Thruster, mass, 0, integrity, fuelCapacity: 0f, baseDecaySeconds: 0f, cryoCoolingFactor: 0f, spacing: spacing, extraThrust: extraThrust, maxSpeedBonus: maxSpeedBonus, fuelBurnMultiplier: burnMult);
+
         private static ShipChain CreateThreeModuleChain()
         {
             var chain = new ShipChain(ModuleSpec.CreateHull(), recoupleDistance: 3.5f, recoupleCooldown: 0.5f);
@@ -126,6 +129,35 @@ namespace Game.Tests.EditMode
             }));
             Assert.Throws<InvalidOperationException>(() => chain.RemoveModule(chain.Hull));
             Assert.Throws<ArgumentNullException>(() => chain.RemoveModule(null));
+        }
+
+        // ------------------------------------------------------------------ 7. Vagon: Thruster İtki/Hız/Yakıt + Kopma Etkisi
+
+        [Test]
+        public void ThrusterModule_BoostsThrustSpeedAndFuelBurn_DropsOnSplitAfter_RestoresOnConcat()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull(mass: 25f, fuelCapacity: 100f), recoupleDistance: 4f, recoupleCooldown: 0f);
+            DLNode<ShipModuleState> bio = chain.AddModuleLast(BioCargoSpec(1, mass: 10f));
+            chain.AddModuleLast(ThrusterSpec(6, mass: 16f, extraThrust: 9f, maxSpeedBonus: 6f, burnMult: 0.35f));
+
+            ShipPropulsionBonuses full = chain.CalculatePropulsionBonuses();
+            Assert.That(full.TotalExtraThrust, Is.EqualTo(9f).Within(1e-4f));
+            Assert.That(full.TotalMaxSpeedBonus, Is.EqualTo(6f).Within(1e-4f));
+            Assert.That(full.TotalFuelBurnMultiplier, Is.EqualTo(1.35f).Within(1e-4f));
+
+            // Thruster koparsa itki/hız/yakıt bonusu anında düşmeli
+            Assert.That(chain.TryBreakAfter(bio), Is.True);
+            ShipPropulsionBonuses afterBreak = chain.CalculatePropulsionBonuses();
+            Assert.That(afterBreak.TotalExtraThrust, Is.EqualTo(0f).Within(1e-4f));
+            Assert.That(afterBreak.TotalMaxSpeedBonus, Is.EqualTo(0f).Within(1e-4f));
+            Assert.That(afterBreak.TotalFuelBurnMultiplier, Is.EqualTo(1f).Within(1e-4f));
+
+            // Yeniden kenetlenince bonus anında geri gelmeli
+            Assert.That(chain.TryRecouple(), Is.True);
+            ShipPropulsionBonuses restored = chain.CalculatePropulsionBonuses();
+            Assert.That(restored.TotalExtraThrust, Is.EqualTo(9f).Within(1e-4f));
+            Assert.That(restored.TotalMaxSpeedBonus, Is.EqualTo(6f).Within(1e-4f));
+            Assert.That(restored.TotalFuelBurnMultiplier, Is.EqualTo(1.35f).Within(1e-4f));
         }
 
         // ------------------------------------------------------------------ Bozulma Sayacı ve O(1) Kriyo Komşu Soğutma

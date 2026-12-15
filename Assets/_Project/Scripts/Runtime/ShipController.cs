@@ -102,11 +102,27 @@ namespace Game.Runtime
 
         private void FixedUpdate()
         {
-            float totalMass = chainController != null && chainController.Chain != null
-                ? chainController.Chain.CalculateTotalMass()
-                : 0f;
+            float totalMass = 0f;
+            float thrustMultiplier = 1f;
+            float maxSpeedMultiplier = 1f;
+            float fuelBurnMultiplier = 1f;
 
-            _simulation.Step(in _pendingInput, Time.fixedDeltaTime, totalMass);
+            if (chainController != null && chainController.Chain != null)
+            {
+                ShipPropulsionBonuses bonuses = chainController.Chain.CalculatePropulsionBonuses();
+                totalMass = bonuses.TotalMass;
+                thrustMultiplier = 1f + (bonuses.TotalExtraThrust / _simulation.Spec.MainThrust);
+                maxSpeedMultiplier = 1f + (bonuses.TotalMaxSpeedBonus / _simulation.Spec.MaxSpeed);
+                fuelBurnMultiplier = bonuses.TotalFuelBurnMultiplier;
+            }
+
+            _simulation.Step(
+                in _pendingInput,
+                Time.fixedDeltaTime,
+                totalMass,
+                thrustMultiplier,
+                maxSpeedMultiplier,
+                fuelBurnMultiplier);
         }
 
         private void LateUpdate()
@@ -126,6 +142,25 @@ namespace Game.Runtime
 
             float totalFuel = chainController.Chain.CalculateTotalFuelCapacity();
             _simulation.SetMaxFuel(totalFuel, refill);
+        }
+
+        /// <summary>Acil durum kaçışında yakıt maliyetini düşüp mekiği durdurur. O(1), 0 GC.</summary>
+        public void ApplyEmergencyEscapeFuelCost(float fuelCost)
+        {
+            if (_simulation == null)
+            {
+                return;
+            }
+
+            ShipFlightState state = _simulation.State;
+            float remaining = Mathf.Max(0f, state.Fuel - fuelCost);
+            _simulation.Reset(new ShipFlightState(
+                state.Position,
+                FlightVector2.Zero,
+                state.HeadingRadians,
+                state.CorridorDistance,
+                remaining,
+                state.MaxFuel));
         }
 
         /// <summary>Mekiği belirtilen konum ve koridor yönelimine sıfırlar. O(1).</summary>

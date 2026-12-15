@@ -560,6 +560,9 @@ MonoBehaviour:
   shipController: {fileID: 81423151609131398}
   chainController: {fileID: 81423151609131399}
   defenseController: {fileID: 1530177292}
+  startDocked: 1
+  startingReputation: 100
+  pendingMissionReward: 500
   showOverlay: 1
 --- !u!114 &1530177292
 MonoBehaviour:
@@ -579,7 +582,7 @@ MonoBehaviour:
   radioFeed: {fileID: 1530177288}
   mainCamera: {fileID: 0}
   maxThreats: 32
-  turretRange: 20
+  turretRange: 7
   turretDamage: 30
   turretFireInterval: 0.45
   tracerSpeed: 48
@@ -591,6 +594,8 @@ MonoBehaviour:
   threatSpeed: 7.5
   threatHitPoints: 60
   threatDamage: 45
+  showerHazardFactor: 2
+  showerShortcutDensity: 1
   showWarningOverlay: 1
 --- !u!1001 &81423151609131397
 PrefabInstance:

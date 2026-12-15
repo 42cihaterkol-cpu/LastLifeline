@@ -36,6 +36,9 @@ namespace Game.Simulation
         /// <summary>Referans kokpit kütlesi (toplam vagon kütlesi arttıkça ivme/frenleme ölçeklenir).</summary>
         public readonly float ReferenceMass;
 
+        /// <summary>Rölanti / yağmur beklerken saniyelik taban yakıt tüketimi.</summary>
+        public readonly float IdleFuelBurnPerSecond;
+
         public ShipFlightSpec(
             float mainThrust,
             float reverseThrust,
@@ -45,7 +48,8 @@ namespace Game.Simulation
             float boostMultiplier = 1.5f,
             float fuelBurnPerSecond = 2.5f,
             float boostFuelMultiplier = 2f,
-            float referenceMass = 25f)
+            float referenceMass = 25f,
+            float idleFuelBurnPerSecond = 0.4f)
         {
             if (mainThrust <= 0f)
             {
@@ -92,6 +96,11 @@ namespace Game.Simulation
                 throw new ArgumentOutOfRangeException(nameof(referenceMass), "Referans kütle pozitif olmalıdır.");
             }
 
+            if (idleFuelBurnPerSecond < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(idleFuelBurnPerSecond), "Rölanti yakıt tüketimi negatif olamaz.");
+            }
+
             MainThrust = mainThrust;
             ReverseThrust = reverseThrust;
             TurnSpeedRadians = turnSpeedRadians;
@@ -101,6 +110,7 @@ namespace Game.Simulation
             FuelBurnPerSecond = fuelBurnPerSecond;
             BoostFuelMultiplier = boostFuelMultiplier;
             ReferenceMass = referenceMass;
+            IdleFuelBurnPerSecond = idleFuelBurnPerSecond;
         }
 
         /// <summary>Varsayılan başlangıç mekiği itici ve yakıt değerleri.</summary>
@@ -113,7 +123,8 @@ namespace Game.Simulation
             boostMultiplier: 1.5f,
             fuelBurnPerSecond: 2.5f,
             boostFuelMultiplier: 2f,
-            referenceMass: 25f);
+            referenceMass: 25f,
+            idleFuelBurnPerSecond: 0.4f);
     }
 
     /// <summary>

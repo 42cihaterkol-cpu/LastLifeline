@@ -439,6 +439,38 @@ namespace Game.Simulation
             return total;
         }
 
+        /// <summary>
+        /// Bağlı zincirdeki toplam kütle, yakıt ve aktif <see cref="ModuleKind.Thruster"/> vagonlarının
+        /// ek itki, azami hız bonusu ve yakıt tüketim çarpanını tek geçişte hesaplar. O(n), 0 GC.
+        /// <para>
+        /// <c>SplitAfter</c> ile kopan <c>Thruster</c> vagonları <c>_attached</c> dışında kaldığından bonusları
+        /// anında düşer; <c>Concat</c> ile kenetlenince anında geri gelir.
+        /// </para>
+        /// </summary>
+        public ShipPropulsionBonuses CalculatePropulsionBonuses()
+        {
+            float mass = 0f;
+            float fuel = 0f;
+            float extraThrust = 0f;
+            float maxSpeedBonus = 0f;
+            float burnMultiplier = 1f;
+
+            for (DLNode<ShipModuleState> n = _attached.Head; n != null; n = n.Next)
+            {
+                ref readonly ShipModuleState s = ref n.Value;
+                mass += s.Mass;
+                fuel += s.FuelCapacity;
+                if (s.IsThrusterActive)
+                {
+                    extraThrust += s.ExtraThrust;
+                    maxSpeedBonus += s.MaxSpeedBonus;
+                    burnMultiplier += s.FuelBurnMultiplier;
+                }
+            }
+
+            return new ShipPropulsionBonuses(mass, fuel, extraThrust, maxSpeedBonus, burnMultiplier);
+        }
+
         // ------------------------------------------------------------------ Yardımcılar
 
         private int TickDecayInList(DLNode<ShipModuleState> startNode, float deltaTime)
@@ -482,6 +514,9 @@ namespace Game.Simulation
                 BaseDecaySeconds = spec.BaseDecaySeconds,
                 RemainingDecaySeconds = spec.BaseDecaySeconds,
                 CryoCoolingFactor = spec.CryoCoolingFactor,
+                ExtraThrust = spec.ExtraThrust,
+                MaxSpeedBonus = spec.MaxSpeedBonus,
+                FuelBurnMultiplier = spec.FuelBurnMultiplier,
                 Spacing = spec.Spacing,
                 CorridorDistance = previous.CorridorDistance - spec.Spacing,
                 Position = new FlightVector2(

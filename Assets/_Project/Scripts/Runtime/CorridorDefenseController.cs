@@ -24,14 +24,14 @@ namespace Game.Runtime
         [SerializeField] private Camera mainCamera;
 
         [Header("Combat Settings")]
-        [SerializeField, Min(4)] private int maxThreats = 32;
-        [SerializeField, Min(4f)] private float turretRange = 20f;
+        [SerializeField, Min(4)] private int maxThreats = 48;
+        [SerializeField, Min(1f)] private float turretRange = 7.0f;
         [SerializeField, Min(1f)] private float turretDamage = 30f;
         [SerializeField, Min(0.1f)] private float turretFireInterval = 0.45f;
         [SerializeField, Min(1f)] private float tracerSpeed = 48f;
         [SerializeField, Min(0.5f)] private float clickSelectRadius = 3f;
 
-        [Header("Side-Lane Wave Spawner")]
+        [Header("Side-Lane Wave & Shower Spawner")]
         [SerializeField] private bool autoSpawnThreats = true;
         [SerializeField, Min(1f)] private float spawnIntervalSeconds = 4f;
         [SerializeField, Min(4f)] private float laneEdgeOffsetZ = 14f;
@@ -39,6 +39,8 @@ namespace Game.Runtime
         [SerializeField, Min(1f)] private float threatSpeed = 7.5f;
         [SerializeField, Min(1f)] private float threatHitPoints = 60f;
         [SerializeField, Min(1f)] private float threatDamage = 45f;
+        [SerializeField, Min(1f)] private float showerHazardFactor = 2.0f;
+        [SerializeField] private bool showerShortcutDensity = true;
         [SerializeField] private bool showWarningOverlay = true;
 
         private CorridorCombatSimulation _combat;
@@ -46,6 +48,7 @@ namespace Game.Runtime
         private float _spawnTimer;
         private int _spawnCounter;
         private bool _spawnRequested;
+        private bool _showerRequested;
         private bool _clickRequested;
         private Vector2 _pendingClickScreenPos;
 
@@ -79,9 +82,10 @@ namespace Game.Runtime
         private void Update()
         {
             Keyboard kb = Keyboard.current;
-            if (kb != null && kb.hKey.wasPressedThisFrame)
+            if (kb != null)
             {
-                _spawnRequested = true;
+                if (kb.hKey.wasPressedThisFrame) _spawnRequested = true;
+                if (kb.jKey.wasPressedThisFrame) _showerRequested = true;
             }
 
             Mouse mouse = Mouse.current;
@@ -119,6 +123,12 @@ namespace Game.Runtime
             {
                 _spawnRequested = false;
                 SpawnSideThreatWave();
+            }
+
+            if (_showerRequested)
+            {
+                _showerRequested = false;
+                TriggerAsteroidShowerAhead();
             }
 
             _combat.Step(chainController.Chain, Time.fixedDeltaTime);
@@ -218,7 +228,7 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>Üst veya alt koridor kenarından sabit hatlı yan tehdit üretir. O(C), 0 GC.</summary>
+        /// <summary>Üst veya alt koridor kenarından tekil yan tehdit (<c>SingleAsteroid</c> / <c>Pirate</c>) üretir. O(C), 0 GC.</summary>
         public void SpawnSideThreatWave()
         {
             if (shipController == null)
@@ -229,10 +239,10 @@ namespace Game.Runtime
             _spawnCounter++;
             ShipFlightState hull = shipController.CurrentState;
             ThreatSide side = (_spawnCounter % 2 == 0) ? ThreatSide.Top : ThreatSide.Bottom;
-            ThreatKind kind = (_spawnCounter % 3 == 0) ? ThreatKind.Pirate : ThreatKind.Asteroid;
+            ThreatKind kind = (_spawnCounter % 3 == 0) ? ThreatKind.Pirate : ThreatKind.SingleAsteroid;
 
             float sideSign = side == ThreatSide.Top ? 1f : -1f;
-            float leadOffsetX = (_spawnCounter % 3 - 1) * 4f; // Gövde ve arka vagon hizasında sabit yan hat
+            float leadOffsetX = (_spawnCounter % 3 - 1) * 4f;
             var spawnPos = new FlightVector2(hull.Position.X + leadOffsetX, hull.Position.Z + (sideSign * laneEdgeOffsetZ));
             float diagonalX = kind == ThreatKind.Pirate ? -1.8f : 0f;
             var velocity = new FlightVector2(diagonalX, -sideSign * threatSpeed);
@@ -246,6 +256,25 @@ namespace Game.Runtime
                 lifetimeSeconds: (laneEdgeOffsetZ * 2.5f) / threatSpeed,
                 hitPoints: threatHitPoints,
                 damage: threatDamage);
+        }
+
+        /// <summary>Mekiğin ilerisindeki koridor bölgesinde çok dalgalı Asteroid Yağmuru başlatır. O(W × C), 0 GC.</summary>
+        public void TriggerAsteroidShowerAhead()
+        {
+            if (shipController == null || _combat == null)
+            {
+                return;
+            }
+
+            ShipFlightState hull = shipController.CurrentState;
+            _combat.TriggerAsteroidShower(
+                zoneCenterX: hull.Position.X + 8f,
+                zoneCenterZ: hull.Position.Z,
+                laneEdgeOffsetZ: laneEdgeOffsetZ,
+                hazardFactor: showerHazardFactor,
+                isShortcutRoute: showerShortcutDensity,
+                warningSeconds: warningSeconds,
+                asteroidSpeed: threatSpeed * 1.1f);
         }
 
         private void TryFocusThreatAtScreenPoint(Vector2 screenPoint)
@@ -355,6 +384,22 @@ namespace Game.Runtime
             Vector3 dir = delta / distance;
             float travelTime = Mathf.Clamp(distance / tracerSpeed, 0.05f, 1.5f);
             poolManager.SpawnProjectile(origin, Quaternion.LookRotation(dir, Vector3.up), dir * tracerSpeed, travelTime);
+
+            // Havuzlanmış parçalanma kıvılcımları (0 Instantiate / Destroy, 0 GC)
+            if (shot.TargetDestroyed)
+            {
+                SpawnPooledShatterBurst(target);
+            }
+        }
+
+        private void SpawnPooledShatterBurst(Vector3 center)
+        {
+            const float sparkSpeed = 11f;
+            const float sparkLifetime = 0.28f;
+            poolManager.SpawnProjectile(center, Quaternion.identity, new Vector3(sparkSpeed, 0f, sparkSpeed), sparkLifetime);
+            poolManager.SpawnProjectile(center, Quaternion.identity, new Vector3(-sparkSpeed, 0f, sparkSpeed), sparkLifetime);
+            poolManager.SpawnProjectile(center, Quaternion.identity, new Vector3(sparkSpeed, 0f, -sparkSpeed), sparkLifetime);
+            poolManager.SpawnProjectile(center, Quaternion.identity, new Vector3(-sparkSpeed, 0f, -sparkSpeed), sparkLifetime);
         }
 
         private void HandleThreatImpactedModule(ThreatImpactEvent impact)

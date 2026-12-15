@@ -95,10 +95,19 @@ namespace Game.Simulation
         /// <para>
         /// <paramref name="input"/> içindeki <c>Turn</c> değeri koridor kilitli hareket kuralı gereği yoksayılır.
         /// <paramref name="totalMass"/> pozitif verilirse ivmelenme ve frenleme <c>ReferenceMass / totalMass</c> ile ölçeklenir.
+        /// <paramref name="thrustMultiplier"/>, <paramref name="maxSpeedMultiplier"/> ve <paramref name="fuelBurnMultiplier"/>
+        /// bağlı <see cref="ModuleKind.Thruster"/> vagonlarının katkısını uygular; rölanti/bekleme sırasında
+        /// <see cref="ShipFlightSpec.IdleFuelBurnPerSecond"/> tüketilir.
         /// </para>
         /// </summary>
-        /// <exception cref="ArgumentOutOfRangeException"><paramref name="deltaTime"/> veya <paramref name="totalMass"/> negatifse.</exception>
-        public void Step(in ShipFlightInput input, float deltaTime, float totalMass = 0f)
+        /// <exception cref="ArgumentOutOfRangeException">Parametrelerden biri geçersizse.</exception>
+        public void Step(
+            in ShipFlightInput input,
+            float deltaTime,
+            float totalMass = 0f,
+            float thrustMultiplier = 1f,
+            float maxSpeedMultiplier = 1f,
+            float fuelBurnMultiplier = 1f)
         {
             if (deltaTime < 0f)
             {
@@ -108,6 +117,21 @@ namespace Game.Simulation
             if (totalMass < 0f)
             {
                 throw new ArgumentOutOfRangeException(nameof(totalMass), totalMass, "Toplam kütle negatif olamaz.");
+            }
+
+            if (thrustMultiplier <= 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(thrustMultiplier), thrustMultiplier, "İtki çarpanı pozitif olmalıdır.");
+            }
+
+            if (maxSpeedMultiplier <= 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(maxSpeedMultiplier), maxSpeedMultiplier, "Azami hız çarpanı pozitif olmalıdır.");
+            }
+
+            if (fuelBurnMultiplier < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(fuelBurnMultiplier), fuelBurnMultiplier, "Yakıt çarpanı negatif olamaz.");
             }
 
             if (deltaTime == 0f)
@@ -128,7 +152,7 @@ namespace Game.Simulation
                 ? MathF.Min(1.5f, _spec.ReferenceMass / totalMass)
                 : 1f;
 
-            // 3. Gaz / Fren ve yakıt tüketimi
+            // 3. Gaz / Fren, Thruster çarpanları ve rölanti/itki yakıt tüketimi
             float fuel = _state.Fuel;
             float accel = 0f;
             bool boostActive = input.Boost && input.Throttle > 0f && fuel > 0f;
@@ -137,16 +161,24 @@ namespace Game.Simulation
             {
                 if (fuel > 0f)
                 {
-                    float burnRate = _spec.FuelBurnPerSecond * input.Throttle * (boostActive ? _spec.BoostFuelMultiplier : 1f);
+                    float burnRate = _spec.FuelBurnPerSecond * input.Throttle * (boostActive ? _spec.BoostFuelMultiplier : 1f) * fuelBurnMultiplier;
                     fuel = MathF.Max(0f, fuel - (burnRate * deltaTime));
                     float boostScale = boostActive ? _spec.BoostMultiplier : 1f;
-                    accel = input.Throttle * _spec.MainThrust * boostScale * massScale;
+                    accel = input.Throttle * _spec.MainThrust * thrustMultiplier * boostScale * massScale;
                 }
             }
-            else if (input.Throttle < 0f)
+            else
             {
-                // Frenleme ve kopan vagona geri kenetlenme manevrası (düşük tüketim veya acil geri itki)
-                accel = input.Throttle * _spec.ReverseThrust * massScale;
+                // Bekleme/rölanti sırasında (ör. asteroid yağmurunun dinmesini beklerken) taban yakıt tüketimi sürer
+                if (fuel > 0f && _spec.IdleFuelBurnPerSecond > 0f)
+                {
+                    fuel = MathF.Max(0f, fuel - (_spec.IdleFuelBurnPerSecond * fuelBurnMultiplier * deltaTime));
+                }
+
+                if (input.Throttle < 0f)
+                {
+                    accel = input.Throttle * _spec.ReverseThrust * thrustMultiplier * massScale;
+                }
             }
 
             corridorSpeed += accel * deltaTime;
@@ -158,18 +190,19 @@ namespace Game.Simulation
                 corridorSpeed *= damping;
             }
 
-            // 5. Azami hız sınırı
+            // 5. Azami hız sınırı (Thruster hız bonusu dahil)
+            float baseMaxSpeed = _spec.MaxSpeed * maxSpeedMultiplier;
             float effectiveMaxSpeed = boostActive
-                ? _spec.MaxSpeed * _spec.BoostMultiplier
-                : _spec.MaxSpeed;
+                ? baseMaxSpeed * _spec.BoostMultiplier
+                : baseMaxSpeed;
 
             if (corridorSpeed > effectiveMaxSpeed)
             {
                 corridorSpeed = effectiveMaxSpeed;
             }
-            else if (corridorSpeed < -_spec.MaxSpeed)
+            else if (corridorSpeed < -baseMaxSpeed)
             {
-                corridorSpeed = -_spec.MaxSpeed;
+                corridorSpeed = -baseMaxSpeed;
             }
 
             // 6. Konum ve koridor mesafesi entegrasyonu (yalnızca sabit eksen boyunca)

@@ -174,6 +174,51 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void RouteEditing_LockedInFlight_AndEmergencyEscapeReturnsToSafeStationWithPenalties()
+        {
+            StarMap map = CreateSampleMap();
+            var plan = new RoutePlan(map, startNodeId: 1, isDocked: true);
+            plan.AddStop(101); // 1 -> 2
+            plan.AddStop(202); // 2 -> 3 (Kestirme)
+
+            // İstasyondayken acil kaçış tetiklenmez
+            EmergencyEscapeResult dockedAttempt = EmergencyEscapeProtocol.TriggerEmergencyEscape(plan, currentFuel: 80f, pendingMissionReward: 500f);
+            Assert.That(dockedAttempt.Succeeded, Is.False);
+
+            // Sefere çık -> rota düzenleme kilitlenmeli
+            plan.SetDocked(false);
+            Assert.Throws<InvalidOperationException>(() => plan.AddStop(301));
+            Assert.Throws<InvalidOperationException>(() => plan.RemoveLastStop(out _, out _));
+            Assert.Throws<InvalidOperationException>(() => plan.SetLegEdge(0, 102, out _));
+
+            // Sefer sırasında Tek Seçenekli Acil Durum Kaçışı -> en yakın güvenli istasyona döner, ödülü yakar, itibar/yakıt keser
+            EmergencyEscapeResult escape = EmergencyEscapeProtocol.TriggerEmergencyEscape(
+                plan,
+                currentFuel: 80f,
+                pendingMissionReward: 500f,
+                fuelCostPerDistanceUnit: 0.25f,
+                reputationPenalty: 25f);
+
+            Assert.That(escape.Succeeded, Is.True);
+            Assert.That(escape.ForfeitedReward, Is.EqualTo(500f));
+            Assert.That(escape.ReputationPenalty, Is.EqualTo(25f));
+            Assert.That(escape.FuelCost, Is.GreaterThan(0f).And.LessThanOrEqualTo(80f));
+            Assert.That(plan.IsDocked, Is.True);
+            Assert.That(plan.StopCount, Is.EqualTo(1));
+            Assert.That(plan.EdgeCount, Is.EqualTo(0));
+            Assert.That(plan.StartNodeId, Is.EqualTo(escape.SafeDestinationNodeId));
+
+            // Zero-GC doğrulaması
+            TestDelegate escapeCycle = () =>
+            {
+                plan.SetDocked(false);
+                _ = EmergencyEscapeProtocol.TriggerEmergencyEscape(plan, 60f, 300f);
+            };
+            escapeCycle(); // JIT ısınması
+            Assert.That(escapeCycle, Is.Not.AllocatingGCMemory());
+        }
+
+        [Test]
         public void UndoRedoLoop_WithinPreallocatedCommands_AllocatesZeroGCMemory()
         {
             StarMap map = CreateSampleMap();

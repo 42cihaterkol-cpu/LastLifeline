@@ -271,8 +271,9 @@ namespace Game.Simulation
 
         private int[] _selectedEdgeIds;
         private int _edgeCount;
+        private bool _isDocked = true;
 
-        public RoutePlan(StarMap map, int startNodeId, int initialCapacity = 16)
+        public RoutePlan(StarMap map, int startNodeId, int initialCapacity = 16, bool isDocked = true)
         {
             if (map == null)
             {
@@ -295,6 +296,7 @@ namespace Game.Simulation
             _stopNodeIds[0] = startNodeId;
             _stopCount = 1;
             _edgeCount = 0;
+            _isDocked = isDocked;
         }
 
         public StarMap Map => _map;
@@ -302,6 +304,15 @@ namespace Game.Simulation
         public int CurrentEndNodeId => _stopNodeIds[_stopCount - 1];
         public int StopCount => _stopCount;
         public int EdgeCount => _edgeCount;
+
+        /// <summary>
+        /// Mekik güvenli bir istasyonda kenetlenmişse <c>true</c>. Rota düzenleme, ticaret ve vagon dizilimi
+        /// yalnızca <c>IsDocked == true</c> iken yapılabilir; sefer sırasında (<c>false</c>) kilitlidir. O(1).
+        /// </summary>
+        public bool IsDocked => _isDocked;
+
+        /// <summary>İstasyon kenetlenme durumunu günceller. O(1), 0 GC.</summary>
+        public void SetDocked(bool docked) => _isDocked = docked;
 
         /// <summary>Verilen indeksteki durak kimliğini döndürür. O(1).</summary>
         public int GetStopAt(int index)
@@ -325,9 +336,11 @@ namespace Game.Simulation
             return _selectedEdgeIds[legIndex];
         }
 
-        /// <summary>Mevcut son duraktan çıkan geçerli bir hat üzerinden yeni durak ekler. O(E), kapasite içinde 0 GC.</summary>
+        /// <summary>Mevcut son duraktan çıkan geçerli bir hat üzerinden yeni durak ekler. Yalnızca istasyonda (<see cref="IsDocked"/>) çalışır. O(E), kapasite içinde 0 GC.</summary>
         public void AddStop(int edgeId)
         {
+            EnsureDockedForEditing();
+
             if (!_map.TryGetEdge(edgeId, out RouteEdge edge))
             {
                 throw new ArgumentException($"Hat haritada bulunamadı: {edgeId}.", nameof(edgeId));
@@ -353,9 +366,11 @@ namespace Game.Simulation
             _stopNodeIds[_stopCount++] = edge.ToNodeId;
         }
 
-        /// <summary>Rotadaki son durağı ve bağlı hattı çıkarır. Başlangıç durağı çıkarılamaz. O(1), 0 GC.</summary>
+        /// <summary>Rotadaki son durağı ve bağlı hattı çıkarır. Yalnızca istasyonda (<see cref="IsDocked"/>) çalışır. O(1), 0 GC.</summary>
         public bool RemoveLastStop(out int removedEdgeId, out int removedNodeId)
         {
+            EnsureDockedForEditing();
+
             if (_edgeCount == 0)
             {
                 removedEdgeId = 0;
@@ -372,10 +387,12 @@ namespace Game.Simulation
 
         /// <summary>
         /// Belirtilen etaptaki hattı aynı istasyon çiftini bağlayan başka bir hatla (Güvenli ↔ Kestirme) değiştirir.
-        /// O(E), 0 GC.
+        /// Yalnızca istasyonda (<see cref="IsDocked"/>) çalışır. O(E), 0 GC.
         /// </summary>
         public void SetLegEdge(int legIndex, int newEdgeId, out int previousEdgeId)
         {
+            EnsureDockedForEditing();
+
             if ((uint)legIndex >= (uint)_edgeCount)
             {
                 throw new ArgumentOutOfRangeException(nameof(legIndex));
@@ -452,6 +469,138 @@ namespace Game.Simulation
             int count = _edgeCount < buffer.Length ? _edgeCount : buffer.Length;
             Array.Copy(_selectedEdgeIds, buffer, count);
             return count;
+        }
+
+        /// <summary>
+        /// Acil durum kaçışı sırasında kilitli seferi kesip mekiği tek yönlü olarak güvenli istasyona döndürür. O(1), 0 GC.
+        /// </summary>
+        internal void ApplyEmergencyReturn(int safeStationNodeId)
+        {
+            _stopNodeIds[0] = safeStationNodeId;
+            _stopCount = 1;
+            _edgeCount = 0;
+            _isDocked = true;
+        }
+
+        private void EnsureDockedForEditing()
+        {
+            if (!_isDocked)
+            {
+                throw new InvalidOperationException("Sefer sırasında rota düzenlenemez; yalnızca istasyonda (IsDocked) değiştirilebilir.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sefer sırasındaki Tek Seçenekli Acil Durum Kaçışının sonucu (<c>readonly struct</c>, 0 GC).
+    /// Katman: <c>Game.Simulation</c> (saf C#).
+    /// </summary>
+    public readonly struct EmergencyEscapeResult
+    {
+        public readonly bool Succeeded;
+        public readonly int SafeDestinationNodeId;
+        public readonly float EscapeDistance;
+        public readonly float FuelCost;
+        public readonly float ForfeitedReward;
+        public readonly float ReputationPenalty;
+
+        public EmergencyEscapeResult(
+            bool succeeded,
+            int safeDestinationNodeId,
+            float escapeDistance,
+            float fuelCost,
+            float forfeitedReward,
+            float reputationPenalty)
+        {
+            Succeeded = succeeded;
+            SafeDestinationNodeId = safeDestinationNodeId;
+            EscapeDistance = escapeDistance;
+            FuelCost = fuelCost;
+            ForfeitedReward = forfeitedReward;
+            ReputationPenalty = reputationPenalty;
+        }
+    }
+
+    /// <summary>
+    /// Sefer sırasında rota menüsü kilitliyken çalışan <b>Tek Seçenekli Acil Durum Kaçış Protokolü</b>.
+    /// Katman: <c>Game.Simulation</c> (<c>noEngineReferences: true</c>).
+    /// <para>
+    /// En yakın güvenli/kalkış istasyonuna tek yönlü kaçış uygular; bekleyen görev ödülünü yakar,
+    /// itibar/memnuniyet cezası keser ve kaçış yakıt maliyetini hesaplar. O(V), 0 GC.
+    /// </para>
+    /// </summary>
+    public static class EmergencyEscapeProtocol
+    {
+        /// <summary>
+        /// Sefer halindeki (<c>!plan.IsDocked</c>) rota planı için tek yönlü acil kaçışı tetikler. O(V), 0 GC.
+        /// </summary>
+        public static EmergencyEscapeResult TriggerEmergencyEscape(
+            RoutePlan plan,
+            float currentFuel,
+            float pendingMissionReward,
+            float fuelCostPerDistanceUnit = 0.25f,
+            float reputationPenalty = 25f)
+        {
+            if (plan == null)
+            {
+                throw new ArgumentNullException(nameof(plan));
+            }
+
+            if (currentFuel < 0f || pendingMissionReward < 0f || fuelCostPerDistanceUnit < 0f || reputationPenalty < 0f)
+            {
+                throw new ArgumentOutOfRangeException("Acil kaçış parametreleri negatif olamaz.");
+            }
+
+            // İstasyondayken acil kaçış tetiklenmez
+            if (plan.IsDocked)
+            {
+                return new EmergencyEscapeResult(false, plan.StartNodeId, 0f, 0f, 0f, 0f);
+            }
+
+            // En yakın güvenli/kalkış istasyonu (varsayılan kalkış istasyonu; daha yakın düğüm varsa seçilir)
+            int safeNodeId = plan.StartNodeId;
+            float escapeDistance = 60f;
+
+            if (plan.Map.TryGetNode(plan.CurrentEndNodeId, out StarNode currentNode))
+            {
+                float bestDistSq = float.MaxValue;
+                int nodeCount = plan.Map.NodeCount;
+                for (int i = 0; i < nodeCount; i++)
+                {
+                    StarNode candidate = plan.Map.GetNodeAt(i);
+                    if (candidate.NodeId == plan.CurrentEndNodeId && nodeCount > 1)
+                    {
+                        continue;
+                    }
+
+                    float dx = candidate.MapX - currentNode.MapX;
+                    float dy = candidate.MapY - currentNode.MapY;
+                    float distSq = (dx * dx) + (dy * dy);
+                    if (distSq < bestDistSq)
+                    {
+                        bestDistSq = distSq;
+                        safeNodeId = candidate.NodeId;
+                    }
+                }
+
+                if (bestDistSq < float.MaxValue && bestDistSq > 1e-4f)
+                {
+                    escapeDistance = MathF.Sqrt(bestDistSq) * 4f;
+                }
+            }
+
+            float rawFuelCost = escapeDistance * fuelCostPerDistanceUnit;
+            float actualFuelCost = rawFuelCost > currentFuel ? currentFuel : rawFuelCost;
+
+            plan.ApplyEmergencyReturn(safeNodeId);
+
+            return new EmergencyEscapeResult(
+                succeeded: true,
+                safeDestinationNodeId: safeNodeId,
+                escapeDistance: escapeDistance,
+                fuelCost: actualFuelCost,
+                forfeitedReward: pendingMissionReward,
+                reputationPenalty: reputationPenalty);
         }
     }
 }

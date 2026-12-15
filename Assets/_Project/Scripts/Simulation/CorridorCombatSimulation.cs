@@ -6,8 +6,9 @@ namespace Game.Simulation
     /// <summary>Yan koridor saldırısı tehdit türü. Katman: <c>Game.Simulation</c> (saf C#).</summary>
     public enum ThreatKind
     {
-        Asteroid = 0,
-        Pirate = 1,
+        SingleAsteroid = 0,
+        ShowerAsteroid = 1,
+        Pirate = 2,
     }
 
     /// <summary>Tehdidin belirdiği koridor kenarı (üst/alt). Katman: <c>Game.Simulation</c> (saf C#).</summary>
@@ -47,6 +48,30 @@ namespace Game.Simulation
         public bool IsActive => Phase != ThreatPhase.Inactive;
     }
 
+    /// <summary>
+    /// Çok dalgalı bölgesel Asteroid Yağmuru çalışma zamanı durumu (<c>struct</c>, 0 GC).
+    /// Katman: <c>Game.Simulation</c> (saf C#).
+    /// </summary>
+    public struct AsteroidShowerState
+    {
+        public bool IsActive;
+        public float ZoneCenterX;
+        public float ZoneCenterZ;
+        public float LaneEdgeOffsetZ;
+        public float ZoneHalfWidth;
+        public int TotalWaves;
+        public int WavesSpawned;
+        public int AsteroidsPerWave;
+        public float WaveGapSeconds;
+        public float WaveTimer;
+        public float WarningSeconds;
+        public float AsteroidSpeed;
+        public float HitPoints;
+        public float Damage;
+        public float HazardFactor;
+        public bool IsShortcutRoute;
+    }
+
     /// <summary>Bir taret vagonunun ateşleme olayı verisi. Katman: <c>Game.Simulation</c> (saf C#). O(1), 0 GC.</summary>
     public readonly struct TurretShotEvent
     {
@@ -82,14 +107,16 @@ namespace Game.Simulation
     }
 
     /// <summary>
-    /// Yatay koridora üst/alt kenarlardan sabit yan hatlarla gelen asteroid/korsan tehditlerini ve
-    /// taret vagonlarının otomatik en yakın hedef + <b>Tıkla-Odaklan (Click-to-Focus)</b> öncelikli
-    /// savunma sistemini yöneten saf C# simülasyon sınıfı.
+    /// Yatay koridora üst/alt kenarlardan sabit yan hatlarla gelen <see cref="ThreatKind.SingleAsteroid"/>,
+    /// <see cref="ThreatKind.Pirate"/> ve çok dalgalı <see cref="ThreatKind.ShowerAsteroid"/> (Asteroid Yağmuru)
+    /// tehditlerini, ayrıca her <see cref="ModuleKind.Turret"/> vagonunun yalnızca kendi konumu merkezli sınırlı
+    /// yarıçapı (~3–4 vagonluk alan) içindeki otomatik + <b>Tıkla-Odaklan</b> savunmasını yöneten saf C# simülasyon.
     /// Katman: <c>Game.Simulation</c> (<c>noEngineReferences: true</c>).
     /// <para>
     /// Karmaşıklık:
     /// <list type="bullet">
     /// <item><c>SpawnSideThreat</c>: O(C) (C = sabit tehdit kapasitesi), 0 GC.</item>
+    /// <item><c>TriggerAsteroidShower</c>: O(W × C) (W = ilk dalga asteroid sayısı), 0 GC.</item>
     /// <item><c>SetFocusTarget</c> / <c>TrySelectTarget</c>: O(C), 0 GC.</item>
     /// <item><c>Step</c>: O(C × M) (M = bağlı vagon sayısı), 0 GC.</item>
     /// </list>
@@ -103,6 +130,7 @@ namespace Game.Simulation
         private readonly float _turretDamage;
         private readonly float _turretFireInterval;
 
+        private AsteroidShowerState _shower;
         private int _activeThreatCount;
         private int _nextThreatId = 1;
         private int _focusedThreatId;
@@ -122,9 +150,18 @@ namespace Game.Simulation
         /// <summary>Tıkla-Odaklan hedefi değiştiğinde (<c>0</c> = odak temizlendi) tetiklenir.</summary>
         public event Action<int> FocusTargetChanged;
 
+        /// <summary>Çok dalgalı bölgesel Asteroid Yağmuru başladığında tetiklenir.</summary>
+        public event Action<AsteroidShowerState> AsteroidShowerStarted;
+
+        /// <summary>Asteroid Yağmuru içinde yeni bir dalga üretildiğinde (1 tabanlı dalga numarasıyla) tetiklenir.</summary>
+        public event Action<int> AsteroidShowerWaveSpawned;
+
+        /// <summary>Asteroid Yağmurunun tüm dalgaları tamamlandığında tetiklenir.</summary>
+        public event Action AsteroidShowerEnded;
+
         public CorridorCombatSimulation(
             int maxThreats = 64,
-            float turretRange = 18f,
+            float turretRange = 7.0f,
             float turretDamage = 25f,
             float turretFireInterval = 0.5f,
             int initialModuleCapacity = 32)
@@ -162,6 +199,12 @@ namespace Game.Simulation
         public float TurretRange => _turretRange;
         public float TurretDamage => _turretDamage;
         public float TurretFireInterval => _turretFireInterval;
+
+        /// <summary>Aktif veya son Asteroid Yağmuru durumu. O(1).</summary>
+        public AsteroidShowerState CurrentShower => _shower;
+
+        /// <summary>Şu anda çok dalgalı bir Asteroid Yağmuru aktifse <c>true</c>. O(1).</summary>
+        public bool IsAsteroidShowerActive => _shower.IsActive;
 
         /// <summary>Dizi indeksindeki tehdit durumunu salt-okunur referans olarak döndürür. O(1), 0 GC.</summary>
         public ref readonly SideThreatState GetThreatSlot(int index) => ref _threats[index];
@@ -235,6 +278,66 @@ namespace Game.Simulation
         }
 
         /// <summary>
+        /// Rota tehlike katsayısı (<paramref name="hazardFactor"/>) ve Kestirme (<paramref name="isShortcutRoute"/>)
+        /// yoğunluğuna duyarlı çok dalgalı bölgesel Asteroid Yağmuru başlatır. O(W × C), 0 GC.
+        /// <para>
+        /// Dalgalar arasında <c>WaveGapSeconds</c> geçiş boşluğu bırakır; böylece oyuncu durup bekleyebilir,
+        /// taret + <c>Freight</c> tamponuyla içinden geçebilir veya dalga aralarından sıyrılabilir.
+        /// </para>
+        /// </summary>
+        public bool TriggerAsteroidShower(
+            float zoneCenterX,
+            float zoneCenterZ,
+            float laneEdgeOffsetZ = 14f,
+            float hazardFactor = 1f,
+            bool isShortcutRoute = false,
+            int baseWaves = 3,
+            int baseAsteroidsPerWave = 3,
+            float baseWaveGapSeconds = 2.2f,
+            float warningSeconds = 1.0f,
+            float asteroidSpeed = 8.5f,
+            float hitPoints = 40f,
+            float damage = 35f,
+            float zoneHalfWidth = 8f)
+        {
+            if (hazardFactor < 1f || baseWaves <= 0 || baseAsteroidsPerWave <= 0 || baseWaveGapSeconds <= 0f || asteroidSpeed <= 0f)
+            {
+                throw new ArgumentOutOfRangeException("Asteroid yağmuru parametreleri geçersiz.");
+            }
+
+            // Kestirme rotalarda ve yüksek HazardFactor'da dalga sayısı ve yoğunluğu artar, boşluk daralır
+            int extraWaves = (isShortcutRoute ? 2 : 0) + (int)MathF.Floor(hazardFactor - 1f);
+            int totalWaves = baseWaves + extraWaves;
+            int asteroidsPerWave = baseAsteroidsPerWave + (isShortcutRoute ? 2 : 0) + (hazardFactor >= 2f ? 1 : 0);
+            float gapScale = isShortcutRoute ? 0.75f : 1f;
+            float waveGap = MathF.Max(0.8f, (baseWaveGapSeconds * gapScale) / MathF.Sqrt(hazardFactor));
+
+            _shower = new AsteroidShowerState
+            {
+                IsActive = true,
+                ZoneCenterX = zoneCenterX,
+                ZoneCenterZ = zoneCenterZ,
+                LaneEdgeOffsetZ = laneEdgeOffsetZ,
+                ZoneHalfWidth = zoneHalfWidth,
+                TotalWaves = totalWaves,
+                WavesSpawned = 0,
+                AsteroidsPerWave = asteroidsPerWave,
+                WaveGapSeconds = waveGap,
+                WaveTimer = waveGap,
+                WarningSeconds = warningSeconds,
+                AsteroidSpeed = asteroidSpeed,
+                HitPoints = hitPoints,
+                Damage = damage,
+                HazardFactor = hazardFactor,
+                IsShortcutRoute = isShortcutRoute,
+            };
+
+            AsteroidShowerStarted?.Invoke(_shower);
+            SpawnNextShowerWave();
+            return true;
+        }
+
+        /// <summary>
         /// Oyuncunun sol tıkla seçtiği tehdidi (<b>Tıkla-Odaklan</b>) öncelikli hedef olarak ayarlar. O(C), 0 GC.
         /// </summary>
         public bool SetFocusTarget(int threatId)
@@ -273,7 +376,8 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// Bir taret için menzildeki hedefi seçer: önce <b>Tıkla-Odaklan</b> hedefi menzildeyse onu,
+        /// Bir taret için yalnızca kendi konumu (<paramref name="turretPosition"/>) merkezli sınırlı
+        /// <paramref name="range"/> yarıçapındaki hedefi seçer: önce <b>Tıkla-Odaklan</b> hedefi menzildeyse onu,
         /// değilse menzildeki en yakın <see cref="ThreatPhase.Attacking"/> tehdidi döndürür. O(C), 0 GC.
         /// </summary>
         public bool TrySelectTarget(FlightVector2 turretPosition, float range, out int selectedSlotIndex)
@@ -298,7 +402,6 @@ namespace Game.Simulation
                     continue;
                 }
 
-                // Tıkla-Odaklan önceliği: odaklanan hedef menzildeyse anında seçilir
                 if (_focusedThreatId != 0 && t.ThreatId == _focusedThreatId)
                 {
                     selectedSlotIndex = i;
@@ -317,8 +420,9 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// Tüm yan tehditlerin uyarı/saldırı hareketini, vagon çarpışmalarını (<c>SplitAfter</c>) ve
-        /// bağlı <see cref="ModuleKind.Turret"/> vagonlarının ateşlemesini ilerletir. O(C × M), 0 GC.
+        /// Çok dalgalı Asteroid Yağmuru zamanlayıcısını, yan tehditlerin uyarı/saldırı hareketini,
+        /// vagon çarpışmalarını (<c>SplitAfter</c>) ve bağlı <see cref="ModuleKind.Turret"/> vagonlarının
+        /// sınırlı yarıçaplı ateşlemesini ilerletir. O(C × M), 0 GC.
         /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="chain"/> null ise.</exception>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="deltaTime"/> negatifse.</exception>
@@ -338,6 +442,9 @@ namespace Game.Simulation
             {
                 return;
             }
+
+            // 0. Çok dalgalı Asteroid Yağmuru zamanlayıcısı (WaveTimer + WaveGap)
+            StepAsteroidShower(deltaTime);
 
             // 1. Yan tehdit fazları, doğrusal hareket ve vagon çarpışma kontrolü
             for (int i = 0; i < _threats.Length; i++)
@@ -378,7 +485,7 @@ namespace Game.Simulation
                 }
             }
 
-            // 2. Bağlı taret vagonlarının otomatik + Tıkla-Odaklan öncelikli savunma ateşlemesi
+            // 2. Bağlı taret vagonlarının kendi konumu merkezli sınırlı yarıçaplı savunma ateşlemesi
             for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
             {
                 if (n.Value.Kind != ModuleKind.Turret || n.Value.Integrity <= 0f)
@@ -418,13 +525,84 @@ namespace Game.Simulation
             }
         }
 
-        /// <summary>Tüm aktif tehditleri ve odak hedefini temizler. O(C), 0 GC.</summary>
+        /// <summary>Tüm aktif tehditleri, yağmur durumunu ve odak hedefini temizler. O(C), 0 GC.</summary>
         public void Clear()
         {
             Array.Clear(_threats, 0, _threats.Length);
             Array.Clear(_turretCooldownsByModuleId, 0, _turretCooldownsByModuleId.Length);
+            _shower = default;
             _activeThreatCount = 0;
             ClearFocusTarget();
+        }
+
+        private void StepAsteroidShower(float deltaTime)
+        {
+            if (!_shower.IsActive)
+            {
+                return;
+            }
+
+            if (_shower.WavesSpawned < _shower.TotalWaves)
+            {
+                _shower.WaveTimer -= deltaTime;
+                if (_shower.WaveTimer <= 0f)
+                {
+                    _shower.WaveTimer += _shower.WaveGapSeconds;
+                    SpawnNextShowerWave();
+                }
+
+                return;
+            }
+
+            // Tüm dalgalar üretildi; sahada aktif ShowerAsteroid kalmadığında yağmur biter
+            if (!HasActiveShowerAsteroids())
+            {
+                _shower.IsActive = false;
+                AsteroidShowerEnded?.Invoke();
+            }
+        }
+
+        private void SpawnNextShowerWave()
+        {
+            int waveNumber = ++_shower.WavesSpawned;
+            ThreatSide side = (waveNumber % 2 == 1) ? ThreatSide.Top : ThreatSide.Bottom;
+            float sideSign = side == ThreatSide.Top ? 1f : -1f;
+            float lifetime = (_shower.LaneEdgeOffsetZ * 2.4f) / _shower.AsteroidSpeed;
+            int count = _shower.AsteroidsPerWave;
+
+            for (int i = 0; i < count; i++)
+            {
+                float t = count == 1 ? 0f : (((float)i / (count - 1)) * 2f) - 1f;
+                float x = _shower.ZoneCenterX + (t * _shower.ZoneHalfWidth);
+                float z = _shower.ZoneCenterZ + (sideSign * _shower.LaneEdgeOffsetZ);
+                var spawnPos = new FlightVector2(x, z);
+                var velocity = new FlightVector2(0f, -sideSign * _shower.AsteroidSpeed);
+
+                SpawnSideThreat(
+                    ThreatKind.ShowerAsteroid,
+                    side,
+                    spawnPos,
+                    velocity,
+                    _shower.WarningSeconds,
+                    lifetime,
+                    _shower.HitPoints,
+                    _shower.Damage);
+            }
+
+            AsteroidShowerWaveSpawned?.Invoke(waveNumber);
+        }
+
+        private bool HasActiveShowerAsteroids()
+        {
+            for (int i = 0; i < _threats.Length; i++)
+            {
+                if (_threats[i].IsActive && _threats[i].Kind == ThreatKind.ShowerAsteroid)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private bool CheckCollisionAgainstChain(ShipChain chain, ref SideThreatState threat)

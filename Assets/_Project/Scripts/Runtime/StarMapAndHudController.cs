@@ -18,11 +18,14 @@ namespace Game.Runtime
 
     /// <summary>
     /// Yıldız Haritası rota planlayıcısını (<see cref="StarMap"/>, <see cref="RoutePlan"/>,
-    /// <see cref="RouteEditHistory"/>) ve <see cref="UIScreenStack{TScreen}"/> ekran yığınını
-    /// sahneye bağlayan ince HUD/UI köprüsü. Katman: <c>Game.Runtime</c>.
+    /// <see cref="RouteEditHistory"/>), istasyon kenetlenme kilidini (<c>IsDocked</c>), sefer sırasındaki
+    /// <b>Tek Seçenekli Acil Durum Şalterini</b> (<see cref="EmergencyEscapeProtocol"/>) ve
+    /// <see cref="UIScreenStack{TScreen}"/> ekran yığınını sahneye bağlayan ince HUD/UI köprüsü.
+    /// Katman: <c>Game.Runtime</c>.
     /// <para>
-    /// Kısayollar: <c>M</c> (Yıldız Haritası aç/kapat), <c>ESC</c> (Önceki ekrana dön / Duraklat),
-    /// <c>Ctrl+Z</c> (Undo), <c>Ctrl+Y</c> (Redo).
+    /// Kısayollar: <c>K</c> (İstasyon/Sefer geçişi), <c>M</c> (İstasyonda Yıldız Haritası),
+    /// <c>Backspace</c> (Seferde Tek Seçenekli Acil Durum Kaçışı), <c>Ctrl+Z</c>/<c>Ctrl+Y</c> (Undo/Redo),
+    /// <c>ESC</c> (Geri / Duraklat).
     /// </para>
     /// </summary>
     public sealed class StarMapAndHudController : MonoBehaviour
@@ -30,6 +33,9 @@ namespace Game.Runtime
         [SerializeField] private ShipController shipController;
         [SerializeField] private ShipChainController chainController;
         [SerializeField] private CorridorDefenseController defenseController;
+        [SerializeField] private bool startDocked = true;
+        [SerializeField] private float startingReputation = 100f;
+        [SerializeField] private float pendingMissionReward = 500f;
         [SerializeField] private bool showOverlay = true;
 
         private StarMap _starMap;
@@ -37,36 +43,60 @@ namespace Game.Runtime
         private RouteEditHistory _history;
         private UIScreenStack<GameScreen> _screenStack;
 
+        private float _reputation;
+        private float _pendingReward;
+        private string _statusNotice = string.Empty;
+        private string _topWarningMessage = string.Empty;
+        private float _topWarningTimer;
+        private bool _wasDocked;
+
         private readonly RouteEdge[] _outgoingBuffer = new RouteEdge[8];
-        private readonly StringBuilder _hudBuilder = new StringBuilder(256);
+        private readonly StringBuilder _hudBuilder = new StringBuilder(320);
 
-        /// <summary>Aktif yıldız haritası grafı. O(1).</summary>
         public StarMap Map => _starMap;
-
-        /// <summary>Aktif rota planı. O(1).</summary>
         public RoutePlan Plan => _routePlan;
-
-        /// <summary>Undo/Redo komut geçmişi. O(1).</summary>
         public RouteEditHistory History => _history;
-
-        /// <summary>Menü/ekran yığını. O(1).</summary>
         public UIScreenStack<GameScreen> ScreenStack => _screenStack;
+        public float Reputation => _reputation;
+        public float PendingReward => _pendingReward;
 
         private void Awake()
         {
             _starMap = BuildDefaultStarMap();
-            _routePlan = new RoutePlan(_starMap, startNodeId: 1, initialCapacity: 32);
+            _routePlan = new RoutePlan(_starMap, startNodeId: 1, initialCapacity: 32, isDocked: startDocked);
             _history = new RouteEditHistory(initialCapacity: 64);
             _screenStack = new UIScreenStack<GameScreen>(8);
             _screenStack.Push(GameScreen.FlightHud);
+
+            _reputation = startingReputation;
+            _pendingReward = pendingMissionReward;
+            _wasDocked = startDocked;
         }
 
         private void Update()
         {
+            if (_topWarningTimer > 0f)
+            {
+                _topWarningTimer = Mathf.Max(0f, _topWarningTimer - Time.deltaTime);
+            }
+
+            // İstasyondan ayrılıp sefere çıkıldığı anda açık Yıldız Haritası varsa otomatik kapat
+            if (_wasDocked && !_routePlan.IsDocked)
+            {
+                CloseStarMapIfOpen();
+            }
+
+            _wasDocked = _routePlan.IsDocked;
+
             Keyboard kb = Keyboard.current;
             if (kb == null)
             {
                 return;
+            }
+
+            if (kb.kKey.wasPressedThisFrame)
+            {
+                ToggleDockedState();
             }
 
             if (kb.mKey.wasPressedThisFrame)
@@ -79,14 +109,22 @@ namespace Game.Runtime
                 HandleBackOrPause();
             }
 
-            bool ctrlHeld = kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed;
-            if (ctrlHeld && kb.zKey.wasPressedThisFrame)
+            if (!_routePlan.IsDocked && kb.backspaceKey.wasPressedThisFrame)
             {
-                _history.Undo();
+                ExecuteEmergencyEscape();
             }
-            else if (ctrlHeld && kb.yKey.wasPressedThisFrame)
+
+            if (_routePlan.IsDocked)
             {
-                _history.Redo();
+                bool ctrlHeld = kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed;
+                if (ctrlHeld && kb.zKey.wasPressedThisFrame)
+                {
+                    _history.Undo();
+                }
+                else if (ctrlHeld && kb.yKey.wasPressedThisFrame)
+                {
+                    _history.Redo();
+                }
             }
         }
 
@@ -101,7 +139,7 @@ namespace Game.Runtime
 
             DrawTopFlightHud(current);
 
-            if (current == GameScreen.StarMapEditor)
+            if (current == GameScreen.StarMapEditor && _routePlan.IsDocked)
             {
                 DrawStarMapEditorWindow();
             }
@@ -111,9 +149,32 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>Yıldız Haritası ekranını <see cref="UIScreenStack{TScreen}"/> üzerinden açar veya kapatır.</summary>
+        /// <summary>Test için istasyona kenetlenme / sefere çıkma durumunu değiştirir.</summary>
+        public void ToggleDockedState()
+        {
+            bool nextDocked = !_routePlan.IsDocked;
+            _routePlan.SetDocked(nextDocked);
+            if (!nextDocked)
+            {
+                CloseStarMapIfOpen();
+            }
+
+            _wasDocked = nextDocked;
+            _statusNotice = nextDocked
+                ? "Istasyona kenetlenildi: Rota duzenleme ve ticaret acik."
+                : "Sefer basladi: Rota menusu kilitli. Acil durum icin Backspace.";
+        }
+
+        /// <summary>Yıldız Haritası ekranını yalnızca istasyondayken (<c>IsDocked</c>) açar veya kapatır.</summary>
         public void ToggleStarMapScreen()
         {
+            if (!_routePlan.IsDocked)
+            {
+                _topWarningMessage = "Rota menüsü yalnızca güvenli istasyonlarda açılabilir!";
+                _topWarningTimer = 3.0f;
+                return;
+            }
+
             if (_screenStack.TryPeek(out GameScreen top) && top == GameScreen.StarMapEditor)
             {
                 _screenStack.TryPop(out _);
@@ -122,6 +183,58 @@ namespace Game.Runtime
             {
                 _screenStack.Push(GameScreen.StarMapEditor);
             }
+        }
+
+        private void CloseStarMapIfOpen()
+        {
+            if (_screenStack == null)
+            {
+                return;
+            }
+
+            while (_screenStack.TryPeek(out GameScreen top) && top != GameScreen.FlightHud)
+            {
+                _screenStack.TryPop(out _);
+            }
+        }
+
+        /// <summary>Sefer sırasında Tek Seçenekli Acil Durum Kaçışını tetikler.</summary>
+        public void ExecuteEmergencyEscape()
+        {
+            if (_routePlan.IsDocked)
+            {
+                return;
+            }
+
+            float currentFuel = shipController != null ? shipController.CurrentState.Fuel : 0f;
+            EmergencyEscapeResult result = EmergencyEscapeProtocol.TriggerEmergencyEscape(
+                _routePlan,
+                currentFuel,
+                _pendingReward);
+
+            if (!result.Succeeded)
+            {
+                return;
+            }
+
+            _pendingReward = 0f;
+            _reputation = Mathf.Max(0f, _reputation - result.ReputationPenalty);
+            _history.Clear();
+
+            if (shipController != null)
+            {
+                shipController.ApplyEmergencyEscapeFuelCost(result.FuelCost);
+            }
+
+            if (defenseController != null && defenseController.Combat != null)
+            {
+                defenseController.Combat.Clear();
+            }
+
+            string stationName = _starMap.TryGetNode(result.SafeDestinationNodeId, out StarNode node)
+                ? node.Name
+                : result.SafeDestinationNodeId.ToString();
+            _statusNotice = $"ACIL KACIS -> {stationName} | Yakit: -{result.FuelCost:F0} | Odul Yandi: -{result.ForfeitedReward:F0} | Itibar: -{result.ReputationPenalty:F0}";
         }
 
         /// <summary>Geri (<c>ESC</c>) tuşu: üst ekran varsa kapatıp öncekine döner; ana HUD'daysa duraklatma menüsünü açar.</summary>
@@ -140,7 +253,8 @@ namespace Game.Runtime
         private void DrawTopFlightHud(GameScreen current)
         {
             _hudBuilder.Clear();
-            _hudBuilder.Append("LAST LIFELINE | Ekran: ").Append(current);
+            _hudBuilder.Append("LAST LIFELINE | ").Append(_routePlan.IsDocked ? "ISTASYON" : "SEFERDE");
+            _hudBuilder.Append(" | Ekran: ").Append(current);
 
             if (shipController != null)
             {
@@ -167,6 +281,9 @@ namespace Game.Runtime
                 }
             }
 
+            _hudBuilder.Append(" | Itibar: ").Append(_reputation.ToString("F0"))
+                .Append(" | Odul: ").Append(_pendingReward.ToString("F0"));
+
             if (defenseController != null && defenseController.Combat != null)
             {
                 _hudBuilder.Append(" | Tehdit: ").Append(defenseController.Combat.ActiveThreatCount);
@@ -178,20 +295,54 @@ namespace Game.Runtime
 
             GUI.Box(new Rect(10f, 10f, Screen.width - 20f, 28f), _hudBuilder.ToString());
             GUI.Label(new Rect(16f, 40f, Screen.width - 32f, 22f),
-                "A/D: Fren/Gaz | Shift: Boost | Sol Tik: Odaklan | H: Yan Tehdit | B/I/R: Kopar/Ekle/Ters | M: Yildiz Haritasi | Ctrl+Z/Y: Undo/Redo | ESC: Geri");
+                "A/D: Fren/Gaz | Shift: Boost | Sol Tik: Odaklan | H: Tekli Tehdit | J: Asteroid Yagmuru | K: Istasyon/Sefer | M: Harita (Istasyon) | Backspace: Acil Kacis (Sefer) | ESC: Geri");
+
+            // Seferde M tuşuyla harita açma girişimi için üst HUD uyarı kutusu
+            if (_topWarningTimer > 0f && !string.IsNullOrEmpty(_topWarningMessage))
+            {
+                GUI.color = new Color(1f, 0.8f, 0.2f, 1f);
+                GUI.Box(new Rect(10f, 64f, 410f, 28f), _topWarningMessage);
+                GUI.color = Color.white;
+            }
+
+            // Çok dalgalı Asteroid Yağmuru uyarısı
+            if (defenseController != null && defenseController.Combat != null && defenseController.Combat.IsAsteroidShowerActive)
+            {
+                AsteroidShowerState shower = defenseController.Combat.CurrentShower;
+                GUI.color = new Color(1f, 0.55f, 0.1f, 1f);
+                GUI.Box(new Rect((Screen.width - 340f) * 0.5f, 64f, 340f, 28f),
+                    $"! ASTEROID YAGMURU: Dalga {shower.WavesSpawned}/{shower.TotalWaves} ({(shower.IsShortcutRoute ? "KESTIRME" : "GUVENLI")}) !");
+                GUI.color = Color.white;
+            }
+
+            // Sefer sırasında Tek Seçenekli Acil Durum Şalteri butonu
+            if (!_routePlan.IsDocked)
+            {
+                GUI.color = new Color(1f, 0.35f, 0.35f, 1f);
+                if (GUI.Button(new Rect(Screen.width - 250f, 64f, 240f, 30f), "ACIL DURUM KACISI (Backspace)"))
+                {
+                    ExecuteEmergencyEscape();
+                }
+
+                GUI.color = Color.white;
+            }
+
+            if (!string.IsNullOrEmpty(_statusNotice))
+            {
+                GUI.Label(new Rect(16f, Screen.height - 30f, Screen.width - 32f, 24f), _statusNotice);
+            }
         }
 
         private void DrawStarMapEditorWindow()
         {
             float w = 520f;
             float h = 390f;
-            var rect = new Rect((Screen.width - w) * 0.5f, 75f, w, h);
-            GUI.Box(rect, "YILDIZ HARITASI & ROTA EDITORU (Undo/Redo Stack)");
+            var rect = new Rect((Screen.width - w) * 0.5f, 96f, w, h);
+            GUI.Box(rect, "YILDIZ HARITASI & ROTA EDITORU (Yalnizca Istasyonda Acik)");
 
             float x = rect.x + 15f;
             float y = rect.y + 32f;
 
-            // Mevcut rota özeti
             _hudBuilder.Clear();
             _hudBuilder.Append("Rota: ");
             for (int i = 0; i < _routePlan.StopCount; i++)
@@ -217,7 +368,6 @@ namespace Game.Runtime
                 $"Toplam Mesafe: {_routePlan.CalculateTotalDistance():F0} | Risk Maliyeti: {_routePlan.CalculateTotalHazardCost():F0} | Undo: {_history.UndoCount} | Redo: {_history.RedoCount}");
             y += 28f;
 
-            // Mevcut son duraktan gidilebilecek hatlar
             int outCount = _starMap.GetOutgoingEdges(_routePlan.CurrentEndNodeId, _outgoingBuffer);
             GUI.Label(new Rect(x, y, w - 30f, 22f), "Sonraki Durak Ekle (Guvenli / Kestirme):");
             y += 24f;
@@ -239,7 +389,6 @@ namespace Game.Runtime
 
             y += 6f;
 
-            // Son etapta Güvenli <-> Kestirme değişimi ve son durağı çıkar
             if (_routePlan.EdgeCount > 0)
             {
                 int lastLeg = _routePlan.EdgeCount - 1;
@@ -262,19 +411,16 @@ namespace Game.Runtime
                 {
                     _history.Do(new RemoveLastStopCommand(_routePlan));
                 }
-
-                y += 34f;
             }
 
-            // Undo / Redo / Geri
             GUI.enabled = _history.CanUndo;
-            if (GUI.Button(new Rect(x, rect.yMax - 42f, 150f, 30f), $"Geri Al (Ctrl+Z)"))
+            if (GUI.Button(new Rect(x, rect.yMax - 42f, 150f, 30f), "Geri Al (Ctrl+Z)"))
             {
                 _history.Undo();
             }
 
             GUI.enabled = _history.CanRedo;
-            if (GUI.Button(new Rect(x + 160f, rect.yMax - 42f, 150f, 30f), $"Ileri Al (Ctrl+Y)"))
+            if (GUI.Button(new Rect(x + 160f, rect.yMax - 42f, 150f, 30f), "Ileri Al (Ctrl+Y)"))
             {
                 _history.Redo();
             }
@@ -293,11 +439,14 @@ namespace Game.Runtime
             var rect = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
             GUI.Box(rect, "DURAKLATILDI (UIScreenStack)");
 
-            if (GUI.Button(new Rect(rect.x + 25f, rect.y + 42f, w - 50f, 34f), "Yildiz Haritasini Ac (Push)"))
+            GUI.enabled = _routePlan.IsDocked;
+            if (GUI.Button(new Rect(rect.x + 25f, rect.y + 42f, w - 50f, 34f),
+                _routePlan.IsDocked ? "Yildiz Haritasini Ac (Push)" : "Harita Seferde Kilitli"))
             {
                 _screenStack.Push(GameScreen.StarMapEditor);
             }
 
+            GUI.enabled = true;
             if (GUI.Button(new Rect(rect.x + 25f, rect.y + 92f, w - 50f, 34f), "Devam Et / Geri (ESC)"))
             {
                 _screenStack.TryPop(out _);
@@ -327,19 +476,14 @@ namespace Game.Runtime
             map.AddNode(new StarNode(4, "Kepler Refinery", 36f, 5f));
             map.AddNode(new StarNode(5, "Vega Colony", 48f, 0f));
 
-            // 1 -> 2
             map.AddEdge(new RouteEdge(101, 1, 2, RouteEdgeKind.Safe, 120f, 1.0f));
             map.AddEdge(new RouteEdge(102, 1, 2, RouteEdgeKind.Shortcut, 70f, 2.2f));
-            // 2 -> 3
             map.AddEdge(new RouteEdge(201, 2, 3, RouteEdgeKind.Safe, 140f, 1.1f));
             map.AddEdge(new RouteEdge(202, 2, 3, RouteEdgeKind.Shortcut, 80f, 2.4f));
-            // 3 -> 4
             map.AddEdge(new RouteEdge(301, 3, 4, RouteEdgeKind.Safe, 130f, 1.0f));
             map.AddEdge(new RouteEdge(302, 3, 4, RouteEdgeKind.Shortcut, 75f, 2.3f));
-            // 4 -> 5
             map.AddEdge(new RouteEdge(401, 4, 5, RouteEdgeKind.Safe, 110f, 1.0f));
             map.AddEdge(new RouteEdge(402, 4, 5, RouteEdgeKind.Shortcut, 60f, 2.5f));
-            // 5 -> 1 (döngüsel rota planı testi)
             map.AddEdge(new RouteEdge(501, 5, 1, RouteEdgeKind.Safe, 160f, 1.0f));
             map.AddEdge(new RouteEdge(502, 5, 1, RouteEdgeKind.Shortcut, 95f, 2.1f));
 

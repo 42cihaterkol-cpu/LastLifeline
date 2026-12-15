@@ -4,7 +4,8 @@ using Game.Simulation;
 namespace Game.Runtime
 {
     /// <summary>
-    /// Last Lifeline vagonunun statik tanım varlığı (<c>ScriptableObject</c>). Katman: <c>Game.Runtime</c>.
+    /// Last Lifeline vagonunun statik tanım varlığı (<c>ScriptableObject</c> — 7 vagon tipi dahil).
+    /// Katman: <c>Game.Runtime</c>.
     /// <para>
     /// Play Mode'da <c>ScriptableObject</c> üzerine yazılan değerler kalıcı olduğu için çalışma zamanı
     /// durumları burada tutulmaz; <see cref="ToSpec"/> ile saf C# <see cref="ModuleSpec"/> değer tipine aktarılır.
@@ -21,6 +22,9 @@ namespace Game.Runtime
         [SerializeField, Min(0f)] private float fuelCapacity;
         [SerializeField, Min(0f)] private float baseDecaySeconds = 60f;
         [SerializeField, Range(0f, 1f)] private float cryoCoolingFactor;
+        [SerializeField, Min(0f)] private float extraThrust;
+        [SerializeField, Min(0f)] private float maxSpeedBonus;
+        [SerializeField, Min(0f)] private float fuelBurnMultiplier;
         [SerializeField, Min(0.5f)] private float spacing = 2.5f;
         [SerializeField] private GameObject prefab;
 
@@ -32,6 +36,9 @@ namespace Game.Runtime
         public float FuelCapacity => fuelCapacity;
         public float BaseDecaySeconds => baseDecaySeconds;
         public float CryoCoolingFactor => cryoCoolingFactor;
+        public float ExtraThrust => extraThrust;
+        public float MaxSpeedBonus => maxSpeedBonus;
+        public float FuelBurnMultiplier => fuelBurnMultiplier;
         public float Spacing => spacing;
         public GameObject Prefab => prefab;
 
@@ -45,6 +52,9 @@ namespace Game.Runtime
             fuelCapacity,
             baseDecaySeconds,
             cryoCoolingFactor,
-            spacing);
+            spacing,
+            extraThrust,
+            maxSpeedBonus,
+            fuelBurnMultiplier);
     }
 }

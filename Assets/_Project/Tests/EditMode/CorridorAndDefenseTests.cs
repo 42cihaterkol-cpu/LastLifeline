@@ -91,7 +91,7 @@ namespace Game.Tests.EditMode
             // Üst kenardan Biyo-Kargo vagonunu dik kesecek sabit yan hatlı asteroid
             FlightVector2 targetPos = bio.Value.Position;
             combat.SpawnSideThreat(
-                ThreatKind.Asteroid,
+                ThreatKind.SingleAsteroid,
                 ThreatSide.Top,
                 spawnPosition: new FlightVector2(targetPos.X, targetPos.Z + 6f),
                 velocity: new FlightVector2(0f, -10f),
@@ -132,7 +132,8 @@ namespace Game.Tests.EditMode
             DLNode<ShipModuleState> turret = chain.AddModuleLast(new ModuleSpec(4, ModuleKind.Turret, 15f, 0, maxIntegrity: 100f, spacing: 2.5f));
             FlightVector2 turretPos = turret.Value.Position;
 
-            var combat = new CorridorCombatSimulation(maxThreats: 16, turretRange: 20f, turretDamage: 50f, turretFireInterval: 0.2f);
+            var combat = new CorridorCombatSimulation(maxThreats: 16, turretDamage: 50f, turretFireInterval: 0.2f);
+            Assert.That(combat.TurretRange, Is.EqualTo(7.0f));
             int lastShotTargetId = 0;
             int shotsFired = 0;
             combat.TurretFired += e =>
@@ -141,15 +142,15 @@ namespace Game.Tests.EditMode
                 shotsFired++;
             };
 
-            // Yakın tehdit (mesafe 6) ve uzak tehdit (mesafe 14, ikisi de menzilde)
+            // Yakın tehdit (mesafe 3.0) ve uzak tehdit (mesafe 6.0, ikisi de 7.0f yarıçapı içinde)
             int nearId = combat.SpawnSideThreat(
-                ThreatKind.Asteroid, ThreatSide.Top,
-                new FlightVector2(turretPos.X, turretPos.Z + 6f),
+                ThreatKind.SingleAsteroid, ThreatSide.Top,
+                new FlightVector2(turretPos.X, turretPos.Z + 3.0f),
                 FlightVector2.Zero, warningSeconds: 0f, lifetimeSeconds: 10f, hitPoints: 100f, damage: 10f);
 
             int farId = combat.SpawnSideThreat(
                 ThreatKind.Pirate, ThreatSide.Bottom,
-                new FlightVector2(turretPos.X, turretPos.Z - 14f),
+                new FlightVector2(turretPos.X, turretPos.Z - 6.0f),
                 FlightVector2.Zero, warningSeconds: 0f, lifetimeSeconds: 10f, hitPoints: 50f, damage: 10f);
 
             // Odak yokken taret en yakın tehdide (nearId) ateş etmeli
@@ -174,17 +175,138 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void TurretLimitedRadius_CreatesBlindSpotOnLongTrain()
+        {
+            // 5 vagonlu uzun tren: Taret yalnızca 1. vagonda (varsayılan 7.0f yarıçap ≈ 3-4 vagon)
+            var chain = new ShipChain(ModuleSpec.CreateHull(spacing: 2.5f), initialHeadingRadians: MathF.PI * 0.5f);
+            DLNode<ShipModuleState> turret = chain.AddModuleLast(new ModuleSpec(4, ModuleKind.Turret, 15f, 0, maxIntegrity: 100f, spacing: 2.5f));
+            chain.AddModuleLast(new ModuleSpec(3, ModuleKind.Freight, 25f, 40, maxIntegrity: 140f, spacing: 2.5f));
+            chain.AddModuleLast(new ModuleSpec(3, ModuleKind.Freight, 25f, 40, maxIntegrity: 140f, spacing: 2.5f));
+            chain.AddModuleLast(new ModuleSpec(1, ModuleKind.BioCargo, 10f, 20, maxIntegrity: 80f, spacing: 2.5f));
+            DLNode<ShipModuleState> rearWagon = chain.AddModuleLast(new ModuleSpec(2, ModuleKind.Passenger, 12f, 15, maxIntegrity: 90f, spacing: 2.5f));
+
+            var combat = new CorridorCombatSimulation(maxThreats: 16, turretRange: 7.0f, turretDamage: 50f, turretFireInterval: 0.2f);
+            int shotsFired = 0;
+            combat.TurretFired += _ => shotsFired++;
+
+            // Arka vagonun hizasında (taretin ~10.3m gerisinde, 7.0f dışı kör noktada) tehdit -> taret ateş edememeli
+            FlightVector2 rearPos = rearWagon.Value.Position;
+            combat.SpawnSideThreat(
+                ThreatKind.SingleAsteroid, ThreatSide.Top,
+                new FlightVector2(rearPos.X, rearPos.Z + 2.5f),
+                FlightVector2.Zero, warningSeconds: 0f, lifetimeSeconds: 5f, hitPoints: 50f, damage: 10f);
+
+            combat.Step(chain, FixedDt);
+            Assert.That(shotsFired, Is.EqualTo(0), "Taret 7.0f yarıçap dışındaki kör noktaya ateş edememeli.");
+
+            // Taretin kendi menzilinde (5.0f <= 7.0f) tehdit -> taret ateş etmeli
+            FlightVector2 turretPos = turret.Value.Position;
+            combat.SpawnSideThreat(
+                ThreatKind.SingleAsteroid, ThreatSide.Top,
+                new FlightVector2(turretPos.X, turretPos.Z + 5.0f),
+                FlightVector2.Zero, warningSeconds: 0f, lifetimeSeconds: 5f, hitPoints: 50f, damage: 10f);
+
+            combat.Step(chain, FixedDt);
+            Assert.That(shotsFired, Is.EqualTo(1), "Taret 7.0f yarıçap içindeki tehdide ateş etmeli.");
+        }
+
+        [Test]
+        public void AsteroidShower_MultiWaveWithGaps_ScalesWithShortcutAndHazard_AndAllocatesZeroGC()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull(), initialHeadingRadians: MathF.PI * 0.5f);
+
+            // Güvenli rota vs. Kestirme (yüksek tehlikeli) rota yoğunluk karşılaştırması
+            var safeCombat = new CorridorCombatSimulation(maxThreats: 48);
+            var shortcutCombat = new CorridorCombatSimulation(maxThreats: 48);
+
+            safeCombat.TriggerAsteroidShower(zoneCenterX: 10f, zoneCenterZ: 0f, hazardFactor: 1.0f, isShortcutRoute: false);
+            shortcutCombat.TriggerAsteroidShower(zoneCenterX: 10f, zoneCenterZ: 0f, hazardFactor: 2.2f, isShortcutRoute: true);
+
+            Assert.That(shortcutCombat.CurrentShower.TotalWaves, Is.GreaterThan(safeCombat.CurrentShower.TotalWaves));
+            Assert.That(shortcutCombat.CurrentShower.AsteroidsPerWave, Is.GreaterThan(safeCombat.CurrentShower.AsteroidsPerWave));
+            Assert.That(shortcutCombat.CurrentShower.WaveGapSeconds, Is.LessThan(safeCombat.CurrentShower.WaveGapSeconds));
+
+            // Çok dalgalı yağmur zamanlayıcısı tüm dalgaları boşluklarla üretip sonunda bitmeli
+            int wavesSpawned = 0;
+            int endedCount = 0;
+            safeCombat.AsteroidShowerWaveSpawned += _ => wavesSpawned++;
+            safeCombat.AsteroidShowerEnded += () => endedCount++;
+
+            // İlk dalga Trigger içinde üretilmişti; kalan dalgalar ve yaşam süreleri boyunca ilerlet
+            for (int i = 0; i < 600 && safeCombat.IsAsteroidShowerActive; i++)
+            {
+                safeCombat.Step(chain, FixedDt);
+            }
+
+            Assert.That(wavesSpawned, Is.EqualTo(safeCombat.CurrentShower.TotalWaves - 1));
+            Assert.That(safeCombat.IsAsteroidShowerActive, Is.False);
+            Assert.That(endedCount, Is.EqualTo(1));
+
+            // Zero-GC doğrulaması
+            TestDelegate showerCycle = () =>
+            {
+                safeCombat.TriggerAsteroidShower(zoneCenterX: 15f, zoneCenterZ: 0f, hazardFactor: 1.5f, isShortcutRoute: true, baseWaves: 2, baseAsteroidsPerWave: 2);
+                for (int i = 0; i < 10; i++)
+                {
+                    safeCombat.Step(chain, FixedDt);
+                }
+
+                safeCombat.Clear();
+            };
+            showerCycle(); // JIT ısınması
+
+            Assert.That(showerCycle, Is.Not.AllocatingGCMemory());
+        }
+
+        [Test]
+        public void IdleFuelBurn_AndThrusterMultipliers_ApplyDuringCorridorFlight()
+        {
+            var spec = new ShipFlightSpec(
+                mainThrust: 20f,
+                reverseThrust: 10f,
+                turnSpeedRadians: 2f,
+                maxSpeed: 20f,
+                linearDrag: 0f,
+                boostMultiplier: 1.5f,
+                fuelBurnPerSecond: 4f,
+                boostFuelMultiplier: 2f,
+                referenceMass: 25f,
+                idleFuelBurnPerSecond: 1f);
+
+            var sim = new ShipFlightSimulation(spec, new ShipFlightState(
+                FlightVector2.Zero, FlightVector2.Zero, MathF.PI * 0.5f, 0f, fuel: 50f, maxFuel: 50f));
+
+            // Yağmur beklerken (Throttle = 0) rölanti yakıt tüketimi işlemeli
+            var idle = new ShipFlightInput(0f, 0f);
+            for (int i = 0; i < 50; i++)
+            {
+                sim.Step(in idle, FixedDt, totalMass: 25f, thrustMultiplier: 1f, maxSpeedMultiplier: 1f, fuelBurnMultiplier: 1.5f);
+            }
+
+            Assert.That(sim.State.Fuel, Is.EqualTo(48.5f).Within(1e-3f));
+
+            // Thruster çarpanıyla azami hız 20 * 1.4 = 28 m/s'ye çıkmalı
+            var gas = new ShipFlightInput(1f, 0f);
+            for (int i = 0; i < 200; i++)
+            {
+                sim.Step(in gas, FixedDt, totalMass: 25f, thrustMultiplier: 1.5f, maxSpeedMultiplier: 1.4f, fuelBurnMultiplier: 1.3f);
+            }
+
+            Assert.That(sim.State.Speed, Is.EqualTo(28f).Within(1e-3f));
+        }
+
+        [Test]
         public void CorridorCombat_StepLoop_AllocatesZeroGCMemory()
         {
             var chain = new ShipChain(ModuleSpec.CreateHull(), initialHeadingRadians: MathF.PI * 0.5f);
             chain.AddModuleLast(new ModuleSpec(4, ModuleKind.Turret, 15f, 0, maxIntegrity: 100f, spacing: 2.5f));
-            var combat = new CorridorCombatSimulation(maxThreats: 16, turretRange: 20f, turretDamage: 50f, turretFireInterval: 0.1f);
+            var combat = new CorridorCombatSimulation(maxThreats: 16, turretRange: 7.0f, turretDamage: 50f, turretFireInterval: 0.1f);
 
             TestDelegate cycle = () =>
             {
                 int id = combat.SpawnSideThreat(
                     ThreatKind.Pirate, ThreatSide.Top,
-                    new FlightVector2(0f, 10f), new FlightVector2(0f, -1f),
+                    new FlightVector2(0f, 5f), new FlightVector2(0f, -1f),
                     warningSeconds: 0f, lifetimeSeconds: 5f, hitPoints: 50f, damage: 10f);
                 combat.SetFocusTarget(id);
                 combat.Step(chain, FixedDt);
