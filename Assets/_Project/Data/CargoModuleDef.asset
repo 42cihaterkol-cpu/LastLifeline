@@ -17,6 +17,14 @@ MonoBehaviour:
   mass: 12
   cargoCapacity: 20
   maxIntegrity: 100
-  shieldCapacity: 0
+  fuelCapacity: 0
+  baseDecaySeconds: 60
+  cryoCoolingFactor: 0
+  extraThrust: 0
+  maxSpeedBonus: 0
+  fuelBurnMultiplier: 0
+  spareParts: 2
+  cryoExplosionSplashDamage: 35
+  criticalCountdownSeconds: 15
   spacing: 2.5
   prefab: {fileID: 7926985408254422544, guid: 4c3ef0e821a35b744a6787d84e9b468c, type: 3}

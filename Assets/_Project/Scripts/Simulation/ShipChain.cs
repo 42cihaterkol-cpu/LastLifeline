@@ -7,29 +7,39 @@ namespace Game.Simulation
     /// Modüler mekik gövde zincirini yöneten saf C# simülasyon sınıfı. Katman: <c>Game.Simulation</c> (<c>noEngineReferences: true</c>).
     /// <para>
     /// Arka planda <see cref="DoublyLinkedList{T}"/> kullanır: baş düğüm (<see cref="Hull"/>) daima ana kokpittir;
-    /// araya vagon ekleme (<see cref="InsertModuleAfter"/>), darbede vagon kopması (<see cref="TryBreakAfter"/>),
-    /// yeniden kenetlenme (<see cref="TryRecouple"/>) ve <see cref="ModuleKind.FuelCryo"/> komşu (<c>Prev</c>/<c>Next</c>)
-    /// soğutma bonusu hesabı O(1) karmaşıklıkla çalışır.
+    /// araya vagon ekleme (<see cref="InsertModuleAfter"/>), iki tür <c>SplitAfter</c> kopması (uç bağlantı darbesi ve
+    /// orta vagon patlaması), sabit boyutlu kopuk/enkaz zincir dizisiyle <b>zincirleme bölünme</b>,
+    /// <see cref="TryRecouple"/> (<c>Concat</c>), 3 aşamalı vagon hasarı (<c>Active</c>/<c>Malfunctioning</c>/<c>Destroyed</c>),
+    /// sabit durarak <c>Freight</c> yedek parçasıyla tamir ve gizli içerikli enkaz avcılığı (<c>Salvage</c>) desteklenir.
     /// </para>
     /// <para>
     /// Karmaşıklık:
     /// <list type="bullet">
-    /// <item><c>AddModuleLast</c> / <c>RemoveModule</c> / <c>TryBreakAfter</c> / <c>ApplyDamage</c> / <c>TryRecouple</c> / <c>GetBioCargoDecayRateMultiplier</c>: O(1) (0 GC; yeni düğüm ekleme hariç).</item>
-    /// <item><c>InsertModuleAfter</c>: O(1) bağlantı düzenleme + arkasındaki vagonları hizalama için O(n).</item>
-    /// <item><c>UpdateFollow</c> / <c>TickCargoDecay</c> / <c>ReverseModules</c> / <c>CalculateTotalMass</c> / <c>CalculateTotalCargoCapacity</c> / <c>CalculateTotalFuelCapacity</c>: O(n), 0 GC.</item>
-    /// <item><c>StepDetached</c> / <c>AbandonDetached</c>: O(k) (k = kopan parça vagon sayısı), 0 GC.</item>
+    /// <item><c>AddModuleLast</c> / <c>RemoveModule</c> / <c>GetBioCargoDecayRateMultiplier</c>: O(1).</item>
+    /// <item><c>TryBreakAfter</c> / <c>ApplyDamage</c> / <c>TryRecouple</c>: O(S) (S = sabit kopuk slot sayısı, varsayılan 8), 0 GC.</item>
+    /// <item><c>InsertModuleAfter</c>: O(1) bağlantı + O(n) hizalama.</item>
+    /// <item><c>UpdateFollow</c> / <c>TickCargoDecay</c> / <c>TryRepairMalfunctioningModule</c> / <c>InspectDerelictsOnDock</c> / toplamlar: O(n), 0 GC.</item>
+    /// <item><c>StepDetached</c> / <c>AbandonDetached</c>: O(S + k), 0 GC.</item>
     /// </list>
     /// </para>
     /// </summary>
     public sealed class ShipChain
     {
+        private struct DetachedSegmentSlot
+        {
+            public DoublyLinkedList<ShipModuleState> List;
+            public float CooldownRemaining;
+            public bool IsDerelict;
+        }
+
         private readonly DoublyLinkedList<ShipModuleState> _attached = new DoublyLinkedList<ShipModuleState>();
-        private readonly DoublyLinkedList<ShipModuleState> _detached = new DoublyLinkedList<ShipModuleState>();
+        private readonly DetachedSegmentSlot[] _detachedSlots;
         private readonly DoublyLinkedList<ShipModuleState> _reverseScratch = new DoublyLinkedList<ShipModuleState>();
+        private readonly int[] _telemetrySlotOrderBuffer;
+        private readonly float[] _telemetrySlotProjBuffer;
 
         private readonly float _recoupleDistance;
         private readonly float _recoupleCooldown;
-        private float _recoupleCooldownRemaining;
         private int _nextModuleId = 1;
 
         /// <summary>Yeni bir vagon zincire eklendiğinde tetiklenir.</summary>
@@ -38,10 +48,10 @@ namespace Game.Simulation
         /// <summary>Bir vagon zincirden kalıcı olarak çıkarıldığında tetiklenir.</summary>
         public event Action<DLNode<ShipModuleState>> ModuleRemoved;
 
-        /// <summary>Darbe veya manuel ayırma sonucu arka parça koptuğunda kopan parçanın baş düğümüyle tetiklenir.</summary>
+        /// <summary>Darbe veya patlama sonucu arka parça koptuğunda kopan parçanın baş düğümüyle tetiklenir.</summary>
         public event Action<DLNode<ShipModuleState>> SegmentDetached;
 
-        /// <summary>Kopan parça yeniden ana zincire kenetlendiğinde tetiklenir.</summary>
+        /// <summary>Kopan veya enkaz bir parça yeniden ana zincire kenetlendiğinde tetiklenir.</summary>
         public event Action SegmentRecoupled;
 
         /// <summary>Kokpit arkasındaki vagonların sırası ters çevrildiğinde tetiklenir.</summary>
@@ -50,14 +60,30 @@ namespace Game.Simulation
         /// <summary>Bir <see cref="ModuleKind.BioCargo"/> vagonunun bozulma sayacı 0'a indiğinde tetiklenir.</summary>
         public event Action<DLNode<ShipModuleState>> BioCargoSpoiled;
 
-        /// <summary>Ana kokpit (<see cref="Hull"/>) ile vagon zincirini başlatır. O(1).</summary>
-        /// <exception cref="ArgumentOutOfRangeException"><paramref name="recoupleDistance"/> pozitif değilse veya <paramref name="recoupleCooldown"/> negatifse.</exception>
+        /// <summary>Bir vagon &lt;= %30 bütünlüğe düşüp Sarı Arıza (<see cref="ModuleHealthStage.Malfunctioning"/>) aşamasına geçtiğinde tetiklenir.</summary>
+        public event Action<DLNode<ShipModuleState>> ModuleMalfunctioned;
+
+        /// <summary>Bir vagon %0 bütünlüğe inip patladığında (<see cref="DoublyLinkedList{T}.Remove"/> sonrası) tetiklenir.</summary>
+        public event Action<DLNode<ShipModuleState>> ModuleDestroyed;
+
+        /// <summary>Sabit durarak tamir ile bir vagon yeniden aktif aşamaya alındığında tetiklenir.</summary>
+        public event Action<DLNode<ShipModuleState>> ModuleRepaired;
+
+        /// <summary>Arızalı <c>BioCargo</c> veya <c>Passenger</c> kritik geri sayımı sıfıra ulaştığında tetiklenir.</summary>
+        public event Action<DLNode<ShipModuleState>> ModuleCriticalLoss;
+
+        /// <summary>İstasyona kenetlenildiğinde bağlı bir gizli enkazın içeriği açığa çıktığında tetiklenir.</summary>
+        public event Action<DLNode<ShipModuleState>> DerelictInspected;
+
+        /// <summary>Ana kokpit (<see cref="Hull"/>) ile vagon zincirini başlatır. O(maxDetachedSegments) alan, çalışma zamanında 0 GC.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Parametrelerden biri geçersizse.</exception>
         public ShipChain(
             ModuleSpec hullSpec,
             float recoupleDistance = 3.5f,
             float recoupleCooldown = 0.75f,
             FlightVector2 initialPosition = default,
-            float initialHeadingRadians = 0f)
+            float initialHeadingRadians = 0f,
+            int maxDetachedSegments = 8)
         {
             if (recoupleDistance <= 0f)
             {
@@ -69,8 +95,25 @@ namespace Game.Simulation
                 throw new ArgumentOutOfRangeException(nameof(recoupleCooldown), recoupleCooldown, "Kenetlenme bekleme süresi negatif olamaz.");
             }
 
+            if (maxDetachedSegments <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(maxDetachedSegments), maxDetachedSegments, "Kopuk parça slot sayısı pozitif olmalıdır.");
+            }
+
             _recoupleDistance = recoupleDistance;
             _recoupleCooldown = recoupleCooldown;
+            _detachedSlots = new DetachedSegmentSlot[maxDetachedSegments];
+            _telemetrySlotOrderBuffer = new int[maxDetachedSegments];
+            _telemetrySlotProjBuffer = new float[maxDetachedSegments];
+            for (int i = 0; i < maxDetachedSegments; i++)
+            {
+                _detachedSlots[i] = new DetachedSegmentSlot
+                {
+                    List = new DoublyLinkedList<ShipModuleState>(),
+                    CooldownRemaining = 0f,
+                    IsDerelict = false,
+                };
+            }
 
             var hullState = new ShipModuleState
             {
@@ -86,6 +129,13 @@ namespace Game.Simulation
                 BaseDecaySeconds = 0f,
                 RemainingDecaySeconds = 0f,
                 CryoCoolingFactor = 0f,
+                ExtraThrust = 0f,
+                MaxSpeedBonus = 0f,
+                FuelBurnMultiplier = 0f,
+                SpareParts = hullSpec.SpareParts,
+                CryoExplosionSplashDamage = 0f,
+                BaseCriticalSeconds = hullSpec.CriticalCountdownSeconds,
+                RemainingCriticalSeconds = hullSpec.CriticalCountdownSeconds,
                 Spacing = hullSpec.Spacing,
                 CorridorDistance = 0f,
                 Position = initialPosition,
@@ -99,8 +149,22 @@ namespace Game.Simulation
         /// <summary>Ana kokpite bağlı vagon zinciri. O(1).</summary>
         public DoublyLinkedList<ShipModuleState> Attached => _attached;
 
-        /// <summary>Kopmuş ve uzayda sürüklenen arka parça zinciri. O(1).</summary>
-        public DoublyLinkedList<ShipModuleState> Detached => _detached;
+        /// <summary>İlk aktif kopuk/enkaz zincirini döndürür (yoksa boş liste). O(S), 0 GC.</summary>
+        public DoublyLinkedList<ShipModuleState> Detached
+        {
+            get
+            {
+                for (int i = 0; i < _detachedSlots.Length; i++)
+                {
+                    if (!_detachedSlots[i].List.IsEmpty)
+                    {
+                        return _detachedSlots[i].List;
+                    }
+                }
+
+                return _detachedSlots[0].List;
+            }
+        }
 
         /// <summary>Daima zincirin başındaki ana kokpit düğümü. O(1).</summary>
         public DLNode<ShipModuleState> Hull => _attached.Head;
@@ -108,38 +172,78 @@ namespace Game.Simulation
         /// <summary>Bağlı vagon sayısı (kokpit dahil). O(1) (bölme sonrası ilk erişimde O(n)).</summary>
         public int AttachedCount => _attached.Count;
 
-        /// <summary>Kopmuş parçadaki vagon sayısı. O(1) (bölme sonrası ilk erişimde O(k)).</summary>
-        public int DetachedCount => _detached.Count;
+        /// <summary>İlk aktif kopmuş parçadaki vagon sayısı. O(S) (+ lazy count).</summary>
+        public int DetachedCount => Detached.Count;
 
-        /// <summary>Aktif kopmuş bir arka parça varsa <c>true</c>. O(1).</summary>
-        public bool HasDetachedSegment => !_detached.IsEmpty;
+        /// <summary>Sabit boyutlu kopuk/enkaz parça slot kapasitesi. O(1).</summary>
+        public int MaxDetachedSegmentSlots => _detachedSlots.Length;
+
+        /// <summary>Şu anda sahada bulunan bağımsız kopuk/enkaz parça sayısı. O(S), 0 GC.</summary>
+        public int DetachedSegmentCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < _detachedSlots.Length; i++)
+                {
+                    if (!_detachedSlots[i].List.IsEmpty)
+                    {
+                        count++;
+                    }
+                }
+
+                return count;
+            }
+        }
+
+        /// <summary>Tüm kopuk/enkaz parçalarındaki toplam vagon sayısı. O(S + k), 0 GC.</summary>
+        public int TotalDetachedModuleCount
+        {
+            get
+            {
+                int total = 0;
+                for (int i = 0; i < _detachedSlots.Length; i++)
+                {
+                    if (!_detachedSlots[i].List.IsEmpty)
+                    {
+                        total += _detachedSlots[i].List.Count;
+                    }
+                }
+
+                return total;
+            }
+        }
+
+        /// <summary>Aktif kopmuş bir arka parça veya enkaz varsa <c>true</c>. O(S), 0 GC.</summary>
+        public bool HasDetachedSegment => FindFirstOccupiedSlotIndex() >= 0;
 
         /// <summary>Yeniden kenetlenme için gereken azami mesafe. O(1).</summary>
         public float RecoupleDistance => _recoupleDistance;
 
-        /// <summary>Yeniden kenetlenme için kalan bekleme süresi (sn). O(1).</summary>
-        public float RecoupleCooldownRemaining => _recoupleCooldownRemaining;
-
-        /// <summary>
-        /// Kopmuş parça varsa, bekleme süresi dolmuşsa ve bağlı son vagon ile kopmuş parçanın başı
-        /// kenetlenme menzilindeyse <c>true</c>. O(1).
-        /// </summary>
-        public bool CanRecouple
+        /// <summary>İlk aktif kopmuş parça için kalan kenetlenme bekleme süresi (sn). O(S).</summary>
+        public float RecoupleCooldownRemaining
         {
             get
             {
-                if (_detached.IsEmpty || _recoupleCooldownRemaining > 0f)
-                {
-                    return false;
-                }
-
-                FlightVector2 tailPos = _attached.Tail.Value.Position;
-                FlightVector2 detachedHeadPos = _detached.Head.Value.Position;
-                float dx = tailPos.X - detachedHeadPos.X;
-                float dz = tailPos.Z - detachedHeadPos.Z;
-                return (dx * dx) + (dz * dz) <= (_recoupleDistance * _recoupleDistance);
+                int idx = FindFirstOccupiedSlotIndex();
+                return idx >= 0 ? _detachedSlots[idx].CooldownRemaining : 0f;
             }
         }
+
+        /// <summary>
+        /// Bekleme süresi dolmuş ve bağlı son vagonun kenetlenme menziline girmiş en az bir kopuk/enkaz parça
+        /// varsa <c>true</c>. O(S), 0 GC.
+        /// </summary>
+        public bool CanRecouple => FindBestRecoupleSlotIndex() >= 0;
+
+        /// <summary>Belirtilen slot indeksindeki kopuk/enkaz listesini döndürür. O(1).</summary>
+        public DoublyLinkedList<ShipModuleState> GetDetachedSegment(int slotIndex) => _detachedSlots[slotIndex].List;
+
+        /// <summary>Belirtilen slot şu anda aktif kopuk/enkaz vagon içeriyorsa <c>true</c>. O(1).</summary>
+        public bool IsDetachedSegmentActive(int slotIndex) => !_detachedSlots[slotIndex].List.IsEmpty;
+
+        /// <summary>Belirtilen slot sahipsiz bir enkaz (<c>Salvage</c>) vagonu içeriyorsa <c>true</c>. O(1).</summary>
+        public bool IsDetachedSegmentDerelict(int slotIndex) => _detachedSlots[slotIndex].IsDerelict && !_detachedSlots[slotIndex].List.IsEmpty;
 
         /// <summary>Zincirin sonuna yeni bir vagon ekler. O(1).</summary>
         public DLNode<ShipModuleState> AddModuleLast(in ModuleSpec spec)
@@ -196,27 +300,39 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// <paramref name="afterNode"/> sonrasındaki tüm vagonları O(1) bağlantı kesimiyle koparır (0 GC).
-        /// Düğüm kuyruksa veya halihazırda kopuk parça varsa <c>false</c> döner.
+        /// <paramref name="afterNode"/> sonrasındaki tüm vagonları O(1) bağlantı kesimiyle boş bir kopuk slota ayırır (0 GC).
+        /// Sabit boyutlu kopuk/enkaz dizisi sayesinde <b>zincirleme bölünmeyi</b> destekler.
+        /// Düğüm kuyruksa veya boş slot kalmadıysa <c>false</c> döner.
         /// </summary>
         public bool TryBreakAfter(DLNode<ShipModuleState> afterNode, FlightVector2 detachedDriftVelocity = default)
         {
-            if (afterNode == null || ReferenceEquals(afterNode, _attached.Tail) || !_detached.IsEmpty)
+            if (afterNode == null || ReferenceEquals(afterNode, _attached.Tail))
             {
                 return false;
             }
 
-            _attached.SplitAfter(afterNode, _detached);
-            _detached.Head.Value.Velocity = detachedDriftVelocity;
-            _recoupleCooldownRemaining = _recoupleCooldown;
+            int freeSlot = FindFirstEmptySlotIndex();
+            if (freeSlot < 0)
+            {
+                return false;
+            }
 
-            SegmentDetached?.Invoke(_detached.Head);
+            _attached.SplitAfter(afterNode, _detachedSlots[freeSlot].List);
+            _detachedSlots[freeSlot].List.Head.Value.Velocity = detachedDriftVelocity;
+            _detachedSlots[freeSlot].CooldownRemaining = _recoupleCooldown;
+            _detachedSlots[freeSlot].IsDerelict = false;
+
+            SegmentDetached?.Invoke(_detachedSlots[freeSlot].List.Head);
             return true;
         }
 
         /// <summary>
-        /// Hedef vagona hasar uygular; kokpit dışındaki bir vagonun bütünlüğü 0'a inerse ve aktif kopuk parça yoksa
-        /// vagonun önündeki bağlantıdan (<c>Prev</c>) zinciri koparır. O(1), 0 GC.
+        /// 3 aşamalı hasar uygular (<c>Active</c> → <c>Malfunctioning &lt;= %30</c> → <c>Destroyed %0</c>).
+        /// <para>
+        /// Kokpit dışındaki bir vagon %0'a inip patladığında arkasındaki sağlam vagonlar <c>SplitAfter</c> ile kopar,
+        /// patlayan vagon <see cref="DoublyLinkedList{T}.Remove"/> ile silinir ve <see cref="ModuleKind.FuelCryo"/>
+        /// patlamalarında bitişik (<c>Prev</c>/<c>Next</c>) vagonlara alan hasarı uygulanır. O(S), 0 GC.
+        /// </para>
         /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="targetNode"/> null ise.</exception>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="damage"/> negatifse.</exception>
@@ -235,44 +351,288 @@ namespace Game.Simulation
                 throw new ArgumentOutOfRangeException(nameof(damage), damage, "Hasar negatif olamaz.");
             }
 
+            ModuleHealthStage oldStage = targetNode.Value.HealthStage;
             float remaining = MathF.Max(0f, targetNode.Value.Integrity - damage);
             targetNode.Value.Integrity = remaining;
+            ModuleHealthStage newStage = targetNode.Value.HealthStage;
 
-            bool detached = false;
-            if (!ReferenceEquals(targetNode, _attached.Head)
-                && remaining <= 0f
-                && _detached.IsEmpty
-                && targetNode.Prev != null)
+            bool enteredMalfunction = oldStage == ModuleHealthStage.Active && newStage == ModuleHealthStage.Malfunctioning;
+            if (enteredMalfunction)
             {
-                detached = TryBreakAfter(targetNode.Prev, detachedDriftVelocity);
+                targetNode.Value.RemainingCriticalSeconds = targetNode.Value.BaseCriticalSeconds;
+                ModuleMalfunctioned?.Invoke(targetNode);
             }
 
-            return new ModuleDamageResult(detached, remaining);
+            bool detached = false;
+            bool destroyed = false;
+
+            if (!ReferenceEquals(targetNode, _attached.Head)
+                && newStage == ModuleHealthStage.Destroyed
+                && targetNode.IsLinked)
+            {
+                DLNode<ShipModuleState> prev = targetNode.Prev;
+                DLNode<ShipModuleState> next = targetNode.Next;
+                bool isCryo = targetNode.Value.Kind == ModuleKind.FuelCryo;
+                float splash = targetNode.Value.CryoExplosionSplashDamage;
+
+                // Önce patlayan vagonun arkasındaki sağlam vagonları kopuk zincire ayır
+                if (next != null)
+                {
+                    detached = TryBreakAfter(targetNode, detachedDriftVelocity);
+                }
+
+                // Patlayan vagonu O(1) DoublyLinkedList.Remove ile zincirden sil
+                _attached.Remove(targetNode);
+                destroyed = true;
+                ModuleDestroyed?.Invoke(targetNode);
+
+                // FuelCryo patlarsa bitişik Prev ve Next vagonlara alan hasarı uygula
+                if (isCryo && splash > 0f)
+                {
+                    if (prev != null && prev.IsLinked)
+                    {
+                        ApplyDamage(prev, splash, detachedDriftVelocity);
+                    }
+
+                    if (next != null)
+                    {
+                        int detachedSlot = FindSlotIndexByHead(next);
+                        if (detachedSlot >= 0)
+                        {
+                            ApplyDamageToDetachedModule(
+                                detachedSlot,
+                                next,
+                                splash,
+                                isCouplingHit: false,
+                                detachedDriftVelocity: detachedDriftVelocity);
+                        }
+                        else
+                        {
+                            ApplySplashToDetachedHead(next, splash);
+                        }
+                    }
+                }
+            }
+
+            return new ModuleDamageResult(detached, destroyed, enteredMalfunction, remaining, newStage);
         }
 
         /// <summary>
-        /// Bekleme süresi dolmuş ve menzile girilmişse kopan parçayı O(1) <c>Concat</c> ile zincirin arkasına yeniden kenetler (0 GC).
+        /// <c>_detachedSlots</c> içindeki kopuk veya sürüklenen bir vagon zincirindeki <paramref name="targetNode"/>
+        /// düğümüne darbe uygular. O(S), 0 GC.
+        /// <para>
+        /// <paramref name="isCouplingHit"/> <c>true</c> ise (ön/arka %20 bağlantı darbesi) ve kopuk parçada birden fazla
+        /// vagon varsa patlama olmadan <see cref="DoublyLinkedList{T}.SplitAfter"/> ile arka kısım boş bir kopuk slota
+        /// ayrılır. Gövde darbesinde &lt;= %30 can sarı arızaya (<see cref="ModuleHealthStage.Malfunctioning"/>), %0 can ise
+        /// <see cref="DoublyLinkedList{T}.Remove"/> ile yok edilmeye yol açar (<c>FuelCryo</c> komşularına alan hasarı
+        /// uygular; ortadaki vagon patlarsa arkasındaki sağlam vagonlar yeni bir kopuk slota ayrılır; vagon kalmazsa slot boşalır).
+        /// </para>
+        /// </summary>
+        public ModuleDamageResult ApplyDamageToDetachedModule(
+            int slotIndex,
+            DLNode<ShipModuleState> targetNode,
+            float damage,
+            bool isCouplingHit,
+            bool isFrontCoupling = false,
+            FlightVector2 detachedDriftVelocity = default)
+        {
+            if ((uint)slotIndex >= (uint)_detachedSlots.Length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(slotIndex), slotIndex, "Geçersiz kopuk parça slot indeksi.");
+            }
+
+            if (targetNode == null)
+            {
+                throw new ArgumentNullException(nameof(targetNode));
+            }
+
+            if (damage < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(damage), damage, "Hasar negatif olamaz.");
+            }
+
+            DoublyLinkedList<ShipModuleState> segment = _detachedSlots[slotIndex].List;
+            if (segment.IsEmpty || !targetNode.IsLinked)
+            {
+                return new ModuleDamageResult(
+                    false,
+                    false,
+                    false,
+                    targetNode.Value.Integrity,
+                    targetNode.Value.HealthStage);
+            }
+
+            if (isCouplingHit)
+            {
+                DLNode<ShipModuleState> splitAfterNode = null;
+                if (isFrontCoupling && targetNode.Prev != null)
+                {
+                    splitAfterNode = targetNode.Prev;
+                }
+                else if (!isFrontCoupling && targetNode.Next != null)
+                {
+                    splitAfterNode = targetNode;
+                }
+                else if (targetNode.Prev != null)
+                {
+                    splitAfterNode = targetNode.Prev;
+                }
+                else if (targetNode.Next != null)
+                {
+                    splitAfterNode = targetNode;
+                }
+
+                if (splitAfterNode == null)
+                {
+                    return new ModuleDamageResult(
+                        false,
+                        false,
+                        false,
+                        targetNode.Value.Integrity,
+                        targetNode.Value.HealthStage);
+                }
+
+                int freeSlot = FindFirstEmptySlotIndex();
+                if (freeSlot < 0)
+                {
+                    return new ModuleDamageResult(
+                        false,
+                        false,
+                        false,
+                        targetNode.Value.Integrity,
+                        targetNode.Value.HealthStage);
+                }
+
+                segment.SplitAfter(splitAfterNode, _detachedSlots[freeSlot].List);
+                _detachedSlots[freeSlot].List.Head.Value.Velocity = detachedDriftVelocity;
+                _detachedSlots[freeSlot].CooldownRemaining = _recoupleCooldown;
+                _detachedSlots[freeSlot].IsDerelict = false;
+
+                SegmentDetached?.Invoke(_detachedSlots[freeSlot].List.Head);
+                return new ModuleDamageResult(
+                    true,
+                    false,
+                    false,
+                    targetNode.Value.Integrity,
+                    targetNode.Value.HealthStage);
+            }
+
+            ModuleHealthStage oldStage = targetNode.Value.HealthStage;
+            float remaining = MathF.Max(0f, targetNode.Value.Integrity - damage);
+            targetNode.Value.Integrity = remaining;
+            ModuleHealthStage newStage = targetNode.Value.HealthStage;
+
+            bool enteredMalfunction = oldStage == ModuleHealthStage.Active && newStage == ModuleHealthStage.Malfunctioning;
+            if (enteredMalfunction)
+            {
+                targetNode.Value.RemainingCriticalSeconds = targetNode.Value.BaseCriticalSeconds;
+                ModuleMalfunctioned?.Invoke(targetNode);
+            }
+
+            bool detached = false;
+            bool destroyed = false;
+
+            if (newStage == ModuleHealthStage.Destroyed && targetNode.IsLinked)
+            {
+                DLNode<ShipModuleState> prev = targetNode.Prev;
+                DLNode<ShipModuleState> next = targetNode.Next;
+                bool isCryo = targetNode.Value.Kind == ModuleKind.FuelCryo;
+                float splash = targetNode.Value.CryoExplosionSplashDamage;
+                int trailingSlotIndex = -1;
+
+                if (prev != null && next != null)
+                {
+                    // Ortadaki kopuk vagon patladığında arkasında kalan sağlam vagonlar yeni bir kopuk slota ayrılır
+                    int freeSlot = FindFirstEmptySlotIndex();
+                    if (freeSlot >= 0)
+                    {
+                        segment.SplitAfter(targetNode, _detachedSlots[freeSlot].List);
+                        _detachedSlots[freeSlot].List.Head.Value.Velocity = detachedDriftVelocity;
+                        _detachedSlots[freeSlot].CooldownRemaining = _recoupleCooldown;
+                        _detachedSlots[freeSlot].IsDerelict = false;
+                        detached = true;
+                        trailingSlotIndex = freeSlot;
+                        SegmentDetached?.Invoke(_detachedSlots[freeSlot].List.Head);
+                    }
+                    else
+                    {
+                        trailingSlotIndex = slotIndex;
+                    }
+                }
+                else if (next != null)
+                {
+                    next.Value.Velocity = targetNode.Value.Velocity;
+                    trailingSlotIndex = slotIndex;
+                }
+
+                segment.Remove(targetNode);
+                destroyed = true;
+                ModuleDestroyed?.Invoke(targetNode);
+
+                if (segment.IsEmpty)
+                {
+                    _detachedSlots[slotIndex].CooldownRemaining = 0f;
+                    _detachedSlots[slotIndex].IsDerelict = false;
+                }
+
+                if (isCryo && splash > 0f)
+                {
+                    if (prev != null && prev.IsLinked)
+                    {
+                        ApplyDamageToDetachedModule(
+                            slotIndex,
+                            prev,
+                            splash,
+                            isCouplingHit: false,
+                            detachedDriftVelocity: detachedDriftVelocity);
+                    }
+
+                    if (next != null && next.IsLinked && trailingSlotIndex >= 0)
+                    {
+                        ApplyDamageToDetachedModule(
+                            trailingSlotIndex,
+                            next,
+                            splash,
+                            isCouplingHit: false,
+                            detachedDriftVelocity: detachedDriftVelocity);
+                    }
+                }
+            }
+
+            return new ModuleDamageResult(detached, destroyed, enteredMalfunction, remaining, newStage);
+        }
+
+        /// <summary>
+        /// Bekleme süresi dolmuş ve menzile girmiş en yakın kopuk/enkaz parçayı O(1) <c>Concat</c> ile
+        /// ana zincirin arkasına yeniden kenetler (0 GC).
         /// </summary>
         public bool TryRecouple()
         {
-            if (!CanRecouple)
+            int slotIndex = FindBestRecoupleSlotIndex();
+            if (slotIndex < 0)
             {
                 return false;
             }
 
-            _detached.Head.Value.Velocity = FlightVector2.Zero;
-            _attached.Concat(_detached);
-            _recoupleCooldownRemaining = 0f;
+            DoublyLinkedList<ShipModuleState> segment = _detachedSlots[slotIndex].List;
+            segment.Head.Value.Velocity = FlightVector2.Zero;
+            _attached.Concat(segment);
+            _detachedSlots[slotIndex].CooldownRemaining = 0f;
+            _detachedSlots[slotIndex].IsDerelict = false;
 
             SegmentRecoupled?.Invoke();
             return true;
         }
 
-        /// <summary>Kopmuş parçayı terk edip temizler. O(k), 0 GC.</summary>
+        /// <summary>Tüm kopmuş/enkaz parçaları terk edip temizler. O(S + k), 0 GC.</summary>
         public void AbandonDetached()
         {
-            _detached.Clear();
-            _recoupleCooldownRemaining = 0f;
+            for (int i = 0; i < _detachedSlots.Length; i++)
+            {
+                _detachedSlots[i].List.Clear();
+                _detachedSlots[i].CooldownRemaining = 0f;
+                _detachedSlots[i].IsDerelict = false;
+            }
         }
 
         /// <summary>
@@ -308,7 +668,7 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// Kenetlenme bekleme süresini azaltır ve varsa kopmuş parçanın sürüklenme fiziğini ilerletir. O(k), 0 GC.
+        /// Tüm aktif kopmuş/enkaz parçaların kenetlenme bekleme süresini azaltır ve sürüklenme fiziğini ilerletir. O(S + k), 0 GC.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="deltaTime"/> veya <paramref name="linearDrag"/> negatifse.</exception>
         public void StepDetached(float deltaTime, float linearDrag = 1.5f)
@@ -328,31 +688,32 @@ namespace Game.Simulation
                 return;
             }
 
-            _recoupleCooldownRemaining = MathF.Max(0f, _recoupleCooldownRemaining - deltaTime);
+            float damping = linearDrag > 0f ? 1f / (1f + (linearDrag * deltaTime)) : 1f;
 
-            if (_detached.IsEmpty)
+            for (int i = 0; i < _detachedSlots.Length; i++)
             {
-                return;
-            }
+                if (_detachedSlots[i].List.IsEmpty)
+                {
+                    continue;
+                }
 
-            DLNode<ShipModuleState> detachedHead = _detached.Head;
-            if (linearDrag > 0f)
-            {
-                float damping = 1f / (1f + (linearDrag * deltaTime));
-                detachedHead.Value.Velocity *= damping;
-            }
+                _detachedSlots[i].CooldownRemaining = MathF.Max(0f, _detachedSlots[i].CooldownRemaining - deltaTime);
 
-            detachedHead.Value.Position += detachedHead.Value.Velocity * deltaTime;
-            FollowChainFromHead(detachedHead);
+                DLNode<ShipModuleState> detachedHead = _detachedSlots[i].List.Head;
+                if (linearDrag > 0f)
+                {
+                    detachedHead.Value.Velocity *= damping;
+                }
+
+                detachedHead.Value.Position += detachedHead.Value.Velocity * deltaTime;
+                FollowChainFromHead(detachedHead);
+            }
         }
 
         /// <summary>
         /// Verilen <see cref="ModuleKind.BioCargo"/> düğümünün bitişik (<c>Prev</c> ve <c>Next</c>)
-        /// sağlam <see cref="ModuleKind.FuelCryo"/> vagonlarından aldığı soğutma sonrası efektif bozulma hızı çarpanını hesaplar.
-        /// O(1) zaman, O(1) alan, 0 GC.
-        /// <para>
-        /// Komşu kriyo yoksa <c>1.0</c>, tek komşuda <c>(1 - cryo)</c>, iki komşuda <c>(1 - c1) * (1 - c2)</c> döner.
-        /// </para>
+        /// sağlam ve aktif (<c>&gt; %30</c>) <see cref="ModuleKind.FuelCryo"/> vagonlarından aldığı soğutma sonrası
+        /// efektif bozulma hızı çarpanını hesaplar. O(1) zaman, O(1) alan, 0 GC.
         /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="node"/> null ise.</exception>
         public float GetBioCargoDecayRateMultiplier(DLNode<ShipModuleState> node)
@@ -377,10 +738,10 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// Bağlı ve kopmuş tüm <see cref="ModuleKind.BioCargo"/> vagonlarının bozulma sayaçlarını <paramref name="deltaTime"/>
-        /// kadar ilerletir; her Biyo-Kargo için O(1) <c>Prev</c>/<c>Next</c> kriyo soğutma kontrolü uygular. O(n), 0 GC.
+        /// Bağlı ve kopmuş tüm vagonlardaki <see cref="ModuleKind.BioCargo"/> bozulma sayaçlarını ve arızalı
+        /// (<c>&lt;= %30</c>) <c>BioCargo</c>/<c>Passenger</c> kritik geri sayımlarını ilerletir. O(n), 0 GC.
         /// </summary>
-        /// <returns>Bu adımda bozulma süresi 0'a inip bozulan <c>BioCargo</c> vagon sayısı.</returns>
+        /// <returns>Bu adımda bozulan <c>BioCargo</c> vagon sayısı.</returns>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="deltaTime"/> negatifse.</exception>
         public int TickCargoDecay(float deltaTime)
         {
@@ -395,9 +756,12 @@ namespace Game.Simulation
             }
 
             int spoiled = TickDecayInList(_attached.Head.Next, deltaTime);
-            if (!_detached.IsEmpty)
+            for (int i = 0; i < _detachedSlots.Length; i++)
             {
-                spoiled += TickDecayInList(_detached.Head, deltaTime);
+                if (!_detachedSlots[i].List.IsEmpty)
+                {
+                    spoiled += TickDecayInList(_detachedSlots[i].List.Head, deltaTime);
+                }
             }
 
             return spoiled;
@@ -427,25 +791,42 @@ namespace Game.Simulation
             return total;
         }
 
-        /// <summary>Bağlı zincirdeki toplam yakıt kapasitesini (<c>Hull</c> + bağlı <c>FuelCryo</c> vagonları) hesaplar. O(n), 0 GC.</summary>
+        /// <summary>
+        /// Bağlı zincirdeki toplam yakıt kapasitesini (<c>Hull</c> + aktif <c>&gt; %30</c> <c>FuelCryo</c> vagonları)
+        /// hesaplar. Arızalı (<c>&lt;= %30</c>) <c>FuelCryo</c> yakıt sağlamaz. O(n), 0 GC.
+        /// </summary>
         public float CalculateTotalFuelCapacity()
         {
             float total = 0f;
             for (DLNode<ShipModuleState> n = _attached.Head; n != null; n = n.Next)
             {
-                total += n.Value.FuelCapacity;
+                if (n.Value.Kind == ModuleKind.Hull || n.Value.IsOperational)
+                {
+                    total += n.Value.FuelCapacity;
+                }
+            }
+
+            return total;
+        }
+
+        /// <summary>Bağlı <see cref="ModuleKind.Freight"/> vagonlarındaki toplam tamir yedek parçası stoğu. O(n), 0 GC.</summary>
+        public int CalculateTotalSpareParts()
+        {
+            int total = 0;
+            for (DLNode<ShipModuleState> n = _attached.Head; n != null; n = n.Next)
+            {
+                if (n.Value.Kind == ModuleKind.Freight && n.Value.Integrity > 0f)
+                {
+                    total += n.Value.SpareParts;
+                }
             }
 
             return total;
         }
 
         /// <summary>
-        /// Bağlı zincirdeki toplam kütle, yakıt ve aktif <see cref="ModuleKind.Thruster"/> vagonlarının
-        /// ek itki, azami hız bonusu ve yakıt tüketim çarpanını tek geçişte hesaplar. O(n), 0 GC.
-        /// <para>
-        /// <c>SplitAfter</c> ile kopan <c>Thruster</c> vagonları <c>_attached</c> dışında kaldığından bonusları
-        /// anında düşer; <c>Concat</c> ile kenetlenince anında geri gelir.
-        /// </para>
+        /// Bağlı zincirdeki toplam kütle, aktif yakıt ve aktif (<c>&gt; %30</c>) <see cref="ModuleKind.Thruster"/>
+        /// vagonlarının ek itki, azami hız bonusu ve yakıt tüketim çarpanını tek geçişte hesaplar. O(n), 0 GC.
         /// </summary>
         public ShipPropulsionBonuses CalculatePropulsionBonuses()
         {
@@ -459,7 +840,11 @@ namespace Game.Simulation
             {
                 ref readonly ShipModuleState s = ref n.Value;
                 mass += s.Mass;
-                fuel += s.FuelCapacity;
+                if (s.Kind == ModuleKind.Hull || s.IsOperational)
+                {
+                    fuel += s.FuelCapacity;
+                }
+
                 if (s.IsThrusterActive)
                 {
                     extraThrust += s.ExtraThrust;
@@ -471,26 +856,414 @@ namespace Game.Simulation
             return new ShipPropulsionBonuses(mass, fuel, extraThrust, maxSpeedBonus, burnMultiplier);
         }
 
+        /// <summary>
+        /// <b>Sabit Durarak Tamir:</b> Yalnızca mekik dururken (<c>|currentSpeed| &lt;= 0.05</c>) bağlı
+        /// <see cref="ModuleKind.Freight"/> vagonundan yedek parça (<c>SpareParts</c>) harcayarak ilk sarı arızalı
+        /// (<c>&lt;= %30</c>) vagonu yeniden aktif duruma getirir. O(n), 0 GC.
+        /// </summary>
+        public RepairResult TryRepairMalfunctioningModule(
+            float currentSpeed,
+            float restoreIntegrityRatio = 0.65f,
+            int sparePartCost = 1)
+        {
+            if (restoreIntegrityRatio <= 0f || restoreIntegrityRatio > 1f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(restoreIntegrityRatio), "Onarım oranı (0, 1] aralığında olmalıdır.");
+            }
+
+            if (sparePartCost <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(sparePartCost), "Yedek parça maliyeti pozitif olmalıdır.");
+            }
+
+            int totalParts = CalculateTotalSpareParts();
+            if (MathF.Abs(currentSpeed) > 0.05f)
+            {
+                return new RepairResult(false, -1, 0f, totalParts, RepairFailReason.ShipMoving);
+            }
+
+            DLNode<ShipModuleState> target = null;
+            for (DLNode<ShipModuleState> n = _attached.Head; n != null; n = n.Next)
+            {
+                if (n.Value.HealthStage == ModuleHealthStage.Malfunctioning)
+                {
+                    target = n;
+                    break;
+                }
+            }
+
+            if (target == null)
+            {
+                return new RepairResult(false, -1, 0f, totalParts, RepairFailReason.NoMalfunctioningModule);
+            }
+
+            DLNode<ShipModuleState> supplier = null;
+            for (DLNode<ShipModuleState> n = _attached.Head; n != null; n = n.Next)
+            {
+                if (n.Value.Kind == ModuleKind.Freight && n.Value.Integrity > 0f && n.Value.SpareParts >= sparePartCost)
+                {
+                    supplier = n;
+                    break;
+                }
+            }
+
+            if (supplier == null)
+            {
+                return new RepairResult(false, -1, 0f, totalParts, RepairFailReason.NoSpareParts);
+            }
+
+            supplier.Value.SpareParts -= sparePartCost;
+            float restored = MathF.Max(target.Value.Integrity, target.Value.MaxIntegrity * restoreIntegrityRatio);
+            target.Value.Integrity = restored;
+            target.Value.RemainingCriticalSeconds = target.Value.BaseCriticalSeconds;
+            target.Value.IsCriticalLost = false;
+
+            ModuleRepaired?.Invoke(target);
+            return new RepairResult(
+                true,
+                target.Value.ModuleId,
+                restored,
+                CalculateTotalSpareParts(),
+                RepairFailReason.None);
+        }
+
+        /// <summary>
+        /// Tehlikeli/Kestirme rotada içeriği istasyona yanaşana kadar gizli (<c>IsUninspectedDerelict == true</c>)
+        /// sahipsiz bir enkaz vagonunu boş bir slota bırakır; oyuncu geri dönüp <c>Concat</c> ile çekebilir. O(S).
+        /// </summary>
+        public DLNode<ShipModuleState> SpawnDerelictWagon(
+            in ModuleSpec spec,
+            FlightVector2 position,
+            float headingRadians,
+            DerelictRevealOutcome hiddenOutcome)
+        {
+            int freeSlot = FindFirstEmptySlotIndex();
+            if (freeSlot < 0)
+            {
+                return null;
+            }
+
+            var state = new ShipModuleState
+            {
+                ModuleId = _nextModuleId++,
+                DefinitionId = spec.DefinitionId,
+                Kind = spec.Kind,
+                Mass = spec.Mass,
+                CargoCapacity = spec.CargoCapacity,
+                CurrentLoad = 0,
+                Integrity = spec.MaxIntegrity * 0.8f,
+                MaxIntegrity = spec.MaxIntegrity,
+                FuelCapacity = spec.FuelCapacity,
+                BaseDecaySeconds = spec.BaseDecaySeconds,
+                RemainingDecaySeconds = spec.BaseDecaySeconds,
+                CryoCoolingFactor = spec.CryoCoolingFactor,
+                ExtraThrust = spec.ExtraThrust,
+                MaxSpeedBonus = spec.MaxSpeedBonus,
+                FuelBurnMultiplier = spec.FuelBurnMultiplier,
+                SpareParts = spec.SpareParts,
+                CryoExplosionSplashDamage = spec.CryoExplosionSplashDamage,
+                BaseCriticalSeconds = spec.CriticalCountdownSeconds,
+                RemainingCriticalSeconds = spec.CriticalCountdownSeconds,
+                IsUninspectedDerelict = true,
+                HiddenDerelictOutcome = hiddenOutcome,
+                RevealedDerelictOutcome = DerelictRevealOutcome.None,
+                Spacing = spec.Spacing,
+                CorridorDistance = 0f,
+                Position = position,
+                Velocity = FlightVector2.Zero,
+                HeadingRadians = headingRadians,
+            };
+
+            _detachedSlots[freeSlot].CooldownRemaining = 0f;
+            _detachedSlots[freeSlot].IsDerelict = true;
+            return _detachedSlots[freeSlot].List.AddLast(state);
+        }
+
+        /// <summary>
+        /// İstasyona yanaşıldığında (<c>IsDocked</c>) bağlı gizli enkaz vagonlarının içeriğini açığa çıkarır. O(n), 0 GC.
+        /// </summary>
+        public int InspectDerelictsOnDock()
+        {
+            int revealedCount = 0;
+            for (DLNode<ShipModuleState> n = _attached.Head.Next; n != null; n = n.Next)
+            {
+                if (!n.Value.IsUninspectedDerelict)
+                {
+                    continue;
+                }
+
+                DerelictRevealOutcome outcome = n.Value.HiddenDerelictOutcome;
+                n.Value.IsUninspectedDerelict = false;
+                n.Value.RevealedDerelictOutcome = outcome;
+
+                switch (outcome)
+                {
+                    case DerelictRevealOutcome.IntactBioCargo:
+                        n.Value.RemainingDecaySeconds = MathF.Max(n.Value.RemainingDecaySeconds, n.Value.BaseDecaySeconds);
+                        break;
+                    case DerelictRevealOutcome.SpoiledBioCargo:
+                        n.Value.RemainingDecaySeconds = 0f;
+                        break;
+                    case DerelictRevealOutcome.SurvivingPassengers:
+                        n.Value.IsCriticalLost = false;
+                        break;
+                    case DerelictRevealOutcome.SparePartsFreight:
+                        if (n.Value.SpareParts < 2)
+                        {
+                            n.Value.SpareParts = 2;
+                        }
+
+                        break;
+                }
+
+                revealedCount++;
+                DerelictInspected?.Invoke(n);
+            }
+
+            return revealedCount;
+        }
+
+        /// <summary>
+        /// Aktif kopuk/enkaz slot indekslerini dahili slot sırasına göre değil, koridor eksenindeki
+        /// önden arkaya fiziksel tren sırasına (ana kuyruğa en yakın öndeki parçadan en arkadakine)
+        /// göre sıralayıp <paramref name="destination"/> dizisine yazar. O(S²), 0 GC.
+        /// </summary>
+        public int GetOrderedDetachedSlotIndices(int[] destination)
+        {
+            if (destination == null)
+            {
+                throw new ArgumentNullException(nameof(destination));
+            }
+
+            int activeCount = SortActiveDetachedSlotsDescending();
+            int toCopy = activeCount < destination.Length ? activeCount : destination.Length;
+            for (int i = 0; i < toCopy; i++)
+            {
+                destination[i] = _telemetrySlotOrderBuffer[i];
+            }
+
+            return toCopy;
+        }
+
+        /// <summary>
+        /// Üst HUD parçalı vagon telemetri çubuğunu kesin tren sırasıyla doldurur:
+        /// 1) Önce bağlı tüm vagonlar tam <c>Head → Tail</c> sırasıyla,
+        /// 2) Ardından kopuk/sürüklenen parçalar koridor eksenindeki önden arkaya fiziksel sırasıyla.
+        /// O(n + S²), 0 GC.
+        /// </summary>
+        public int FillTelemetryOrder(WagonTelemetryEntry[] destination)
+        {
+            if (destination == null)
+            {
+                throw new ArgumentNullException(nameof(destination));
+            }
+
+            int written = 0;
+            int capacity = destination.Length;
+
+            for (DLNode<ShipModuleState> n = _attached.Head; n != null && written < capacity; n = n.Next)
+            {
+                destination[written++] = new WagonTelemetryEntry(
+                    n.Value.ModuleId,
+                    n.Value.Kind,
+                    n.Value.HealthStage,
+                    n.Value.IntegrityRatio,
+                    isDetached: false,
+                    isUninspectedDerelict: n.Value.IsUninspectedDerelict,
+                    detachedSlotIndex: -1);
+            }
+
+            if (written >= capacity)
+            {
+                return written;
+            }
+
+            int activeSlots = SortActiveDetachedSlotsDescending();
+            for (int i = 0; i < activeSlots && written < capacity; i++)
+            {
+                int slotIndex = _telemetrySlotOrderBuffer[i];
+                for (DLNode<ShipModuleState> n = _detachedSlots[slotIndex].List.Head; n != null && written < capacity; n = n.Next)
+                {
+                    destination[written++] = new WagonTelemetryEntry(
+                        n.Value.ModuleId,
+                        n.Value.Kind,
+                        n.Value.HealthStage,
+                        n.Value.IntegrityRatio,
+                        isDetached: true,
+                        isUninspectedDerelict: n.Value.IsUninspectedDerelict,
+                        detachedSlotIndex: slotIndex);
+                }
+            }
+
+            return written;
+        }
+
         // ------------------------------------------------------------------ Yardımcılar
+
+        private int SortActiveDetachedSlotsDescending()
+        {
+            FlightVector2 hullForward = _attached.Head.Value.Forward;
+            int activeCount = 0;
+
+            for (int i = 0; i < _detachedSlots.Length; i++)
+            {
+                if (_detachedSlots[i].List.IsEmpty)
+                {
+                    continue;
+                }
+
+                FlightVector2 headPos = _detachedSlots[i].List.Head.Value.Position;
+                float proj = (headPos.X * hullForward.X) + (headPos.Z * hullForward.Z);
+                _telemetrySlotOrderBuffer[activeCount] = i;
+                _telemetrySlotProjBuffer[activeCount] = proj;
+                activeCount++;
+            }
+
+            // S <= 8 sabit kopuk slot üzerinde Insertion Sort (sıfır hazır API, 0 GC)
+            for (int i = 1; i < activeCount; i++)
+            {
+                int keySlot = _telemetrySlotOrderBuffer[i];
+                float keyProj = _telemetrySlotProjBuffer[i];
+                int j = i - 1;
+
+                while (j >= 0 && _telemetrySlotProjBuffer[j] < keyProj)
+                {
+                    _telemetrySlotOrderBuffer[j + 1] = _telemetrySlotOrderBuffer[j];
+                    _telemetrySlotProjBuffer[j + 1] = _telemetrySlotProjBuffer[j];
+                    j--;
+                }
+
+                _telemetrySlotOrderBuffer[j + 1] = keySlot;
+                _telemetrySlotProjBuffer[j + 1] = keyProj;
+            }
+
+            return activeCount;
+        }
+
+        private int FindSlotIndexByHead(DLNode<ShipModuleState> head)
+        {
+            for (int i = 0; i < _detachedSlots.Length; i++)
+            {
+                if (ReferenceEquals(_detachedSlots[i].List.Head, head))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        private int FindFirstOccupiedSlotIndex()
+        {
+            for (int i = 0; i < _detachedSlots.Length; i++)
+            {
+                if (!_detachedSlots[i].List.IsEmpty)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        private int FindFirstEmptySlotIndex()
+        {
+            for (int i = 0; i < _detachedSlots.Length; i++)
+            {
+                if (_detachedSlots[i].List.IsEmpty)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        private int FindBestRecoupleSlotIndex()
+        {
+            FlightVector2 tailPos = _attached.Tail.Value.Position;
+            float maxDistSq = _recoupleDistance * _recoupleDistance;
+            int bestIndex = -1;
+            float bestDistSq = float.MaxValue;
+
+            for (int i = 0; i < _detachedSlots.Length; i++)
+            {
+                ref readonly DetachedSegmentSlot slot = ref _detachedSlots[i];
+                if (slot.List.IsEmpty || slot.CooldownRemaining > 0f)
+                {
+                    continue;
+                }
+
+                FlightVector2 headPos = slot.List.Head.Value.Position;
+                float dx = tailPos.X - headPos.X;
+                float dz = tailPos.Z - headPos.Z;
+                float distSq = (dx * dx) + (dz * dz);
+                if (distSq <= maxDistSq && distSq < bestDistSq)
+                {
+                    bestDistSq = distSq;
+                    bestIndex = i;
+                }
+            }
+
+            return bestIndex;
+        }
+
+        private void ApplySplashToDetachedHead(DLNode<ShipModuleState> detachedHead, float splash)
+        {
+            ModuleHealthStage oldStage = detachedHead.Value.HealthStage;
+            detachedHead.Value.Integrity = MathF.Max(0f, detachedHead.Value.Integrity - splash);
+            ModuleHealthStage newStage = detachedHead.Value.HealthStage;
+
+            if (oldStage == ModuleHealthStage.Active && newStage == ModuleHealthStage.Malfunctioning)
+            {
+                detachedHead.Value.RemainingCriticalSeconds = detachedHead.Value.BaseCriticalSeconds;
+                ModuleMalfunctioned?.Invoke(detachedHead);
+            }
+        }
 
         private int TickDecayInList(DLNode<ShipModuleState> startNode, float deltaTime)
         {
             int spoiled = 0;
             for (DLNode<ShipModuleState> n = startNode; n != null; n = n.Next)
             {
-                if (!n.Value.HasDecayTimer || n.Value.IsSpoiled)
+                if (n.Value.IsUninspectedDerelict)
                 {
                     continue;
                 }
 
-                float rate = GetBioCargoDecayRateMultiplier(n);
-                float nextRemaining = MathF.Max(0f, n.Value.RemainingDecaySeconds - (deltaTime * rate));
-                n.Value.RemainingDecaySeconds = nextRemaining;
+                ModuleHealthStage stage = n.Value.HealthStage;
 
-                if (nextRemaining <= 0f)
+                if (n.Value.HasDecayTimer && !n.Value.IsSpoiled)
                 {
-                    spoiled++;
-                    BioCargoSpoiled?.Invoke(n);
+                    // Arızalı BioCargo kriyo koruması olmadan 2x hızla bozulur
+                    float rate = stage == ModuleHealthStage.Malfunctioning
+                        ? 2f
+                        : GetBioCargoDecayRateMultiplier(n);
+                    float nextRemaining = MathF.Max(0f, n.Value.RemainingDecaySeconds - (deltaTime * rate));
+                    n.Value.RemainingDecaySeconds = nextRemaining;
+
+                    if (nextRemaining <= 0f)
+                    {
+                        spoiled++;
+                        BioCargoSpoiled?.Invoke(n);
+                    }
+                }
+
+                if (stage == ModuleHealthStage.Malfunctioning && n.Value.HasCriticalCountdown && !n.Value.IsCriticalLost)
+                {
+                    n.Value.RemainingCriticalSeconds = MathF.Max(0f, n.Value.RemainingCriticalSeconds - deltaTime);
+                    if (n.Value.RemainingCriticalSeconds <= 0f)
+                    {
+                        n.Value.IsCriticalLost = true;
+                        if (n.Value.HasDecayTimer && !n.Value.IsSpoiled)
+                        {
+                            n.Value.RemainingDecaySeconds = 0f;
+                            spoiled++;
+                            BioCargoSpoiled?.Invoke(n);
+                        }
+
+                        ModuleCriticalLoss?.Invoke(n);
+                    }
                 }
             }
 
@@ -517,6 +1290,10 @@ namespace Game.Simulation
                 ExtraThrust = spec.ExtraThrust,
                 MaxSpeedBonus = spec.MaxSpeedBonus,
                 FuelBurnMultiplier = spec.FuelBurnMultiplier,
+                SpareParts = spec.SpareParts,
+                CryoExplosionSplashDamage = spec.CryoExplosionSplashDamage,
+                BaseCriticalSeconds = spec.CriticalCountdownSeconds,
+                RemainingCriticalSeconds = spec.CriticalCountdownSeconds,
                 Spacing = spec.Spacing,
                 CorridorDistance = previous.CorridorDistance - spec.Spacing,
                 Position = new FlightVector2(

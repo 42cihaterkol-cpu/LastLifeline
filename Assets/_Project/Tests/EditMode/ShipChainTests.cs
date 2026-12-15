@@ -24,8 +24,8 @@ namespace Game.Tests.EditMode
         private static ModuleSpec PassengerSpec(int defId = 2, float mass = 12f, int cap = 15, float integrity = 100f, float spacing = 2.5f)
             => new ModuleSpec(defId, ModuleKind.Passenger, mass, cap, integrity, fuelCapacity: 0f, baseDecaySeconds: 0f, cryoCoolingFactor: 0f, spacing: spacing);
 
-        private static ModuleSpec FreightSpec(int defId = 3, float mass = 28f, int cap = 50, float integrity = 140f, float spacing = 2.5f)
-            => new ModuleSpec(defId, ModuleKind.Freight, mass, cap, integrity, fuelCapacity: 0f, baseDecaySeconds: 0f, cryoCoolingFactor: 0f, spacing: spacing);
+        private static ModuleSpec FreightSpec(int defId = 3, float mass = 28f, int cap = 50, float integrity = 140f, int spareParts = 3, float spacing = 2.5f)
+            => new ModuleSpec(defId, ModuleKind.Freight, mass, cap, integrity, fuelCapacity: 0f, baseDecaySeconds: 0f, cryoCoolingFactor: 0f, spacing: spacing, spareParts: spareParts);
 
         private static ModuleSpec TurretSpec(int defId = 4, float mass = 15f, float integrity = 110f, float spacing = 2.5f)
             => new ModuleSpec(defId, ModuleKind.Turret, mass, 0, integrity, fuelCapacity: 0f, baseDecaySeconds: 0f, cryoCoolingFactor: 0f, spacing: spacing);
@@ -205,15 +205,14 @@ namespace Game.Tests.EditMode
             chain.TickCargoDecay(20f);
             Assert.That(bio.Value.RemainingDecaySeconds, Is.EqualTo(95f).Within(1e-4f));
 
-            // Sağdaki FuelCryo vurulup koparılırsa (Integrity == 0) yalnızca soldaki aktif kalır -> 0.5x
-            chain.ApplyDamage(cryoRight, 999f);
-            Assert.That(chain.HasDetachedSegment, Is.True);
+            // Sağdaki FuelCryo <= %30 arızaya düşerse (Integrity: 90 -> 20) soğutması durur -> yalnızca soldaki aktif kalır -> 0.5x
+            chain.ApplyDamage(cryoRight, 70f);
+            Assert.That(cryoRight.Value.HealthStage, Is.EqualTo(ModuleHealthStage.Malfunctioning));
             Assert.That(chain.GetBioCargoDecayRateMultiplier(bio), Is.EqualTo(0.5f).Within(1e-4f));
             chain.TickCargoDecay(10f);
             Assert.That(bio.Value.RemainingDecaySeconds, Is.EqualTo(90f).Within(1e-4f));
 
-            // Kopan sağlam olmayan kriyoyu terk edip soldaki kriyodan sonra bio'yu kopar -> bio'nun Prev'i null -> 1.0x
-            chain.AbandonDetached();
+            // Soldaki kriyodan sonra bio'yu kopar -> bio'nun Prev'i null, sağdaki arızalı -> 1.0x
             Assert.That(chain.TryBreakAfter(cryoLeft), Is.True);
             Assert.That(chain.GetBioCargoDecayRateMultiplier(bio), Is.EqualTo(1.0f).Within(1e-4f));
             chain.TickCargoDecay(10f);
@@ -260,7 +259,7 @@ namespace Game.Tests.EditMode
         // ------------------------------------------------------------------ Kopma ve Hasar
 
         [Test]
-        public void TryBreakAfter_SplitsMiddleAndBehindHull_RejectsTailOrDoubleBreak()
+        public void TryBreakAfter_SupportsChainedSplitting_AndRejectsWhenSlotsFull()
         {
             ShipChain chain = CreateThreeModuleChain();
             DLNode<ShipModuleState> bio = chain.Hull.Next;
@@ -268,40 +267,200 @@ namespace Game.Tests.EditMode
             Assert.That(chain.TryBreakAfter(chain.Attached.Tail), Is.False);
             Assert.That(chain.TryBreakAfter(null), Is.False);
 
+            // 1. kopma: Hull -> BioCargo | FuelCryo -> Turret
             bool broke = chain.TryBreakAfter(bio, new FlightVector2(0f, -2f));
             Assert.That(broke, Is.True);
             Assert.That(chain.HasDetachedSegment, Is.True);
+            Assert.That(chain.DetachedSegmentCount, Is.EqualTo(1));
             Assert.That(SnapshotKinds(chain.Attached), Is.EqualTo(new[] { ModuleKind.Hull, ModuleKind.BioCargo }));
             Assert.That(SnapshotKinds(chain.Detached), Is.EqualTo(new[] { ModuleKind.FuelCryo, ModuleKind.Turret }));
 
-            Assert.That(chain.TryBreakAfter(chain.Hull), Is.False);
-
-            chain.AbandonDetached();
-            Assert.That(chain.HasDetachedSegment, Is.False);
+            // Zincirleme bölünme: ana gövde arkasından 2. kopma da başarılı olmalı
             Assert.That(chain.TryBreakAfter(chain.Hull), Is.True);
+            Assert.That(chain.DetachedSegmentCount, Is.EqualTo(2));
             Assert.That(SnapshotKinds(chain.Attached), Is.EqualTo(new[] { ModuleKind.Hull }));
-            Assert.That(SnapshotKinds(chain.Detached), Is.EqualTo(new[] { ModuleKind.BioCargo }));
+            Assert.That(SnapshotKinds(chain.GetDetachedSegment(1)), Is.EqualTo(new[] { ModuleKind.BioCargo }));
+
+            // Kapasitesi 1 olan zincirde ikinci bölme reddedilir
+            var singleSlotChain = new ShipChain(ModuleSpec.CreateHull(), maxDetachedSegments: 1);
+            DLNode<ShipModuleState> m1 = singleSlotChain.AddModuleLast(BioCargoSpec());
+            singleSlotChain.AddModuleLast(TurretSpec());
+            Assert.That(singleSlotChain.TryBreakAfter(m1), Is.True);
+            Assert.That(singleSlotChain.TryBreakAfter(singleSlotChain.Hull), Is.False);
         }
 
         [Test]
-        public void ApplyDamage_BreaksAtPrevWhenModuleIntegrityHitsZero_NeverDetachesHull()
+        public void ThreeStageDamage_MalfunctioningStopsSystems_AndCriticalCountdownFires()
         {
-            ShipChain chain = CreateThreeModuleChain();
-            DLNode<ShipModuleState> cryo = chain.Hull.Next.Next;
+            var chain = new ShipChain(ModuleSpec.CreateHull(fuelCapacity: 100f));
+            DLNode<ShipModuleState> thruster = chain.AddModuleLast(ThrusterSpec(extraThrust: 10f, maxSpeedBonus: 6f, burnMult: 0.4f));
+            DLNode<ShipModuleState> cryo = chain.AddModuleLast(FuelCryoSpec(integrity: 100f, fuel: 80f, coolingFactor: 0.5f));
+            DLNode<ShipModuleState> bio = chain.AddModuleLast(new ModuleSpec(
+                1, ModuleKind.BioCargo, 10f, 20, maxIntegrity: 100f, baseDecaySeconds: 60f, criticalCountdownSeconds: 5f));
+            DLNode<ShipModuleState> passenger = chain.AddModuleLast(new ModuleSpec(
+                2, ModuleKind.Passenger, 12f, 15, maxIntegrity: 100f, criticalCountdownSeconds: 4f));
 
-            ModuleDamageResult partial = chain.ApplyDamage(cryo, 30f);
-            Assert.That(partial.Detached, Is.False);
-            Assert.That(partial.RemainingIntegrity, Is.EqualTo(60f).Within(1e-4f));
+            int malfunctionEvents = 0;
+            int criticalLossEvents = 0;
+            chain.ModuleMalfunctioned += _ => malfunctionEvents++;
+            chain.ModuleCriticalLoss += _ => criticalLossEvents++;
 
-            ModuleDamageResult lethal = chain.ApplyDamage(cryo, 100f, new FlightVector2(0f, -1f));
-            Assert.That(lethal.Detached, Is.True);
-            Assert.That(lethal.RemainingIntegrity, Is.EqualTo(0f));
+            // <= %30 Sarı Arıza: Thruster ve FuelCryo sistemleri durmalı
+            ModuleDamageResult thrDmg = chain.ApplyDamage(thruster, 75f); // 100 -> 25 (%25)
+            ModuleDamageResult cryoDmg = chain.ApplyDamage(cryo, 70f);    // 100 -> 30 (%30 sınır)
+            Assert.That(thrDmg.EnteredMalfunction, Is.True);
+            Assert.That(thrDmg.NewStage, Is.EqualTo(ModuleHealthStage.Malfunctioning));
+            Assert.That(cryoDmg.NewStage, Is.EqualTo(ModuleHealthStage.Malfunctioning));
+            Assert.That(malfunctionEvents, Is.EqualTo(2));
+
+            ShipPropulsionBonuses bonuses = chain.CalculatePropulsionBonuses();
+            Assert.That(bonuses.TotalExtraThrust, Is.EqualTo(0f));
+            Assert.That(bonuses.TotalMaxSpeedBonus, Is.EqualTo(0f));
+            Assert.That(bonuses.TotalFuelCapacity, Is.EqualTo(100f), "Arızalı FuelCryo ek yakıt sağlamamalı.");
+
+            // BioCargo ve Passenger <= %30 olunca kritik geri sayıma girer
+            chain.ApplyDamage(bio, 80f);       // 20/100
+            chain.ApplyDamage(passenger, 80f); // 20/100
+            Assert.That(malfunctionEvents, Is.EqualTo(4));
+
+            chain.TickCargoDecay(4.1f);
+            Assert.That(passenger.Value.IsCriticalLost, Is.True);
+            Assert.That(bio.Value.IsCriticalLost, Is.False);
+            Assert.That(criticalLossEvents, Is.EqualTo(1));
+
+            chain.TickCargoDecay(1.0f);
+            Assert.That(bio.Value.IsCriticalLost, Is.True);
+            Assert.That(bio.Value.IsSpoiled, Is.True);
+            Assert.That(criticalLossEvents, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void ExplosionAtZero_RemovesModule_DetachesTrailing_AndFuelCryoSplashesPrevNext()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull(maxIntegrity: 200f), recoupleDistance: 4f, recoupleCooldown: 0f);
+            DLNode<ShipModuleState> bio = chain.AddModuleLast(BioCargoSpec(integrity: 80f));
+            DLNode<ShipModuleState> cryo = chain.AddModuleLast(new ModuleSpec(
+                5, ModuleKind.FuelCryo, 14f, 0, maxIntegrity: 90f, fuelCapacity: 80f, cryoCoolingFactor: 0.5f, cryoExplosionSplashDamage: 35f));
+            DLNode<ShipModuleState> turret = chain.AddModuleLast(TurretSpec(integrity: 100f));
+
+            int destroyedEvents = 0;
+            chain.ModuleDestroyed += _ => destroyedEvents++;
+
+            // FuelCryo %0 patlaması -> Remove ile silinir, Turret kopar, BioCargo ve Turret 35'er alan hasarı alır
+            ModuleDamageResult boom = chain.ApplyDamage(cryo, 100f, new FlightVector2(0f, -1f));
+
+            Assert.That(boom.Destroyed, Is.True);
+            Assert.That(boom.Detached, Is.True);
+            Assert.That(boom.NewStage, Is.EqualTo(ModuleHealthStage.Destroyed));
+            Assert.That(destroyedEvents, Is.EqualTo(1));
+            Assert.That(cryo.IsLinked, Is.False, "Patlayan FuelCryo DoublyLinkedList.Remove ile çıkarılmalı.");
             Assert.That(SnapshotKinds(chain.Attached), Is.EqualTo(new[] { ModuleKind.Hull, ModuleKind.BioCargo }));
-            Assert.That(SnapshotKinds(chain.Detached), Is.EqualTo(new[] { ModuleKind.FuelCryo, ModuleKind.Turret }));
+            Assert.That(SnapshotKinds(chain.Detached), Is.EqualTo(new[] { ModuleKind.Turret }));
+            Assert.That(bio.Value.Integrity, Is.EqualTo(45f).Within(1e-4f));
+            Assert.That(turret.Value.Integrity, Is.EqualTo(65f).Within(1e-4f));
 
+            // Ana kokpit %0'a inse bile asla silinmez veya kopmaz
             ModuleDamageResult hullHit = chain.ApplyDamage(chain.Hull, 999f);
             Assert.That(hullHit.Detached, Is.False);
-            Assert.That(hullHit.RemainingIntegrity, Is.EqualTo(0f));
+            Assert.That(hullHit.Destroyed, Is.False);
+            Assert.That(chain.Hull.IsLinked, Is.True);
+        }
+
+        [Test]
+        public void ChainedSplitting_SupportsMultipleDetachedSegments_AndRecouplesBoth()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull(spacing: 2.5f), recoupleDistance: 4.5f, recoupleCooldown: 0f);
+            DLNode<ShipModuleState> bio = chain.AddModuleLast(BioCargoSpec(spacing: 2.5f));
+            DLNode<ShipModuleState> cryo = chain.AddModuleLast(FuelCryoSpec(spacing: 2.5f));
+            chain.AddModuleLast(TurretSpec(spacing: 2.5f));
+
+            // 1. kopma: cryo arkasından Turret kopar
+            Assert.That(chain.TryBreakAfter(cryo), Is.True);
+            // 2. kopma: bio arkasından cryo kopar
+            Assert.That(chain.TryBreakAfter(bio), Is.True);
+            Assert.That(chain.DetachedSegmentCount, Is.EqualTo(2));
+            Assert.That(SnapshotKinds(chain.Attached), Is.EqualTo(new[] { ModuleKind.Hull, ModuleKind.BioCargo }));
+
+            // İlk yakın olan cryo kenetlenir, ardından Turret de geri kenetlenir
+            Assert.That(chain.TryRecouple(), Is.True);
+            Assert.That(chain.DetachedSegmentCount, Is.EqualTo(1));
+            Assert.That(chain.TryRecouple(), Is.True);
+            Assert.That(chain.DetachedSegmentCount, Is.EqualTo(0));
+            Assert.That(SnapshotKinds(chain.Attached), Is.EqualTo(new[]
+            {
+                ModuleKind.Hull,
+                ModuleKind.BioCargo,
+                ModuleKind.FuelCryo,
+                ModuleKind.Turret
+            }));
+        }
+
+        [Test]
+        public void StationaryRepair_RequiresStoppedShip_AndConsumesFreightSpareParts()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> turret = chain.AddModuleLast(TurretSpec(integrity: 100f));
+            DLNode<ShipModuleState> freight = chain.AddModuleLast(FreightSpec(spareParts: 1));
+
+            chain.ApplyDamage(turret, 75f); // 25/100 -> Malfunctioning
+            Assert.That(turret.Value.IsTurretOperational, Is.False);
+
+            // Hareket halindeyken tamir reddedilmeli
+            RepairResult moving = chain.TryRepairMalfunctioningModule(currentSpeed: 4.0f);
+            Assert.That(moving.Succeeded, Is.False);
+            Assert.That(moving.FailReason, Is.EqualTo(RepairFailReason.ShipMoving));
+
+            // Dururken tamir başarılı olmalı ve Freight yedek parçasını tüketmeli
+            int repairedEvents = 0;
+            chain.ModuleRepaired += _ => repairedEvents++;
+            RepairResult repaired = chain.TryRepairMalfunctioningModule(currentSpeed: 0f);
+            Assert.That(repaired.Succeeded, Is.True);
+            Assert.That(repaired.FailReason, Is.EqualTo(RepairFailReason.None));
+            Assert.That(repaired.RemainingSpareParts, Is.EqualTo(0));
+            Assert.That(turret.Value.IsTurretOperational, Is.True);
+            Assert.That(repairedEvents, Is.EqualTo(1));
+            Assert.That(freight.Value.SpareParts, Is.EqualTo(0));
+
+            // Yedek parça kalmadığında yeni arıza tamir edilememeli
+            chain.ApplyDamage(turret, 50f); // tekrar <= %30
+            RepairResult noParts = chain.TryRepairMalfunctioningModule(currentSpeed: 0f);
+            Assert.That(noParts.Succeeded, Is.False);
+            Assert.That(noParts.FailReason, Is.EqualTo(RepairFailReason.NoSpareParts));
+        }
+
+        [Test]
+        public void DerelictSalvage_TowsHiddenWagonWithConcat_AndInspectOnDockRevealsContents()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull(spacing: 2.5f), recoupleDistance: 4.0f, recoupleCooldown: 0f);
+            chain.UpdateFollow(new FlightVector2(0f, 10f), 0f, 10f);
+
+            DLNode<ShipModuleState> derelict = chain.SpawnDerelictWagon(
+                BioCargoSpec(decaySeconds: 40f),
+                position: new FlightVector2(0f, 7.5f),
+                headingRadians: 0f,
+                hiddenOutcome: DerelictRevealOutcome.SpoiledBioCargo);
+
+            Assert.That(derelict, Is.Not.Null);
+            Assert.That(derelict.Value.IsUninspectedDerelict, Is.True);
+            Assert.That(chain.IsDetachedSegmentDerelict(0), Is.True);
+
+            // Seferde yaklaşıp Concat ile çekilir; istasyona varana kadar içerik gizli kalır ve bozulma işlemez
+            Assert.That(chain.TryRecouple(), Is.True);
+            Assert.That(chain.AttachedCount, Is.EqualTo(2));
+            chain.TickCargoDecay(15f);
+            Assert.That(derelict.Value.IsUninspectedDerelict, Is.True);
+            Assert.That(derelict.Value.RemainingDecaySeconds, Is.EqualTo(40f).Within(1e-4f));
+
+            // İstasyona yanaşınca içerik açığa çıkar
+            int inspectedEvents = 0;
+            chain.DerelictInspected += _ => inspectedEvents++;
+            int revealed = chain.InspectDerelictsOnDock();
+
+            Assert.That(revealed, Is.EqualTo(1));
+            Assert.That(inspectedEvents, Is.EqualTo(1));
+            Assert.That(derelict.Value.IsUninspectedDerelict, Is.False);
+            Assert.That(derelict.Value.RevealedDerelictOutcome, Is.EqualTo(DerelictRevealOutcome.SpoiledBioCargo));
+            Assert.That(derelict.Value.IsSpoiled, Is.True);
         }
 
         // ------------------------------------------------------------------ Sürüklenme ve Yeniden Kenetlenme
@@ -371,13 +530,137 @@ namespace Game.Tests.EditMode
             }));
         }
 
+        // ------------------------------------------------------------------ Kopuk Parça Hasar/Bölünme ve Telemetri Sıralaması
+
+        [Test]
+        public void ApplyDamageToDetachedModule_Malfunctions_SplitsOnCoupling_AndDestroysWithCryoSplash()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull(), recoupleDistance: 3.5f, recoupleCooldown: 0.5f);
+            DLNode<ShipModuleState> bio = chain.AddModuleLast(BioCargoSpec());
+            DLNode<ShipModuleState> cryo = chain.AddModuleLast(new ModuleSpec(
+                5, ModuleKind.FuelCryo, 14f, 0, maxIntegrity: 100f, fuelCapacity: 80f, cryoCoolingFactor: 0.5f, spacing: 2.5f, cryoExplosionSplashDamage: 40f));
+            DLNode<ShipModuleState> freight = chain.AddModuleLast(FreightSpec(integrity: 100f));
+            DLNode<ShipModuleState> turret = chain.AddModuleLast(TurretSpec(integrity: 100f));
+
+            Assert.That(chain.TryBreakAfter(bio), Is.True);
+            Assert.That(chain.DetachedSegmentCount, Is.EqualTo(1));
+
+            int malfunctionCount = 0;
+            int destroyedCount = 0;
+            chain.ModuleMalfunctioned += _ => malfunctionCount++;
+            chain.ModuleDestroyed += _ => destroyedCount++;
+
+            // 1. Kopuk parçadaki Freight gövdesine darbe -> <= %30 Sarı Arıza
+            ModuleDamageResult malf = chain.ApplyDamageToDetachedModule(0, freight, 75f, isCouplingHit: false);
+            Assert.That(malf.EnteredMalfunction, Is.True);
+            Assert.That(malf.NewStage, Is.EqualTo(ModuleHealthStage.Malfunctioning));
+            Assert.That(malfunctionCount, Is.EqualTo(1));
+
+            // 2. Kopuk parçadaki Freight arka %20 bağlantısına darbe -> patlamadan Turret slot 1'e bölünür
+            ModuleDamageResult split = chain.ApplyDamageToDetachedModule(0, freight, 0f, isCouplingHit: true, isFrontCoupling: false);
+            Assert.That(split.Detached, Is.True);
+            Assert.That(chain.DetachedSegmentCount, Is.EqualTo(2));
+            Assert.That(SnapshotKinds(chain.GetDetachedSegment(0)), Is.EqualTo(new[] { ModuleKind.FuelCryo, ModuleKind.Freight }));
+            Assert.That(SnapshotKinds(chain.GetDetachedSegment(1)), Is.EqualTo(new[] { ModuleKind.Turret }));
+
+            // 3. Kopuk parçadaki FuelCryo %0'a inip patlar -> kendisi Remove ile silinir, Freight alan hasarıyla %0 olur, slot 0 boşalır
+            ModuleDamageResult cryoDestroy = chain.ApplyDamageToDetachedModule(0, cryo, 100f, isCouplingHit: false);
+            Assert.That(cryoDestroy.Destroyed, Is.True);
+            Assert.That(destroyedCount, Is.EqualTo(2)); // Cryo + splash ile yok olan Freight
+            Assert.That(chain.IsDetachedSegmentActive(0), Is.False);
+            Assert.That(chain.DetachedSegmentCount, Is.EqualTo(1));
+            Assert.That(chain.GetDetachedSegment(1).Head, Is.SameAs(turret));
+        }
+
+        [Test]
+        public void FillTelemetryOrder_PreservesHeadToTail_AndFrontToBackDetachedOrder_AcrossSplitsAndRecouple_ZeroGC()
+        {
+            var chain = new ShipChain(
+                ModuleSpec.CreateHull(spacing: 2.5f),
+                recoupleDistance: 3.5f,
+                recoupleCooldown: 0.2f,
+                initialHeadingRadians: MathF.PI * 0.5f);
+
+            DLNode<ShipModuleState> bio = chain.AddModuleLast(BioCargoSpec(spacing: 2.5f));       // ID 1
+            DLNode<ShipModuleState> cryo = chain.AddModuleLast(FuelCryoSpec(spacing: 2.5f));     // ID 2
+            DLNode<ShipModuleState> freight = chain.AddModuleLast(FreightSpec(spacing: 2.5f));   // ID 3
+            DLNode<ShipModuleState> turret = chain.AddModuleLast(TurretSpec(spacing: 2.5f));     // ID 4
+            DLNode<ShipModuleState> thruster = chain.InsertModuleAfter(chain.Hull, ThrusterSpec(spacing: 2.5f)); // ID 5
+
+            var entries = new WagonTelemetryEntry[8];
+            int count = chain.FillTelemetryOrder(entries);
+            Assert.That(count, Is.EqualTo(6));
+            int[] expectedOrder =
+            {
+                chain.Hull.Value.ModuleId,
+                thruster.Value.ModuleId,
+                bio.Value.ModuleId,
+                cryo.Value.ModuleId,
+                freight.Value.ModuleId,
+                turret.Value.ModuleId
+            };
+            for (int i = 0; i < count; i++)
+            {
+                Assert.That(entries[i].ModuleId, Is.EqualTo(expectedOrder[i]));
+                Assert.That(entries[i].IsDetached, Is.False);
+            }
+
+            // Önce en arkayı (Turret -> slot 0), ardından ortayı (Cryo -> Freight -> slot 1) kopar
+            // Dahili slot sırası ters olsa bile (slot 1 önde, slot 0 arkada), telemetri önden arkaya sıralamalıdır
+            Assert.That(chain.TryBreakAfter(freight), Is.True);
+            Assert.That(chain.TryBreakAfter(bio), Is.True);
+
+            count = chain.FillTelemetryOrder(entries);
+            Assert.That(count, Is.EqualTo(6));
+            for (int i = 0; i < count; i++)
+            {
+                Assert.That(entries[i].ModuleId, Is.EqualTo(expectedOrder[i]));
+                Assert.That(entries[i].IsDetached, Is.EqualTo(i >= 3));
+            }
+
+            // Kopuk slot 1 içinde ikincil kopma (Cryo ve Freight ayrılır -> Freight slot 2'ye geçer)
+            ModuleDamageResult resplit = chain.ApplyDamageToDetachedModule(1, cryo, 0f, isCouplingHit: true, isFrontCoupling: false);
+            Assert.That(resplit.Detached, Is.True);
+            Assert.That(chain.DetachedSegmentCount, Is.EqualTo(3));
+
+            count = chain.FillTelemetryOrder(entries);
+            Assert.That(count, Is.EqualTo(6));
+            for (int i = 0; i < count; i++)
+            {
+                Assert.That(entries[i].ModuleId, Is.EqualTo(expectedOrder[i]));
+                Assert.That(entries[i].IsDetached, Is.EqualTo(i >= 3));
+            }
+
+            // Bekleme süresi dolunca parçaları sırayla geri kenetle (Concat)
+            chain.StepDetached(0.25f, linearDrag: 0f);
+            Assert.That(chain.TryRecouple(), Is.True);
+            Assert.That(chain.TryRecouple(), Is.True);
+            Assert.That(chain.TryRecouple(), Is.True);
+            Assert.That(chain.HasDetachedSegment, Is.False);
+
+            count = chain.FillTelemetryOrder(entries);
+            Assert.That(count, Is.EqualTo(6));
+            for (int i = 0; i < count; i++)
+            {
+                Assert.That(entries[i].ModuleId, Is.EqualTo(expectedOrder[i]));
+                Assert.That(entries[i].IsDetached, Is.False);
+            }
+
+            // Telemetri sıralama çağrısı 0 GC tahsis etmelidir
+            TestDelegate fillOrder = () => chain.FillTelemetryOrder(entries);
+            fillOrder();
+            Assert.That(fillOrder, Is.Not.AllocatingGCMemory());
+        }
+
         // ------------------------------------------------------------------ Zero-GC
 
         [Test]
-        public void UpdateFollowDecayBreakStepRecoupleReverse_AllocateZeroGC()
+        public void UpdateFollowDecayRepairBreakStepRecouple_AllocateZeroGC()
         {
-            ShipChain chain = CreateThreeModuleChain();
-            DLNode<ShipModuleState> bio = chain.Hull.Next;
+            var chain = new ShipChain(ModuleSpec.CreateHull(), recoupleDistance: 4f, recoupleCooldown: 0f);
+            DLNode<ShipModuleState> bio = chain.AddModuleLast(BioCargoSpec());
+            DLNode<ShipModuleState> turret = chain.AddModuleLast(TurretSpec(integrity: 100f));
+            DLNode<ShipModuleState> freight = chain.AddModuleLast(FreightSpec(spareParts: 1000));
 
             TestDelegate hotCycle = () =>
             {
@@ -387,7 +670,12 @@ namespace Game.Tests.EditMode
                     chain.TickCargoDecay(FixedDt);
                 }
 
-                _ = chain.CalculateTotalFuelCapacity();
+                _ = chain.CalculatePropulsionBonuses();
+                _ = chain.CalculateTotalSpareParts();
+                chain.ApplyDamage(turret, 75f);
+                chain.TryRepairMalfunctioningModule(0f);
+                freight.Value.SpareParts = 1000;
+
                 chain.TryBreakAfter(bio, new FlightVector2(0f, -0.5f));
                 for (int tick = 0; tick < 50; tick++)
                 {
@@ -399,6 +687,7 @@ namespace Game.Tests.EditMode
                 FlightVector2 detachedPos = chain.Detached.Head.Value.Position;
                 chain.UpdateFollow(new FlightVector2(detachedPos.X, detachedPos.Z + 4f), 0f, 0f);
                 chain.TryRecouple();
+                chain.InspectDerelictsOnDock();
                 chain.ReverseModules();
                 chain.ReverseModules();
             };

@@ -113,16 +113,97 @@ namespace Game.Tests.EditMode
             combat.Step(chain, 0.2f);
             Assert.That(launches, Is.EqualTo(1));
 
-            // Sabit yan hattan ilerleyip Biyo-Kargo vagonuna çarpar -> SplitAfter ile kopma
+            // Sabit yan hattan ilerleyip merkez %60 bölgeye çarpar -> BioCargo %0'da Remove ile silinir ve Passenger kopar
             for (int i = 0; i < 40 && !chain.HasDetachedSegment; i++)
             {
                 combat.Step(chain, FixedDt);
             }
 
             Assert.That(chain.HasDetachedSegment, Is.True);
+            Assert.That(lastImpact.HitZone, Is.EqualTo(ModuleHitZone.CenterBody));
             Assert.That(lastImpact.HitModuleId, Is.EqualTo(bio.Value.ModuleId));
             Assert.That(lastImpact.SegmentDetached, Is.True);
+            Assert.That(bio.IsLinked, Is.False);
             Assert.That(combat.ActiveThreatCount, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void CouplingZoneHit_FrontOrRearTwentyPercent_SnapsWithSplitAfterWithoutExplosion()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull(spacing: 2.5f), initialHeadingRadians: MathF.PI * 0.5f);
+            DLNode<ShipModuleState> bio = chain.AddModuleLast(new ModuleSpec(1, ModuleKind.BioCargo, 10f, 20, maxIntegrity: 80f, spacing: 2.5f));
+            DLNode<ShipModuleState> freight = chain.AddModuleLast(new ModuleSpec(3, ModuleKind.Freight, 25f, 40, maxIntegrity: 140f, spacing: 2.5f));
+
+            var combat = new CorridorCombatSimulation(maxThreats: 16, turretRange: 7f);
+            ThreatImpactEvent lastImpact = default;
+            combat.ThreatImpactedModule += e => lastImpact = e;
+
+            // 1. Ön %20 bağlantı bölgesine darbe (bio.Position.X + 0.9f -> normalizedAlong = +0.72 >= 0.6)
+            FlightVector2 bioPos = bio.Value.Position;
+            combat.SpawnSideThreat(
+                ThreatKind.SingleAsteroid, ThreatSide.Top,
+                new FlightVector2(bioPos.X + 0.9f, bioPos.Z + 0.5f),
+                new FlightVector2(0f, -10f),
+                warningSeconds: 0f, lifetimeSeconds: 2f, hitPoints: 50f, damage: 90f, hitRadius: 1.3f);
+
+            combat.Step(chain, FixedDt);
+            Assert.That(lastImpact.HitZone, Is.EqualTo(ModuleHitZone.FrontCoupling));
+            Assert.That(lastImpact.SegmentDetached, Is.True);
+            Assert.That(lastImpact.Damage, Is.EqualTo(0f), "Bağlantı darbesinde gövde patlaması olmamalı.");
+            Assert.That(bio.Value.Integrity, Is.EqualTo(80f).Within(1e-4f));
+            Assert.That(chain.AttachedCount, Is.EqualTo(1));
+            Assert.That(chain.DetachedCount, Is.EqualTo(2));
+
+            // 2. Arka %20 bağlantı bölgesine darbe (yeni zincirde Freight arka bağlantısı)
+            var chain2 = new ShipChain(ModuleSpec.CreateHull(spacing: 2.5f), initialHeadingRadians: MathF.PI * 0.5f);
+            DLNode<ShipModuleState> bio2 = chain2.AddModuleLast(new ModuleSpec(1, ModuleKind.BioCargo, 10f, 20, maxIntegrity: 80f, spacing: 2.5f));
+            chain2.AddModuleLast(new ModuleSpec(3, ModuleKind.Freight, 25f, 40, maxIntegrity: 140f, spacing: 2.5f));
+
+            FlightVector2 bio2Pos = bio2.Value.Position;
+            combat.Clear();
+            combat.SpawnSideThreat(
+                ThreatKind.Pirate, ThreatSide.Top,
+                new FlightVector2(bio2Pos.X - 0.9f, bio2Pos.Z + 0.5f),
+                new FlightVector2(0f, -10f),
+                warningSeconds: 0f, lifetimeSeconds: 2f, hitPoints: 50f, damage: 90f, hitRadius: 1.3f);
+
+            combat.Step(chain2, FixedDt);
+            Assert.That(lastImpact.HitZone, Is.EqualTo(ModuleHitZone.RearCoupling));
+            Assert.That(lastImpact.SegmentDetached, Is.True);
+            Assert.That(chain2.AttachedCount, Is.EqualTo(2));
+            Assert.That(chain2.DetachedCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void MalfunctioningTurret_AtOrBelowThirtyPercent_StopsFiringUntilRepaired()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull(spacing: 2.5f), initialHeadingRadians: MathF.PI * 0.5f);
+            DLNode<ShipModuleState> turret = chain.AddModuleLast(new ModuleSpec(4, ModuleKind.Turret, 15f, 0, maxIntegrity: 100f, spacing: 2.5f));
+            chain.AddModuleLast(new ModuleSpec(3, ModuleKind.Freight, 25f, 40, maxIntegrity: 140f, spacing: 2.5f, spareParts: 2));
+
+            var combat = new CorridorCombatSimulation(maxThreats: 16, turretRange: 7.0f, turretDamage: 50f, turretFireInterval: 0.2f);
+            int shotsFired = 0;
+            combat.TurretFired += _ => shotsFired++;
+
+            // Taret <= %30 sarı arızaya düşerse menzildeki tehdide ateş edemez
+            chain.ApplyDamage(turret, 75f);
+            Assert.That(turret.Value.IsTurretOperational, Is.False);
+
+            FlightVector2 turretPos = turret.Value.Position;
+            combat.SpawnSideThreat(
+                ThreatKind.SingleAsteroid, ThreatSide.Top,
+                new FlightVector2(turretPos.X, turretPos.Z + 3.0f),
+                FlightVector2.Zero, warningSeconds: 0f, lifetimeSeconds: 5f, hitPoints: 50f, damage: 10f);
+
+            combat.Step(chain, FixedDt);
+            Assert.That(shotsFired, Is.EqualTo(0));
+
+            // Dururken tamir edilince tekrar ateş etmeli
+            RepairResult repaired = chain.TryRepairMalfunctioningModule(currentSpeed: 0f);
+            Assert.That(repaired.Succeeded, Is.True);
+
+            combat.Step(chain, FixedDt);
+            Assert.That(shotsFired, Is.EqualTo(1));
         }
 
         [Test]
@@ -315,6 +396,104 @@ namespace Game.Tests.EditMode
             cycle(); // JIT ısınması
 
             Assert.That(cycle, Is.Not.AllocatingGCMemory());
+        }
+
+        [Test]
+        public void SideThreat_ImpactsDetachedSegment_Malfunctions_SplitsOnCoupling_DestroysAtZero_ZeroGC()
+        {
+            static ShipChain CreateDetachedTestChain(
+                out DLNode<ShipModuleState> freightNode,
+                out DLNode<ShipModuleState> turretNode)
+            {
+                var c = new ShipChain(ModuleSpec.CreateHull(spacing: 2.5f), initialHeadingRadians: MathF.PI * 0.5f);
+                DLNode<ShipModuleState> bio = c.AddModuleLast(new ModuleSpec(1, ModuleKind.BioCargo, 10f, 10, maxIntegrity: 100f, spacing: 2.5f));
+                c.AddModuleLast(new ModuleSpec(5, ModuleKind.FuelCryo, 14f, 0, maxIntegrity: 100f, fuelCapacity: 80f, cryoCoolingFactor: 0.5f, spacing: 2.5f));
+                freightNode = c.AddModuleLast(new ModuleSpec(3, ModuleKind.Freight, 25f, 30, maxIntegrity: 100f, spacing: 2.5f, spareParts: 2));
+                turretNode = c.AddModuleLast(new ModuleSpec(4, ModuleKind.Turret, 15f, 0, maxIntegrity: 100f, spacing: 2.5f));
+                c.TryBreakAfter(bio);
+                return c;
+            }
+
+            ShipChain chain = CreateDetachedTestChain(out DLNode<ShipModuleState> freight, out DLNode<ShipModuleState> turret);
+            var combat = new CorridorCombatSimulation(maxThreats: 16, turretRange: 7.0f, turretDamage: 25f, turretFireInterval: 0.5f);
+
+            ThreatImpactEvent lastImpact = default;
+            int destroyedId = -1;
+            combat.ThreatImpactedModule += e => lastImpact = e;
+            chain.ModuleDestroyed += n => destroyedId = n.Value.ModuleId;
+
+            // 1. Kopuk Freight gövdesine yan tehdit -> Sarı Arıza (<= %30)
+            combat.SpawnSideThreat(
+                ThreatKind.SingleAsteroid,
+                ThreatSide.Top,
+                new FlightVector2(freight.Value.Position.X, 0.4f),
+                new FlightVector2(0f, -20f),
+                warningSeconds: 0f,
+                lifetimeSeconds: 2f,
+                hitPoints: 100f,
+                damage: 75f,
+                hitRadius: 1.0f);
+            combat.Step(chain, FixedDt);
+
+            Assert.That(lastImpact.HitModuleId, Is.EqualTo(freight.Value.ModuleId));
+            Assert.That(lastImpact.HitZone, Is.EqualTo(ModuleHitZone.CenterBody));
+            Assert.That(freight.Value.HealthStage, Is.EqualTo(ModuleHealthStage.Malfunctioning));
+
+            // 2. Kopuk Freight arka %20 bağlantısına yan tehdit -> Turret kendi içinde slot 1'e bölünür
+            combat.SpawnSideThreat(
+                ThreatKind.SingleAsteroid,
+                ThreatSide.Top,
+                new FlightVector2(freight.Value.Position.X - 0.9f, 0.4f),
+                new FlightVector2(0f, -20f),
+                warningSeconds: 0f,
+                lifetimeSeconds: 2f,
+                hitPoints: 100f,
+                damage: 50f,
+                hitRadius: 1.2f);
+            combat.Step(chain, FixedDt);
+
+            Assert.That(lastImpact.HitModuleId, Is.EqualTo(freight.Value.ModuleId));
+            Assert.That(lastImpact.HitZone, Is.EqualTo(ModuleHitZone.RearCoupling));
+            Assert.That(lastImpact.Damage, Is.EqualTo(0f));
+            Assert.That(lastImpact.SegmentDetached, Is.True);
+            Assert.That(chain.DetachedSegmentCount, Is.EqualTo(2));
+
+            // 3. Kopuk Turret gövdesine ölümcül darbe -> %0 patlama ve slot 1'in temizlenmesi
+            combat.SpawnSideThreat(
+                ThreatKind.Pirate,
+                ThreatSide.Bottom,
+                new FlightVector2(turret.Value.Position.X, -0.4f),
+                new FlightVector2(0f, 20f),
+                warningSeconds: 0f,
+                lifetimeSeconds: 2f,
+                hitPoints: 100f,
+                damage: 100f,
+                hitRadius: 1.0f);
+            combat.Step(chain, FixedDt);
+
+            Assert.That(destroyedId, Is.EqualTo(turret.Value.ModuleId));
+            Assert.That(chain.IsDetachedSegmentActive(1), Is.False);
+            Assert.That(chain.DetachedSegmentCount, Is.EqualTo(1));
+
+            // 4. Zero-GC doğrulaması: arıza + uç bölünme + yok olma döngüsü 0 byte tahsis etmeli
+            ShipChain warmupChain = CreateDetachedTestChain(out DLNode<ShipModuleState> warmupFreight, out DLNode<ShipModuleState> warmupTurret);
+            var warmupCombat = new CorridorCombatSimulation(maxThreats: 16, turretRange: 7.0f, turretDamage: 25f, turretFireInterval: 0.5f);
+            ShipChain measureChain = CreateDetachedTestChain(out DLNode<ShipModuleState> measureFreight, out DLNode<ShipModuleState> measureTurret);
+            var measureCombat = new CorridorCombatSimulation(maxThreats: 16, turretRange: 7.0f, turretDamage: 25f, turretFireInterval: 0.5f);
+
+            static void RunCycle(ShipChain c, CorridorCombatSimulation sim, DLNode<ShipModuleState> f, DLNode<ShipModuleState> t)
+            {
+                sim.SpawnSideThreat(ThreatKind.SingleAsteroid, ThreatSide.Top, new FlightVector2(f.Value.Position.X, 0.4f), new FlightVector2(0f, -20f), 0f, 2f, 100f, 75f, 1.0f);
+                sim.Step(c, FixedDt);
+                sim.SpawnSideThreat(ThreatKind.SingleAsteroid, ThreatSide.Top, new FlightVector2(f.Value.Position.X - 0.9f, 0.4f), new FlightVector2(0f, -20f), 0f, 2f, 100f, 50f, 1.2f);
+                sim.Step(c, FixedDt);
+                sim.SpawnSideThreat(ThreatKind.Pirate, ThreatSide.Bottom, new FlightVector2(t.Value.Position.X, -0.4f), new FlightVector2(0f, 20f), 0f, 2f, 100f, 100f, 1.0f);
+                sim.Step(c, FixedDt);
+            }
+
+            RunCycle(warmupChain, warmupCombat, warmupFreight, warmupTurret); // JIT ısınması
+            TestDelegate gcCheck = () => RunCycle(measureChain, measureCombat, measureFreight, measureTurret);
+            Assert.That(gcCheck, Is.Not.AllocatingGCMemory());
         }
     }
 }

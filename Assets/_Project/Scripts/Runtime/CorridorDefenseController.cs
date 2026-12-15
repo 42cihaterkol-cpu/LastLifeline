@@ -131,6 +131,8 @@ namespace Game.Runtime
                 TriggerAsteroidShowerAhead();
             }
 
+            chainController.SyncChainPositionsForCombat();
+            _combat.SyncDetachedModulePositions(chainController.Chain);
             _combat.Step(chainController.Chain, Time.fixedDeltaTime);
         }
 

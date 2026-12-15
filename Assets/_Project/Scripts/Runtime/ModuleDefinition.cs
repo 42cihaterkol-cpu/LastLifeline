@@ -25,6 +25,9 @@ namespace Game.Runtime
         [SerializeField, Min(0f)] private float extraThrust;
         [SerializeField, Min(0f)] private float maxSpeedBonus;
         [SerializeField, Min(0f)] private float fuelBurnMultiplier;
+        [SerializeField, Min(0)] private int spareParts;
+        [SerializeField, Min(0f)] private float cryoExplosionSplashDamage = 35f;
+        [SerializeField, Min(0f)] private float criticalCountdownSeconds = 15f;
         [SerializeField, Min(0.5f)] private float spacing = 2.5f;
         [SerializeField] private GameObject prefab;
 
@@ -39,6 +42,9 @@ namespace Game.Runtime
         public float ExtraThrust => extraThrust;
         public float MaxSpeedBonus => maxSpeedBonus;
         public float FuelBurnMultiplier => fuelBurnMultiplier;
+        public int SpareParts => spareParts;
+        public float CryoExplosionSplashDamage => cryoExplosionSplashDamage;
+        public float CriticalCountdownSeconds => criticalCountdownSeconds;
         public float Spacing => spacing;
         public GameObject Prefab => prefab;
 
@@ -55,6 +61,9 @@ namespace Game.Runtime
             spacing,
             extraThrust,
             maxSpeedBonus,
-            fuelBurnMultiplier);
+            fuelBurnMultiplier,
+            spareParts,
+            cryoExplosionSplashDamage,
+            criticalCountdownSeconds);
     }
 }

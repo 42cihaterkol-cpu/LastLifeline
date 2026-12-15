@@ -16,7 +16,7 @@ namespace Game.Simulation
         /// <summary>Yolcu Vagonu: Kolonistler; sabit kredi/itibar, hasarda yolcu kaybı cezası, koparsa kurtarılmalıdır.</summary>
         Passenger = 2,
 
-        /// <summary>Yük Vagonu: Sanayi tüpleri ve yedek parçalar; bozulma yok, yüksek hacim, yüksek kütle.</summary>
+        /// <summary>Yük Vagonu: Sanayi tüpleri ve yedek parçalar; bozulma yok, yüksek hacim, yüksek kütle ve tamir yedek parçası taşır.</summary>
         Freight = 3,
 
         /// <summary>Taret Vagonu: Kendi konumu etrafındaki sınırlı yarıçaptaki (~3–4 vagonluk alan) yan tehditlere ateş eder.</summary>
@@ -27,6 +27,33 @@ namespace Game.Simulation
 
         /// <summary>İtki / Motor Vagonu: Ek itki ve azami hız bonusu sağlar, karşılığında yakıt tüketim çarpanını artırır.</summary>
         Thruster = 6,
+    }
+
+    /// <summary>3 aşamalı vagon hasar durumu (%100–%31 Aktif, &lt;= %30 Sarı Arıza, %0 Patlama). Katman: <c>Game.Simulation</c>.</summary>
+    public enum ModuleHealthStage
+    {
+        Active = 0,
+        Malfunctioning = 1,
+        Destroyed = 2,
+    }
+
+    /// <summary>Enkaz avcılığı (<c>Salvage</c>) ile çekilen sahipsiz vagonun istasyonda açığa çıkan içeriği. Katman: <c>Game.Simulation</c>.</summary>
+    public enum DerelictRevealOutcome
+    {
+        None = 0,
+        IntactBioCargo = 1,
+        SpoiledBioCargo = 2,
+        SurvivingPassengers = 3,
+        SparePartsFreight = 4,
+    }
+
+    /// <summary>Sabit durarak tamir işleminin başarısızlık nedeni. Katman: <c>Game.Simulation</c>.</summary>
+    public enum RepairFailReason
+    {
+        None = 0,
+        ShipMoving = 1,
+        NoMalfunctioningModule = 2,
+        NoSpareParts = 3,
     }
 
     /// <summary>
@@ -47,6 +74,9 @@ namespace Game.Simulation
         public readonly float ExtraThrust;
         public readonly float MaxSpeedBonus;
         public readonly float FuelBurnMultiplier;
+        public readonly int SpareParts;
+        public readonly float CryoExplosionSplashDamage;
+        public readonly float CriticalCountdownSeconds;
 
         public ModuleSpec(
             int definitionId,
@@ -60,7 +90,10 @@ namespace Game.Simulation
             float spacing = 2.5f,
             float extraThrust = 0f,
             float maxSpeedBonus = 0f,
-            float fuelBurnMultiplier = 0f)
+            float fuelBurnMultiplier = 0f,
+            int spareParts = 0,
+            float cryoExplosionSplashDamage = 35f,
+            float criticalCountdownSeconds = 15f)
         {
             if (mass <= 0f)
             {
@@ -112,6 +145,21 @@ namespace Game.Simulation
                 throw new ArgumentOutOfRangeException(nameof(fuelBurnMultiplier), fuelBurnMultiplier, "Yakıt tüketim çarpanı katkısı negatif olamaz.");
             }
 
+            if (spareParts < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(spareParts), spareParts, "Yedek parça sayısı negatif olamaz.");
+            }
+
+            if (cryoExplosionSplashDamage < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(cryoExplosionSplashDamage), cryoExplosionSplashDamage, "Kriyo patlama hasarı negatif olamaz.");
+            }
+
+            if (criticalCountdownSeconds < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(criticalCountdownSeconds), criticalCountdownSeconds, "Kritik geri sayım negatif olamaz.");
+            }
+
             DefinitionId = definitionId;
             Kind = kind;
             Mass = mass;
@@ -124,6 +172,9 @@ namespace Game.Simulation
             ExtraThrust = extraThrust;
             MaxSpeedBonus = maxSpeedBonus;
             FuelBurnMultiplier = fuelBurnMultiplier;
+            SpareParts = spareParts;
+            CryoExplosionSplashDamage = cryoExplosionSplashDamage;
+            CriticalCountdownSeconds = criticalCountdownSeconds;
         }
 
         /// <summary>Varsayılan Kokpit (<see cref="ModuleKind.Hull"/>) tanımı üretir. O(1).</summary>
@@ -156,6 +207,14 @@ namespace Game.Simulation
         public float ExtraThrust;
         public float MaxSpeedBonus;
         public float FuelBurnMultiplier;
+        public int SpareParts;
+        public float CryoExplosionSplashDamage;
+        public float BaseCriticalSeconds;
+        public float RemainingCriticalSeconds;
+        public bool IsCriticalLost;
+        public bool IsUninspectedDerelict;
+        public DerelictRevealOutcome HiddenDerelictOutcome;
+        public DerelictRevealOutcome RevealedDerelictOutcome;
         public float Spacing;
         public float CorridorDistance;
         public FlightVector2 Position;
@@ -165,17 +224,45 @@ namespace Game.Simulation
         /// <summary>Vagonun mevcut bakış yönü birim vektörü (+Z ileri ekseni). O(1).</summary>
         public FlightVector2 Forward => new FlightVector2(MathF.Sin(HeadingRadians), MathF.Cos(HeadingRadians));
 
+        /// <summary>Kalan bütünlük oranı ([0, 1]). O(1).</summary>
+        public float IntegrityRatio => MaxIntegrity > 0f ? Integrity / MaxIntegrity : 0f;
+
+        /// <summary>3 aşamalı can durumu (%100–%31 Aktif, &lt;= %30 Sarı Arıza, %0 Patlama). O(1).</summary>
+        public ModuleHealthStage HealthStage
+        {
+            get
+            {
+                if (Integrity <= 0f)
+                {
+                    return ModuleHealthStage.Destroyed;
+                }
+
+                return IntegrityRatio <= 0.30f
+                    ? ModuleHealthStage.Malfunctioning
+                    : ModuleHealthStage.Active;
+            }
+        }
+
+        /// <summary>Vagon aktif çalışma aşamasındaysa (&gt; %30 bütünlük) <c>true</c>. O(1).</summary>
+        public bool IsOperational => HealthStage == ModuleHealthStage.Active;
+
         /// <summary>Bozulma sayacı işleyen bir Biyo-Kargo vagonu ise <c>true</c>. O(1).</summary>
         public bool HasDecayTimer => Kind == ModuleKind.BioCargo && BaseDecaySeconds > 0f;
 
         /// <summary>Biyo-Kargo bozulma süresi tükendiyse <c>true</c>. O(1).</summary>
         public bool IsSpoiled => HasDecayTimer && RemainingDecaySeconds <= 0f;
 
+        /// <summary>Arıza (&lt;= %30) durumunda kritik geri sayıma giren vagon ise <c>true</c>. O(1).</summary>
+        public bool HasCriticalCountdown => (Kind == ModuleKind.BioCargo || Kind == ModuleKind.Passenger) && BaseCriticalSeconds > 0f;
+
         /// <summary>Sağlam ve aktif soğutma sağlayan bir Yakıt/Kriyo vagonu ise <c>true</c>. O(1).</summary>
-        public bool IsCryoActive => Kind == ModuleKind.FuelCryo && Integrity > 0f && CryoCoolingFactor > 0f;
+        public bool IsCryoActive => Kind == ModuleKind.FuelCryo && IsOperational && CryoCoolingFactor > 0f;
 
         /// <summary>Sağlam ve aktif itki sağlayan bir Motor (<c>Thruster</c>) vagonu ise <c>true</c>. O(1).</summary>
-        public bool IsThrusterActive => Kind == ModuleKind.Thruster && Integrity > 0f;
+        public bool IsThrusterActive => Kind == ModuleKind.Thruster && IsOperational;
+
+        /// <summary>Sağlam ve ateş edebilir bir Taret vagonu ise <c>true</c>. O(1).</summary>
+        public bool IsTurretOperational => Kind == ModuleKind.Turret && IsOperational;
     }
 
     /// <summary>
@@ -205,18 +292,87 @@ namespace Game.Simulation
         }
     }
 
-    /// <summary>
-    /// Hasar uygulaması sonucu. Katman: <c>Game.Simulation</c> (saf C#). O(1), 0 GC.
-    /// </summary>
+    /// <summary>Hasar uygulaması sonucu. Katman: <c>Game.Simulation</c> (saf C#). O(1), 0 GC.</summary>
     public readonly struct ModuleDamageResult
     {
         public readonly bool Detached;
+        public readonly bool Destroyed;
+        public readonly bool EnteredMalfunction;
         public readonly float RemainingIntegrity;
+        public readonly ModuleHealthStage NewStage;
 
-        public ModuleDamageResult(bool detached, float remainingIntegrity)
+        public ModuleDamageResult(
+            bool detached,
+            bool destroyed,
+            bool enteredMalfunction,
+            float remainingIntegrity,
+            ModuleHealthStage newStage)
         {
             Detached = detached;
+            Destroyed = destroyed;
+            EnteredMalfunction = enteredMalfunction;
             RemainingIntegrity = remainingIntegrity;
+            NewStage = newStage;
+        }
+    }
+
+    /// <summary>Sabit durarak tamir işleminin sonucu. Katman: <c>Game.Simulation</c> (saf C#). O(1), 0 GC.</summary>
+    public readonly struct RepairResult
+    {
+        public readonly bool Succeeded;
+        public readonly int RepairedModuleId;
+        public readonly float NewIntegrity;
+        public readonly int RemainingSpareParts;
+        public readonly RepairFailReason FailReason;
+
+        public RepairResult(
+            bool succeeded,
+            int repairedModuleId,
+            float newIntegrity,
+            int remainingSpareParts,
+            RepairFailReason failReason)
+        {
+            Succeeded = succeeded;
+            RepairedModuleId = repairedModuleId;
+            NewIntegrity = newIntegrity;
+            RemainingSpareParts = remainingSpareParts;
+            FailReason = failReason;
+        }
+    }
+
+    /// <summary>
+    /// Üst HUD parçalı vagon telemetri çubuğu için tek bir vagon yuvası verisi (<c>struct</c>, 0 GC).
+    /// <para>
+    /// Sıralama sözleşmesi: Önce bağlı vagonlar <c>Head → Tail</c>, ardından kopuk/sürüklenen vagonlar
+    /// koridor ekseninde önden arkaya fiziksel sırayla doldurulur. Katman: <c>Game.Simulation</c>. O(1).
+    /// </para>
+    /// </summary>
+    public readonly struct WagonTelemetryEntry
+    {
+        public readonly int ModuleId;
+        public readonly ModuleKind Kind;
+        public readonly ModuleHealthStage HealthStage;
+        public readonly float IntegrityRatio;
+        public readonly bool IsDetached;
+        public readonly bool IsUninspectedDerelict;
+        public readonly int DetachedSlotIndex;
+
+        public WagonTelemetryEntry(
+            int moduleId,
+            ModuleKind kind,
+            ModuleHealthStage healthStage,
+            float integrityRatio,
+            bool isDetached,
+            bool isUninspectedDerelict,
+            int detachedSlotIndex = -1)
+        {
+            ModuleId = moduleId;
+            Kind = kind;
+            HealthStage = healthStage;
+            IntegrityRatio = integrityRatio;
+            IsDetached = isDetached;
+            IsUninspectedDerelict = isUninspectedDerelict;
+            DetachedSlotIndex = detachedSlotIndex;
         }
     }
 }

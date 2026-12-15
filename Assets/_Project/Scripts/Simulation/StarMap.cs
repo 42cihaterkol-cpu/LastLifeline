@@ -21,13 +21,15 @@ namespace Game.Simulation
         public readonly string Name;
         public readonly float MapX;
         public readonly float MapY;
+        public readonly bool HasDerelictSignal;
 
-        public StarNode(int nodeId, string name, float mapX, float mapY)
+        public StarNode(int nodeId, string name, float mapX, float mapY, bool hasDerelictSignal = false)
         {
             NodeId = nodeId;
             Name = name ?? string.Empty;
             MapX = mapX;
             MapY = mapY;
+            HasDerelictSignal = hasDerelictSignal;
         }
 
         public bool Equals(StarNode other) => NodeId == other.NodeId;
@@ -47,8 +49,16 @@ namespace Game.Simulation
         public readonly RouteEdgeKind Kind;
         public readonly float Distance;
         public readonly float HazardFactor;
+        public readonly bool HasDerelictSignal;
 
-        public RouteEdge(int edgeId, int fromNodeId, int toNodeId, RouteEdgeKind kind, float distance, float hazardFactor = 1f)
+        public RouteEdge(
+            int edgeId,
+            int fromNodeId,
+            int toNodeId,
+            RouteEdgeKind kind,
+            float distance,
+            float hazardFactor = 1f,
+            bool hasDerelictSignal = false)
         {
             if (distance <= 0f)
             {
@@ -66,6 +76,7 @@ namespace Game.Simulation
             Kind = kind;
             Distance = distance;
             HazardFactor = hazardFactor;
+            HasDerelictSignal = hasDerelictSignal;
         }
 
         /// <summary>Mesafe × Tehlike Katsayısı (Sprint 6 Dijkstra kenar maliyeti). O(1).</summary>

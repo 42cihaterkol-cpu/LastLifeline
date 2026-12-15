@@ -17,16 +17,10 @@ namespace Game.Runtime
     }
 
     /// <summary>
-    /// Yıldız Haritası rota planlayıcısını (<see cref="StarMap"/>, <see cref="RoutePlan"/>,
-    /// <see cref="RouteEditHistory"/>), istasyon kenetlenme kilidini (<c>IsDocked</c>), sefer sırasındaki
-    /// <b>Tek Seçenekli Acil Durum Şalterini</b> (<see cref="EmergencyEscapeProtocol"/>) ve
-    /// <see cref="UIScreenStack{TScreen}"/> ekran yığınını sahneye bağlayan ince HUD/UI köprüsü.
+    /// Yıldız Haritası rota planlayıcısını, istasyon kenetlenme kilidini (<c>IsDocked</c>), sefer sırasındaki
+    /// <b>Tek Seçenekli Acil Durum Şalterini</b>, önceden ayrılmış sabit boyutlu <b>Parçalı Vagon Telemetri
+    /// Çubuğunu</b> ve enkaz açığa çıkarma (<c>InspectDerelictsOnDock</c>) bildirimlerini yöneten ince HUD/UI köprüsü.
     /// Katman: <c>Game.Runtime</c>.
-    /// <para>
-    /// Kısayollar: <c>K</c> (İstasyon/Sefer geçişi), <c>M</c> (İstasyonda Yıldız Haritası),
-    /// <c>Backspace</c> (Seferde Tek Seçenekli Acil Durum Kaçışı), <c>Ctrl+Z</c>/<c>Ctrl+Y</c> (Undo/Redo),
-    /// <c>ESC</c> (Geri / Duraklat).
-    /// </para>
     /// </summary>
     public sealed class StarMapAndHudController : MonoBehaviour
     {
@@ -51,6 +45,8 @@ namespace Game.Runtime
         private bool _wasDocked;
 
         private readonly RouteEdge[] _outgoingBuffer = new RouteEdge[8];
+        private readonly WagonTelemetryEntry[] _telemetrySlots = new WagonTelemetryEntry[16];
+        private int _telemetryCount;
         private readonly StringBuilder _hudBuilder = new StringBuilder(320);
 
         public StarMap Map => _starMap;
@@ -80,7 +76,6 @@ namespace Game.Runtime
                 _topWarningTimer = Mathf.Max(0f, _topWarningTimer - Time.deltaTime);
             }
 
-            // İstasyondan ayrılıp sefere çıkıldığı anda açık Yıldız Haritası varsa otomatik kapat
             if (_wasDocked && !_routePlan.IsDocked)
             {
                 CloseStarMapIfOpen();
@@ -149,7 +144,7 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>Test için istasyona kenetlenme / sefere çıkma durumunu değiştirir.</summary>
+        /// <summary>İstasyona kenetlenme / sefere çıkma durumunu değiştirir; istasyonda bağlı enkazları inceler.</summary>
         public void ToggleDockedState()
         {
             bool nextDocked = !_routePlan.IsDocked;
@@ -157,12 +152,19 @@ namespace Game.Runtime
             if (!nextDocked)
             {
                 CloseStarMapIfOpen();
+                _statusNotice = "Sefer basladi: Rota menusu kilitli. Acil durum icin Backspace.";
+            }
+            else
+            {
+                int inspected = chainController != null && chainController.Chain != null
+                    ? chainController.Chain.InspectDerelictsOnDock()
+                    : 0;
+                _statusNotice = inspected > 0
+                    ? $"Istasyona kenetlenildi: {inspected} gizli enkaz vagonunun icerigi aciga cikarildi!"
+                    : "Istasyona kenetlenildi: Rota duzenleme ve ticaret acik.";
             }
 
             _wasDocked = nextDocked;
-            _statusNotice = nextDocked
-                ? "Istasyona kenetlenildi: Rota duzenleme ve ticaret acik."
-                : "Sefer basladi: Rota menusu kilitli. Acil durum icin Backspace.";
         }
 
         /// <summary>Yıldız Haritası ekranını yalnızca istasyondayken (<c>IsDocked</c>) açar veya kapatır.</summary>
@@ -268,10 +270,11 @@ namespace Game.Runtime
             {
                 ShipChain chain = chainController.Chain;
                 _hudBuilder.Append(" | Kutle: ").Append(chain.CalculateTotalMass().ToString("F0"))
-                    .Append(" | Vagon: ").Append(chain.AttachedCount);
+                    .Append(" | Vagon: ").Append(chain.AttachedCount)
+                    .Append(" | YedekParca: ").Append(chain.CalculateTotalSpareParts());
                 if (chain.HasDetachedSegment)
                 {
-                    _hudBuilder.Append(" (KOPUK: ").Append(chain.DetachedCount).Append(')');
+                    _hudBuilder.Append(" (KOPUK: ").Append(chain.TotalDetachedModuleCount).Append(')');
                 }
 
                 float minDecay = FindMinBioCargoDecay(chain);
@@ -295,13 +298,17 @@ namespace Game.Runtime
 
             GUI.Box(new Rect(10f, 10f, Screen.width - 20f, 28f), _hudBuilder.ToString());
             GUI.Label(new Rect(16f, 40f, Screen.width - 32f, 22f),
-                "A/D: Fren/Gaz | Shift: Boost | Sol Tik: Odaklan | H: Tekli Tehdit | J: Asteroid Yagmuru | K: Istasyon/Sefer | M: Harita (Istasyon) | Backspace: Acil Kacis (Sefer) | ESC: Geri");
+                "A/D: Fren/Gaz | Shift: Boost | R: Sabit Tamir | U: Enkaz | Sol Tik: Odak | H/J: Tehdit/Yagmur | K: Istasyon | M: Harita | Backspace: Acil Kacis | ESC: Geri");
+
+            DrawTelemetryBar();
+
+            float bannerY = 104f;
 
             // Seferde M tuşuyla harita açma girişimi için üst HUD uyarı kutusu
             if (_topWarningTimer > 0f && !string.IsNullOrEmpty(_topWarningMessage))
             {
                 GUI.color = new Color(1f, 0.8f, 0.2f, 1f);
-                GUI.Box(new Rect(10f, 64f, 410f, 28f), _topWarningMessage);
+                GUI.Box(new Rect(10f, bannerY, 410f, 28f), _topWarningMessage);
                 GUI.color = Color.white;
             }
 
@@ -310,7 +317,7 @@ namespace Game.Runtime
             {
                 AsteroidShowerState shower = defenseController.Combat.CurrentShower;
                 GUI.color = new Color(1f, 0.55f, 0.1f, 1f);
-                GUI.Box(new Rect((Screen.width - 340f) * 0.5f, 64f, 340f, 28f),
+                GUI.Box(new Rect((Screen.width - 340f) * 0.5f, bannerY, 340f, 28f),
                     $"! ASTEROID YAGMURU: Dalga {shower.WavesSpawned}/{shower.TotalWaves} ({(shower.IsShortcutRoute ? "KESTIRME" : "GUVENLI")}) !");
                 GUI.color = Color.white;
             }
@@ -319,7 +326,7 @@ namespace Game.Runtime
             if (!_routePlan.IsDocked)
             {
                 GUI.color = new Color(1f, 0.35f, 0.35f, 1f);
-                if (GUI.Button(new Rect(Screen.width - 250f, 64f, 240f, 30f), "ACIL DURUM KACISI (Backspace)"))
+                if (GUI.Button(new Rect(Screen.width - 250f, bannerY, 240f, 30f), "ACIL DURUM KACISI (Backspace)"))
                 {
                     ExecuteEmergencyEscape();
                 }
@@ -327,17 +334,84 @@ namespace Game.Runtime
                 GUI.color = Color.white;
             }
 
-            if (!string.IsNullOrEmpty(_statusNotice))
+            string footer = !string.IsNullOrEmpty(chainController != null ? chainController.LastRepairMessage : null)
+                ? $"{_statusNotice}  |  {chainController.LastRepairMessage}"
+                : _statusNotice;
+            if (!string.IsNullOrEmpty(footer))
             {
-                GUI.Label(new Rect(16f, Screen.height - 30f, Screen.width - 32f, 24f), _statusNotice);
+                GUI.Label(new Rect(16f, Screen.height - 30f, Screen.width - 32f, 24f), footer);
             }
         }
 
+        private void DrawTelemetryBar()
+        {
+            if (chainController == null || chainController.Chain == null)
+            {
+                return;
+            }
+
+            PopulateTelemetrySlots(chainController.Chain);
+            float startX = 12f;
+            float y = 64f;
+            float slotWidth = 92f;
+            float slotHeight = 32f;
+            float gap = 6f;
+
+            for (int i = 0; i < _telemetryCount; i++)
+            {
+                ref readonly WagonTelemetryEntry slot = ref _telemetrySlots[i];
+                float x = startX + (i * (slotWidth + gap));
+                if (x + slotWidth > Screen.width - 12f)
+                {
+                    break;
+                }
+
+                _hudBuilder.Clear();
+                _hudBuilder.Append(GetShortKindLabel(slot.Kind));
+
+                if (slot.IsUninspectedDerelict || slot.IsDetached)
+                {
+                    GUI.color = new Color(0.75f, 0.75f, 0.8f, 1f);
+                    _hudBuilder.Append(" [?]");
+                }
+                else if (slot.HealthStage == ModuleHealthStage.Malfunctioning)
+                {
+                    GUI.color = new Color(1f, 0.85f, 0.15f, 1f);
+                    _hudBuilder.Append(" [REPAIR]");
+                }
+                else
+                {
+                    GUI.color = Color.Lerp(new Color(0.95f, 0.25f, 0.2f, 1f), new Color(0.25f, 0.9f, 0.35f, 1f), slot.IntegrityRatio);
+                    _hudBuilder.Append(' ').Append(Mathf.RoundToInt(slot.IntegrityRatio * 100f)).Append('%');
+                }
+
+                GUI.Box(new Rect(x, y, slotWidth, slotHeight), _hudBuilder.ToString());
+                GUI.color = Color.white;
+            }
+        }
+
+        private void PopulateTelemetrySlots(ShipChain chain)
+        {
+            _telemetryCount = chain.FillTelemetryOrder(_telemetrySlots);
+        }
+
+        private static string GetShortKindLabel(ModuleKind kind) => kind switch
+        {
+            ModuleKind.Hull => "HUL",
+            ModuleKind.BioCargo => "BIO",
+            ModuleKind.Passenger => "PAS",
+            ModuleKind.Freight => "FRT",
+            ModuleKind.Turret => "TUR",
+            ModuleKind.FuelCryo => "CRY",
+            ModuleKind.Thruster => "THR",
+            _ => "MOD",
+        };
+
         private void DrawStarMapEditorWindow()
         {
-            float w = 520f;
-            float h = 390f;
-            var rect = new Rect((Screen.width - w) * 0.5f, 96f, w, h);
+            float w = 560f;
+            float h = 400f;
+            var rect = new Rect((Screen.width - w) * 0.5f, 138f, w, h);
             GUI.Box(rect, "YILDIZ HARITASI & ROTA EDITORU (Yalnizca Istasyonda Acik)");
 
             float x = rect.x + 15f;
@@ -377,7 +451,8 @@ namespace Game.Runtime
                 RouteEdge edge = _outgoingBuffer[i];
                 string targetName = _starMap.TryGetNode(edge.ToNodeId, out StarNode target) ? target.Name : edge.ToNodeId.ToString();
                 string kindLabel = edge.Kind == RouteEdgeKind.Shortcut ? "KESTIRME" : "GUVENLI";
-                string btnLabel = $"+ {targetName} [{kindLabel}] (Mesafe: {edge.Distance:F0}, Risk: x{edge.HazardFactor:F1})";
+                string derelictTag = edge.HasDerelictSignal ? " [ENKAZ SINYALI]" : string.Empty;
+                string btnLabel = $"+ {targetName} [{kindLabel}]{derelictTag} (Mesafe: {edge.Distance:F0}, Risk: x{edge.HazardFactor:F1})";
 
                 if (GUI.Button(new Rect(x, y, w - 30f, 28f), btnLabel))
                 {
@@ -401,13 +476,13 @@ namespace Game.Runtime
                     string altLabel = alt.Kind == RouteEdgeKind.Shortcut
                         ? "Son Etapi KESTIRME Yap"
                         : "Son Etapi GUVENLI Yap";
-                    if (GUI.Button(new Rect(x, y, 240f, 28f), altLabel))
+                    if (GUI.Button(new Rect(x, y, 255f, 28f), altLabel))
                     {
                         _history.Do(new SwitchRouteEdgeCommand(_routePlan, lastLeg, alt.EdgeId));
                     }
                 }
 
-                if (GUI.Button(new Rect(x + 250f, y, 240f, 28f), "Son Duragi Cikar"))
+                if (GUI.Button(new Rect(x + 265f, y, 265f, 28f), "Son Duragi Cikar"))
                 {
                     _history.Do(new RemoveLastStopCommand(_routePlan));
                 }
@@ -426,7 +501,7 @@ namespace Game.Runtime
             }
 
             GUI.enabled = true;
-            if (GUI.Button(new Rect(x + 340f, rect.yMax - 42f, 150f, 30f), "Geri (ESC)"))
+            if (GUI.Button(new Rect(x + 375f, rect.yMax - 42f, 155f, 30f), "Geri (ESC)"))
             {
                 _screenStack.TryPop(out _);
             }
@@ -458,7 +533,7 @@ namespace Game.Runtime
             float min = float.MaxValue;
             for (DLNode<ShipModuleState> n = chain.Attached.Head.Next; n != null; n = n.Next)
             {
-                if (n.Value.HasDecayTimer && n.Value.RemainingDecaySeconds < min)
+                if (!n.Value.IsUninspectedDerelict && n.Value.HasDecayTimer && n.Value.RemainingDecaySeconds < min)
                 {
                     min = n.Value.RemainingDecaySeconds;
                 }
@@ -472,20 +547,20 @@ namespace Game.Runtime
             var map = new StarMap(8, 16);
             map.AddNode(new StarNode(1, "Alpha Dock", 0f, 0f));
             map.AddNode(new StarNode(2, "Ceres Outpost", 12f, 4f));
-            map.AddNode(new StarNode(3, "Helios BioLab", 24f, -3f));
+            map.AddNode(new StarNode(3, "Helios BioLab", 24f, -3f, hasDerelictSignal: true));
             map.AddNode(new StarNode(4, "Kepler Refinery", 36f, 5f));
-            map.AddNode(new StarNode(5, "Vega Colony", 48f, 0f));
+            map.AddNode(new StarNode(5, "Vega Colony", 48f, 0f, hasDerelictSignal: true));
 
             map.AddEdge(new RouteEdge(101, 1, 2, RouteEdgeKind.Safe, 120f, 1.0f));
-            map.AddEdge(new RouteEdge(102, 1, 2, RouteEdgeKind.Shortcut, 70f, 2.2f));
+            map.AddEdge(new RouteEdge(102, 1, 2, RouteEdgeKind.Shortcut, 70f, 2.2f, hasDerelictSignal: true));
             map.AddEdge(new RouteEdge(201, 2, 3, RouteEdgeKind.Safe, 140f, 1.1f));
-            map.AddEdge(new RouteEdge(202, 2, 3, RouteEdgeKind.Shortcut, 80f, 2.4f));
+            map.AddEdge(new RouteEdge(202, 2, 3, RouteEdgeKind.Shortcut, 80f, 2.4f, hasDerelictSignal: true));
             map.AddEdge(new RouteEdge(301, 3, 4, RouteEdgeKind.Safe, 130f, 1.0f));
-            map.AddEdge(new RouteEdge(302, 3, 4, RouteEdgeKind.Shortcut, 75f, 2.3f));
+            map.AddEdge(new RouteEdge(302, 3, 4, RouteEdgeKind.Shortcut, 75f, 2.3f, hasDerelictSignal: true));
             map.AddEdge(new RouteEdge(401, 4, 5, RouteEdgeKind.Safe, 110f, 1.0f));
-            map.AddEdge(new RouteEdge(402, 4, 5, RouteEdgeKind.Shortcut, 60f, 2.5f));
+            map.AddEdge(new RouteEdge(402, 4, 5, RouteEdgeKind.Shortcut, 60f, 2.5f, hasDerelictSignal: true));
             map.AddEdge(new RouteEdge(501, 5, 1, RouteEdgeKind.Safe, 160f, 1.0f));
-            map.AddEdge(new RouteEdge(502, 5, 1, RouteEdgeKind.Shortcut, 95f, 2.1f));
+            map.AddEdge(new RouteEdge(502, 5, 1, RouteEdgeKind.Shortcut, 95f, 2.1f, hasDerelictSignal: true));
 
             return map;
         }

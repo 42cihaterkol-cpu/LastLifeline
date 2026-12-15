@@ -89,6 +89,14 @@ namespace Game.Simulation
         }
     }
 
+    /// <summary>Vagon üzerindeki darbe bölgesi (merkez %60 veya ön/arka %20 bağlantı noktası). Katman: <c>Game.Simulation</c>.</summary>
+    public enum ModuleHitZone
+    {
+        CenterBody = 0,
+        FrontCoupling = 1,
+        RearCoupling = 2,
+    }
+
     /// <summary>Yan tehdidin bir vagona çarpma olayı verisi. Katman: <c>Game.Simulation</c> (saf C#). O(1), 0 GC.</summary>
     public readonly struct ThreatImpactEvent
     {
@@ -96,13 +104,15 @@ namespace Game.Simulation
         public readonly int HitModuleId;
         public readonly float Damage;
         public readonly bool SegmentDetached;
+        public readonly ModuleHitZone HitZone;
 
-        public ThreatImpactEvent(int threatId, int hitModuleId, float damage, bool segmentDetached)
+        public ThreatImpactEvent(int threatId, int hitModuleId, float damage, bool segmentDetached, ModuleHitZone hitZone = ModuleHitZone.CenterBody)
         {
             ThreatId = threatId;
             HitModuleId = hitModuleId;
             Damage = damage;
             SegmentDetached = segmentDetached;
+            HitZone = hitZone;
         }
     }
 
@@ -124,13 +134,25 @@ namespace Game.Simulation
     /// </summary>
     public sealed class CorridorCombatSimulation
     {
+        private struct DetachedCollisionTarget
+        {
+            public int SlotIndex;
+            public DLNode<ShipModuleState> Node;
+            public FlightVector2 Position;
+            public FlightVector2 Forward;
+            public float Spacing;
+        }
+
         private readonly SideThreatState[] _threats;
+        private readonly DetachedCollisionTarget[] _detachedTargets;
         private float[] _turretCooldownsByModuleId;
         private readonly float _turretRange;
         private readonly float _turretDamage;
         private readonly float _turretFireInterval;
 
         private AsteroidShowerState _shower;
+        private int _detachedTargetCount;
+        private bool _detachedBufferSyncedExternally;
         private int _activeThreatCount;
         private int _nextThreatId = 1;
         private int _focusedThreatId;
@@ -187,10 +209,50 @@ namespace Game.Simulation
             }
 
             _threats = new SideThreatState[maxThreats];
+            _detachedTargets = new DetachedCollisionTarget[64];
             _turretCooldownsByModuleId = new float[initialModuleCapacity > 0 ? initialModuleCapacity : 16];
             _turretRange = turretRange;
             _turretDamage = turretDamage;
             _turretFireInterval = turretFireInterval;
+        }
+
+        /// <summary>
+        /// Kopuk/sürüklenen vagonların mevcut dünya pozisyonlarını çarpışma kontrolü için önceden ayrılmış
+        /// sabit boyutlu tampona senkronize eder. O(S + k), 0 GC.
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="chain"/> null ise.</exception>
+        public void SyncDetachedModulePositions(ShipChain chain)
+        {
+            if (chain == null)
+            {
+                throw new ArgumentNullException(nameof(chain));
+            }
+
+            _detachedTargetCount = 0;
+            int maxSlots = chain.MaxDetachedSegmentSlots;
+            for (int s = 0; s < maxSlots && _detachedTargetCount < _detachedTargets.Length; s++)
+            {
+                if (!chain.IsDetachedSegmentActive(s))
+                {
+                    continue;
+                }
+
+                for (DLNode<ShipModuleState> n = chain.GetDetachedSegment(s).Head;
+                     n != null && _detachedTargetCount < _detachedTargets.Length;
+                     n = n.Next)
+                {
+                    _detachedTargets[_detachedTargetCount++] = new DetachedCollisionTarget
+                    {
+                        SlotIndex = s,
+                        Node = n,
+                        Position = n.Value.Position,
+                        Forward = n.Value.Forward,
+                        Spacing = n.Value.Spacing,
+                    };
+                }
+            }
+
+            _detachedBufferSyncedExternally = true;
         }
 
         public int MaxThreats => _threats.Length;
@@ -443,6 +505,11 @@ namespace Game.Simulation
                 return;
             }
 
+            if (!_detachedBufferSyncedExternally)
+            {
+                SyncDetachedModulePositions(chain);
+            }
+
             // 0. Çok dalgalı Asteroid Yağmuru zamanlayıcısı (WaveTimer + WaveGap)
             StepAsteroidShower(deltaTime);
 
@@ -485,10 +552,10 @@ namespace Game.Simulation
                 }
             }
 
-            // 2. Bağlı taret vagonlarının kendi konumu merkezli sınırlı yarıçaplı savunma ateşlemesi
+            // 2. Bağlı taret vagonlarının kendi konumu merkezli sınırlı yarıçaplı savunma ateşlemesi (> %30 aktif olmalı)
             for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
             {
-                if (n.Value.Kind != ModuleKind.Turret || n.Value.Integrity <= 0f)
+                if (!n.Value.IsTurretOperational)
                 {
                     continue;
                 }
@@ -523,13 +590,18 @@ namespace Game.Simulation
                     _turretCooldownsByModuleId[moduleId] = 0f;
                 }
             }
+
+            _detachedBufferSyncedExternally = false;
         }
 
         /// <summary>Tüm aktif tehditleri, yağmur durumunu ve odak hedefini temizler. O(C), 0 GC.</summary>
         public void Clear()
         {
             Array.Clear(_threats, 0, _threats.Length);
+            Array.Clear(_detachedTargets, 0, _detachedTargets.Length);
             Array.Clear(_turretCooldownsByModuleId, 0, _turretCooldownsByModuleId.Length);
+            _detachedTargetCount = 0;
+            _detachedBufferSyncedExternally = false;
             _shower = default;
             _activeThreatCount = 0;
             ClearFocusTarget();
@@ -614,13 +686,97 @@ namespace Game.Simulation
                 float dz = threat.Position.Z - n.Value.Position.Z;
                 if ((dx * dx) + (dz * dz) <= hitRadiusSq)
                 {
-                    FlightVector2 drift = new FlightVector2(-n.Value.Forward.X * 1.5f, -n.Value.Forward.Z * 1.5f);
-                    ModuleDamageResult result = chain.ApplyDamage(n, threat.Damage, drift);
+                    FlightVector2 forward = n.Value.Forward;
+                    FlightVector2 drift = new FlightVector2(-forward.X * 1.5f, -forward.Z * 1.5f);
+
+                    // Ön/arka %20 uç bağlantı bölgesi darbesi mi yoksa merkez %60 gövde darbesi mi?
+                    float halfLength = n.Value.Spacing * 0.5f;
+                    float along = (dx * forward.X) + (dz * forward.Z);
+                    float normalizedAlong = halfLength > 1e-4f ? along / halfLength : 0f;
+
+                    ModuleHitZone hitZone = ModuleHitZone.CenterBody;
+                    bool detached = false;
+                    float appliedDamage = threat.Damage;
+
+                    if (normalizedAlong >= 0.6f && n.Prev != null)
+                    {
+                        // Ön %20 bağlantı noktası -> patlama olmadan SplitAfter kopması
+                        hitZone = ModuleHitZone.FrontCoupling;
+                        appliedDamage = 0f;
+                        detached = chain.TryBreakAfter(n.Prev, drift);
+                    }
+                    else if (normalizedAlong <= -0.6f && n.Next != null)
+                    {
+                        // Arka %20 bağlantı noktası -> patlama olmadan SplitAfter kopması
+                        hitZone = ModuleHitZone.RearCoupling;
+                        appliedDamage = 0f;
+                        detached = chain.TryBreakAfter(n, drift);
+                    }
+                    else
+                    {
+                        ModuleDamageResult result = chain.ApplyDamage(n, threat.Damage, drift);
+                        detached = result.Detached;
+                    }
+
                     ThreatImpactedModule?.Invoke(new ThreatImpactEvent(
                         threat.ThreatId,
                         n.Value.ModuleId,
-                        threat.Damage,
-                        result.Detached));
+                        appliedDamage,
+                        detached,
+                        hitZone));
+                    return true;
+                }
+            }
+
+            // Kopuk / sürüklenen vagonlara çarpışma kontrolü (0 GC)
+            for (int i = 0; i < _detachedTargetCount; i++)
+            {
+                ref readonly DetachedCollisionTarget target = ref _detachedTargets[i];
+                if (target.Node == null || !target.Node.IsLinked || !chain.IsDetachedSegmentActive(target.SlotIndex))
+                {
+                    continue;
+                }
+
+                float dx = threat.Position.X - target.Position.X;
+                float dz = threat.Position.Z - target.Position.Z;
+                if ((dx * dx) + (dz * dz) <= hitRadiusSq)
+                {
+                    FlightVector2 forward = target.Forward;
+                    FlightVector2 drift = new FlightVector2(-forward.X * 1.5f, -forward.Z * 1.5f);
+
+                    float halfLength = target.Spacing * 0.5f;
+                    float along = (dx * forward.X) + (dz * forward.Z);
+                    float normalizedAlong = halfLength > 1e-4f ? along / halfLength : 0f;
+
+                    bool isFrontCoupling = normalizedAlong >= 0.6f && target.Node.Prev != null;
+                    bool isRearCoupling = !isFrontCoupling && normalizedAlong <= -0.6f && target.Node.Next != null;
+                    bool isCouplingHit = isFrontCoupling || isRearCoupling;
+
+                    ModuleHitZone hitZone = isFrontCoupling
+                        ? ModuleHitZone.FrontCoupling
+                        : (isRearCoupling ? ModuleHitZone.RearCoupling : ModuleHitZone.CenterBody);
+                    float appliedDamage = isCouplingHit ? 0f : threat.Damage;
+                    int hitModuleId = target.Node.Value.ModuleId;
+
+                    ModuleDamageResult result = chain.ApplyDamageToDetachedModule(
+                        target.SlotIndex,
+                        target.Node,
+                        appliedDamage,
+                        isCouplingHit,
+                        isFrontCoupling,
+                        drift);
+
+                    if (result.Detached || result.Destroyed)
+                    {
+                        SyncDetachedModulePositions(chain);
+                    }
+
+                    ThreatImpactedModule?.Invoke(new ThreatImpactEvent(
+                        threat.ThreatId,
+                        hitModuleId,
+                        appliedDamage,
+                        result.Detached,
+                        hitZone));
                     return true;
                 }
             }

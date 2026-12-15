@@ -22,9 +22,9 @@ namespace Game.Tests.EditMode
             map.AddNode(new StarNode(3, "Helios BioLab", 22f, -3f));
             map.AddNode(new StarNode(4, "Vega Colony", 35f, 2f));
 
-            // 1 -> 2: Güvenli (uzun, düşük risk) ve Kestirme (kısa, yüksek tehlike)
+            // 1 -> 2: Güvenli (uzun, düşük risk) ve Kestirme (kısa, yüksek tehlike + enkaz sinyali)
             map.AddEdge(new RouteEdge(101, 1, 2, RouteEdgeKind.Safe, distance: 120f, hazardFactor: 1.0f));
-            map.AddEdge(new RouteEdge(102, 1, 2, RouteEdgeKind.Shortcut, distance: 70f, hazardFactor: 2.2f));
+            map.AddEdge(new RouteEdge(102, 1, 2, RouteEdgeKind.Shortcut, distance: 70f, hazardFactor: 2.2f, hasDerelictSignal: true));
 
             // 2 -> 3
             map.AddEdge(new RouteEdge(201, 2, 3, RouteEdgeKind.Safe, distance: 150f, hazardFactor: 1.1f));
@@ -49,6 +49,8 @@ namespace Game.Tests.EditMode
             Assert.That(map.TryFindEdge(1, 2, RouteEdgeKind.Safe, out RouteEdge safe), Is.True);
             Assert.That(map.TryFindEdge(1, 2, RouteEdgeKind.Shortcut, out RouteEdge shortcut), Is.True);
             Assert.That(safe.Distance, Is.GreaterThan(shortcut.Distance));
+            Assert.That(safe.HasDerelictSignal, Is.False);
+            Assert.That(shortcut.HasDerelictSignal, Is.True);
             Assert.That(shortcut.EffectiveCost, Is.EqualTo(70f * 2.2f).Within(1e-3f));
 
             Assert.That(map.TryFindAlternateEdge(1, 2, safe.EdgeId, out RouteEdge alt), Is.True);
