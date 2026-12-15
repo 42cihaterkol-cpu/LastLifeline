@@ -1,14 +1,25 @@
-# PROJE ANAYASASI: STAR CARAVAN: BIO-LOGISTICS (UNITY-101)
+# PROJE ANAYASASI: LAST LIFELINE — BIO-LOGISTICS (UNITY-101)
 
 ## 1. Proje Özeti ve Referans Dokümanlar
-- **Oyun:** Star Caravan: Bio-Logistics (Unity 6 LTS, URP, C#, PC öncelikli + Steam Deck; 3D İzometrik Uzay Lojistiği, Ticaret, Rota Planlama ve Hayatta Kalma).
+- **Oyun:** **Last Lifeline** (Biyo-Lojistik & Uzay İkmal Oyunu — Unity 6 LTS, URP, C#, PC öncelikli + Steam Deck; 3D İzometrik Uzay Lojistiği, Ticaret, Rota Planlama ve Hayatta Kalma).
+- **Slogan:** *"Every module is a promise. Every shortcut is a gamble."*
 - **Temel Felsefe:** Oyuncunun etkileşime girdiği her oyun mekaniği, arka planda sıfırdan yazılmış, Unity motorundan tamamen bağımsız (`noEngineReferences: true`) saf C# veri yapılarına dayanır.
 - **Temel Oyun Döngüsü (Core Loop — 4 Faz):**
-  1. **İstasyon (Kenetlenme & Yükleme):** Kuyruktan kolonist/bilim insanı alımı, biyolojik kargo yükleme, yeni modül (kargo, kalkan, taret) ekleme.
+  1. **İstasyon (Kenetlenme & Yükleme):** Kuyruktan kolonist/bilim insanı alımı, biyolojik kargo yükleme, yeni vagon (`BioCargo`, `Passenger`, `Freight`, `Turret`, `FuelCryo`) ekleme ve dizilim optimizasyonu.
   2. **Navigasyon & Rota Planlama:** Yıldız haritasında güvenli (uzun, düşük riskli) veya kestirme (kısa, yüksek riskli) hat seçimi; Undo/Redo hamle geçmişi ve optimal rota önerisi.
-  3. **Yolculuk (Sefer & Hayatta Kalma):** Telsiz sinyalleri, asteroid/korsan dalgaları, darbede arka bölme kopması, takiyon motoruyla son 10 saniyeyi geri sarma ve kopan bölmeye yeniden kenetlenme.
-  4. **Galaktik Pazar & Geliştirme:** Kargoları fiyat, kütle ve nadirlik kriterlerine göre sıralayıp satma; motor, kalkan ve modülleri güçlendirme.
-- **Hat / Koridor Hareket Kuralı:** Oyunda 360 derece serbest yönelimli uzay uçuşu **yoktur**; tren rayı mantığında olduğu gibi oyuncu Yıldız Haritası'nda rotayı belirler ve mekik yolculuk sırasında yalnızca seçili rota hattı (koridor) üzerinde ileri-geri itici kontrolüyle hareket eder, kendi başına rotadan çıkamaz. Bölme koptuğunda da aynı hat üzerinde geri giderek yeniden kenetlenir. *(Not: Sprint 1'deki ilk `ShipFlightSimulation` prototipi temel itici ivmelenmesi ve sönümleme fiziğini doğrulamak için yazılmıştır; StarMap rota hattı eklendiğinde dönüş ekseni kapatılarak hat-kilitli harekete geçilecektir.)*
+  3. **Yolculuk (Sefer & Hayatta Kalma):** Telsiz sinyalleri, üst/alt kenarlardan yan hatlarda gelen asteroid ve korsan saldırıları, darbede arka vagon kopması, takiyon motoruyla (`ChronoDrive`) son 10 saniyeyi geri sarma ve kopan vagonlara yeniden kenetlenme.
+  4. **Galaktik Pazar & Geliştirme:** Kargoları fiyat, kütle ve nadirlik kriterlerine göre sıralayıp satma; motor, yakıt ve vagonları güçlendirme.
+- **Kamera ve Yatay Koridor Hareket Kuralı:** İzometrik kamera açısında mekik sabit uzay koridorunda **yalnızca yatay eksende** gaz (hızlanma), fren (yavaşlama) ve `ChronoDrive` kullanarak ilerler; 360° serbest uçuş veya sağa-sola manevra **yoktur**. Bölme koptuğunda da aynı yatay koridor hattı üzerinde geri giderek `Concat` ile yeniden kenetlenir. *(Not: Sprint 1'deki ilk `ShipFlightSimulation` prototipi temel itici ivmelenmesi ve sönümleme fiziğini doğrulamak için yazılmıştır; Sprint 4'te yatay koridor hareketine geçirilecektir.)*
+- **Yandan Gelen Tehditler ve Taret Savunma Sistemi:**
+  - Asteroidler ve korsan gemileri ekranın üst ve alt kenarlarından uyarı işaretleriyle belirip rotayı dik/çapraz kesen sabit yan hatlardan saldırır. Yandan darbeler `DoublyLinkedList.SplitAfter` ile arka vagonları koparır; oyuncu geri dönüp `Concat` ile kenetlenir. Karmaşık düşman NavMesh/steering AI kapsam dışıdır.
+  - **Taret Savunma:** Taret vagonları (`Turret`) menzildeki en yakın yan tehdide otomatik kilitlenir; oyuncu sol tıkla bir hedef seçtiğinde (**Tıkla-Odaklan**) menzildeki taretler o hedefe öncelik verir.
+- **Kesinleşen 6 Vagon Tipi (`ModuleKind`):**
+  1. **Kokpit (`Hull` / `Head`):** Komuta, itki ve `ChronoDrive`; yüksek zırhlı, asla kopmaz.
+  2. **Biyo-Kargo Vagonu (`BioCargo`):** Organik dokular; yüksek ödül, kırılgan, sefer sırasında Bozulma Sayacı (`Decay Timer`) işler.
+  3. **Yolcu Vagonu (`Passenger`):** Kolonistler; sabit kredi/itibar, hasarda yolcu kaybı cezası, koparsa kurtarılmalıdır.
+  4. **Yük Vagonu (`Freight`):** Sanayi tüpleri ve yedek parçalar; bozulma süresi yok, yüksek hacim, ancak ağırdır (hızlanma ve frenleme mesafesini artırır).
+  5. **Taret Vagonu (`Turret`):** Yan tehditlere ateş eder; zincirin ortasına konduğunda önü ve arkayı korur.
+  6. **Yakıt / Kriyo Vagonu (`FuelCryo`):** Ek yakıt kapasitesi sağlar ve `DoublyLinkedList` üzerindeki bitişik (`Prev` ve `Next`) `BioCargo` vagonlarının bozulma hızını **O(1)** kontrolle düşürür; vurulursa soğutma kaybı/patlama riski taşır.
 - **Birincil Kaynaklar:** Proje kökündeki `Docs/` klasöründe bulunan dokümanlar bağlayıcı kurallardır. Yeni bir özelliğe başlamadan önce ilgili sprint ve veri yapısı kurallarını buradan doğrula:
   - `Docs/Star Caravan — Oyun Tasarım ve Teknik Mimari Dokümanı (GDD).pdf`
   - `Docs/gd-week4-ProjectPresentation_88986e37dfca2db2400a63ed11a9212e.pdf`

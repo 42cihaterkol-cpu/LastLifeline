@@ -6,17 +6,18 @@ namespace Game.Simulation
     /// <summary>
     /// Modüler mekik gövde zincirini yöneten saf C# simülasyon sınıfı. Katman: <c>Game.Simulation</c> (<c>noEngineReferences: true</c>).
     /// <para>
-    /// Arka planda <see cref="DoublyLinkedList{T}"/> kullanır: baş düğüm (<see cref="Hull"/>) daima ana gövdedir;
-    /// araya bölme ekleme (<see cref="InsertModuleAfter"/>), darbede bölme kopması (<see cref="TryBreakAfter"/>) ve
-    /// yeniden kenetlenme (<see cref="TryRecouple"/>) O(1) bağlantı düzenlemesi ile çalışır.
+    /// Arka planda <see cref="DoublyLinkedList{T}"/> kullanır: baş düğüm (<see cref="Hull"/>) daima ana kokpittir;
+    /// araya vagon ekleme (<see cref="InsertModuleAfter"/>), darbede vagon kopması (<see cref="TryBreakAfter"/>),
+    /// yeniden kenetlenme (<see cref="TryRecouple"/>) ve <see cref="ModuleKind.FuelCryo"/> komşu (<c>Prev</c>/<c>Next</c>)
+    /// soğutma bonusu hesabı O(1) karmaşıklıkla çalışır.
     /// </para>
     /// <para>
     /// Karmaşıklık:
     /// <list type="bullet">
-    /// <item><c>AddModuleLast</c> / <c>RemoveModule</c> / <c>TryBreakAfter</c> / <c>ApplyDamage</c> / <c>TryRecouple</c>: O(1) (0 GC; yeni modül düğümü ekleme hariç).</item>
-    /// <item><c>InsertModuleAfter</c>: O(1) bağlantı düzenleme + arkasındaki modülleri hizalama için O(n).</item>
-    /// <item><c>UpdateFollow</c> / <c>ReverseModules</c> / <c>CalculateTotalMass</c> / <c>CalculateTotalCargoCapacity</c>: O(n), 0 GC.</item>
-    /// <item><c>StepDetached</c> / <c>AbandonDetached</c>: O(k) (k = kopan parça modül sayısı), 0 GC.</item>
+    /// <item><c>AddModuleLast</c> / <c>RemoveModule</c> / <c>TryBreakAfter</c> / <c>ApplyDamage</c> / <c>TryRecouple</c> / <c>GetBioCargoDecayRateMultiplier</c>: O(1) (0 GC; yeni düğüm ekleme hariç).</item>
+    /// <item><c>InsertModuleAfter</c>: O(1) bağlantı düzenleme + arkasındaki vagonları hizalama için O(n).</item>
+    /// <item><c>UpdateFollow</c> / <c>TickCargoDecay</c> / <c>ReverseModules</c> / <c>CalculateTotalMass</c> / <c>CalculateTotalCargoCapacity</c> / <c>CalculateTotalFuelCapacity</c>: O(n), 0 GC.</item>
+    /// <item><c>StepDetached</c> / <c>AbandonDetached</c>: O(k) (k = kopan parça vagon sayısı), 0 GC.</item>
     /// </list>
     /// </para>
     /// </summary>
@@ -31,10 +32,10 @@ namespace Game.Simulation
         private float _recoupleCooldownRemaining;
         private int _nextModuleId = 1;
 
-        /// <summary>Yeni bir modül zincire eklendiğinde tetiklenir.</summary>
+        /// <summary>Yeni bir vagon zincire eklendiğinde tetiklenir.</summary>
         public event Action<DLNode<ShipModuleState>> ModuleAttached;
 
-        /// <summary>Bir modül zincirden kalıcı olarak çıkarıldığında tetiklenir.</summary>
+        /// <summary>Bir vagon zincirden kalıcı olarak çıkarıldığında tetiklenir.</summary>
         public event Action<DLNode<ShipModuleState>> ModuleRemoved;
 
         /// <summary>Darbe veya manuel ayırma sonucu arka parça koptuğunda kopan parçanın baş düğümüyle tetiklenir.</summary>
@@ -43,10 +44,13 @@ namespace Game.Simulation
         /// <summary>Kopan parça yeniden ana zincire kenetlendiğinde tetiklenir.</summary>
         public event Action SegmentRecoupled;
 
-        /// <summary>Gövde arkasındaki modüllerin sırası ters çevrildiğinde tetiklenir.</summary>
+        /// <summary>Kokpit arkasındaki vagonların sırası ters çevrildiğinde tetiklenir.</summary>
         public event Action ModulesReversed;
 
-        /// <summary>Ana gövde (<see cref="Hull"/>) ile modül zincirini başlatır. O(1).</summary>
+        /// <summary>Bir <see cref="ModuleKind.BioCargo"/> vagonunun bozulma sayacı 0'a indiğinde tetiklenir.</summary>
+        public event Action<DLNode<ShipModuleState>> BioCargoSpoiled;
+
+        /// <summary>Ana kokpit (<see cref="Hull"/>) ile vagon zincirini başlatır. O(1).</summary>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="recoupleDistance"/> pozitif değilse veya <paramref name="recoupleCooldown"/> negatifse.</exception>
         public ShipChain(
             ModuleSpec hullSpec,
@@ -78,7 +82,10 @@ namespace Game.Simulation
                 CurrentLoad = 0,
                 Integrity = hullSpec.MaxIntegrity,
                 MaxIntegrity = hullSpec.MaxIntegrity,
-                ShieldCapacity = hullSpec.ShieldCapacity,
+                FuelCapacity = hullSpec.FuelCapacity,
+                BaseDecaySeconds = 0f,
+                RemainingDecaySeconds = 0f,
+                CryoCoolingFactor = 0f,
                 Spacing = hullSpec.Spacing,
                 CorridorDistance = 0f,
                 Position = initialPosition,
@@ -89,19 +96,19 @@ namespace Game.Simulation
             _attached.AddLast(hullState);
         }
 
-        /// <summary>Ana gövdeye bağlı modül zinciri. O(1).</summary>
+        /// <summary>Ana kokpite bağlı vagon zinciri. O(1).</summary>
         public DoublyLinkedList<ShipModuleState> Attached => _attached;
 
         /// <summary>Kopmuş ve uzayda sürüklenen arka parça zinciri. O(1).</summary>
         public DoublyLinkedList<ShipModuleState> Detached => _detached;
 
-        /// <summary>Daima zincirin başındaki ana gövde düğümü. O(1).</summary>
+        /// <summary>Daima zincirin başındaki ana kokpit düğümü. O(1).</summary>
         public DLNode<ShipModuleState> Hull => _attached.Head;
 
-        /// <summary>Bağlı modül sayısı (gövde dahil). O(1) (bölme sonrası ilk erişimde O(n)).</summary>
+        /// <summary>Bağlı vagon sayısı (kokpit dahil). O(1) (bölme sonrası ilk erişimde O(n)).</summary>
         public int AttachedCount => _attached.Count;
 
-        /// <summary>Kopmuş parçadaki modül sayısı. O(1) (bölme sonrası ilk erişimde O(k)).</summary>
+        /// <summary>Kopmuş parçadaki vagon sayısı. O(1) (bölme sonrası ilk erişimde O(k)).</summary>
         public int DetachedCount => _detached.Count;
 
         /// <summary>Aktif kopmuş bir arka parça varsa <c>true</c>. O(1).</summary>
@@ -114,7 +121,7 @@ namespace Game.Simulation
         public float RecoupleCooldownRemaining => _recoupleCooldownRemaining;
 
         /// <summary>
-        /// Kopmuş parça varsa, bekleme süresi dolmuşsa ve bağlı son modül ile kopmuş parçanın başı
+        /// Kopmuş parça varsa, bekleme süresi dolmuşsa ve bağlı son vagon ile kopmuş parçanın başı
         /// kenetlenme menzilindeyse <c>true</c>. O(1).
         /// </summary>
         public bool CanRecouple
@@ -134,7 +141,7 @@ namespace Game.Simulation
             }
         }
 
-        /// <summary>Zincirin sonuna yeni bir modül ekler. O(1).</summary>
+        /// <summary>Zincirin sonuna yeni bir vagon ekler. O(1).</summary>
         public DLNode<ShipModuleState> AddModuleLast(in ModuleSpec spec)
         {
             DLNode<ShipModuleState> tail = _attached.Tail;
@@ -147,8 +154,8 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// Belirtilen bağlı modülün hemen arkasına yeni bir modül ekler (araya kalkan/kargo ekleme).
-        /// Bağlantı düzenlemesi O(1); arkadaki modülleri hizalamak O(n).
+        /// Belirtilen bağlı vagonun hemen arkasına yeni bir vagon ekler (araya taret/kriyo/kargo ekleme).
+        /// Bağlantı düzenlemesi O(1); arkadaki vagonları hizalamak O(n).
         /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="afterNode"/> null ise.</exception>
         /// <exception cref="InvalidOperationException"><paramref name="afterNode"/> bağlı zincire ait değilse.</exception>
@@ -169,9 +176,9 @@ namespace Game.Simulation
             return newNode;
         }
 
-        /// <summary>Belirtilen modülü zincirden çıkarır. Ana gövde (<see cref="Hull"/>) çıkarılamaz. O(1), 0 GC.</summary>
+        /// <summary>Belirtilen vagonu zincirden çıkarır. Ana kokpit (<see cref="Hull"/>) çıkarılamaz. O(1), 0 GC.</summary>
         /// <exception cref="ArgumentNullException"><paramref name="node"/> null ise.</exception>
-        /// <exception cref="InvalidOperationException"><paramref name="node"/> ana gövde ise veya bu zincire ait değilse.</exception>
+        /// <exception cref="InvalidOperationException"><paramref name="node"/> ana kokpit ise veya bu zincire ait değilse.</exception>
         public void RemoveModule(DLNode<ShipModuleState> node)
         {
             if (node == null)
@@ -181,7 +188,7 @@ namespace Game.Simulation
 
             if (ReferenceEquals(node, _attached.Head))
             {
-                throw new InvalidOperationException("Ana gövde (Hull) zincirden çıkarılamaz.");
+                throw new InvalidOperationException("Ana kokpit (Hull) zincirden çıkarılamaz.");
             }
 
             _attached.Remove(node);
@@ -189,7 +196,7 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// <paramref name="afterNode"/> sonrasındaki tüm modülleri O(1) bağlantı kesimiyle koparır (0 GC).
+        /// <paramref name="afterNode"/> sonrasındaki tüm vagonları O(1) bağlantı kesimiyle koparır (0 GC).
         /// Düğüm kuyruksa veya halihazırda kopuk parça varsa <c>false</c> döner.
         /// </summary>
         public bool TryBreakAfter(DLNode<ShipModuleState> afterNode, FlightVector2 detachedDriftVelocity = default)
@@ -208,8 +215,8 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// Hedef modüle hasar uygular; gövde dışındaki bir modülün bütünlüğü 0'a inerse ve aktif kopuk parça yoksa
-        /// modülün önündeki bağlantıdan (<c>Prev</c>) zinciri koparır. O(1), 0 GC.
+        /// Hedef vagona hasar uygular; kokpit dışındaki bir vagonun bütünlüğü 0'a inerse ve aktif kopuk parça yoksa
+        /// vagonun önündeki bağlantıdan (<c>Prev</c>) zinciri koparır. O(1), 0 GC.
         /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="targetNode"/> null ise.</exception>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="damage"/> negatifse.</exception>
@@ -269,7 +276,7 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// Ana gövde (<see cref="Hull"/>) başta kalacak şekilde arkasındaki bağlı modüllerin sırasını ters çevirir. O(n), 0 GC.
+        /// Ana kokpit (<see cref="Hull"/>) başta kalacak şekilde arkasındaki bağlı vagonların sırasını ters çevirir. O(n), 0 GC.
         /// </summary>
         public void ReverseModules()
         {
@@ -287,7 +294,7 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// Ana gövdenin konum, yönelim ve koridor mesafesini günceller; bağlı tüm modülleri <c>Prev</c> bağlantısı üzerinden
+        /// Ana kokpitin konum, yönelim ve koridor mesafesini günceller; bağlı tüm vagonları <c>Prev</c> bağlantısı üzerinden
         /// takip ettirir (<c>LateUpdate</c> takip döngüsü). O(n), 0 GC.
         /// </summary>
         public void UpdateFollow(FlightVector2 hullPosition, float hullHeadingRadians, float hullCorridorDistance)
@@ -339,6 +346,63 @@ namespace Game.Simulation
             FollowChainFromHead(detachedHead);
         }
 
+        /// <summary>
+        /// Verilen <see cref="ModuleKind.BioCargo"/> düğümünün bitişik (<c>Prev</c> ve <c>Next</c>)
+        /// sağlam <see cref="ModuleKind.FuelCryo"/> vagonlarından aldığı soğutma sonrası efektif bozulma hızı çarpanını hesaplar.
+        /// O(1) zaman, O(1) alan, 0 GC.
+        /// <para>
+        /// Komşu kriyo yoksa <c>1.0</c>, tek komşuda <c>(1 - cryo)</c>, iki komşuda <c>(1 - c1) * (1 - c2)</c> döner.
+        /// </para>
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="node"/> null ise.</exception>
+        public float GetBioCargoDecayRateMultiplier(DLNode<ShipModuleState> node)
+        {
+            if (node == null)
+            {
+                throw new ArgumentNullException(nameof(node));
+            }
+
+            float multiplier = 1f;
+            if (node.Prev != null && node.Prev.Value.IsCryoActive)
+            {
+                multiplier *= 1f - node.Prev.Value.CryoCoolingFactor;
+            }
+
+            if (node.Next != null && node.Next.Value.IsCryoActive)
+            {
+                multiplier *= 1f - node.Next.Value.CryoCoolingFactor;
+            }
+
+            return multiplier;
+        }
+
+        /// <summary>
+        /// Bağlı ve kopmuş tüm <see cref="ModuleKind.BioCargo"/> vagonlarının bozulma sayaçlarını <paramref name="deltaTime"/>
+        /// kadar ilerletir; her Biyo-Kargo için O(1) <c>Prev</c>/<c>Next</c> kriyo soğutma kontrolü uygular. O(n), 0 GC.
+        /// </summary>
+        /// <returns>Bu adımda bozulma süresi 0'a inip bozulan <c>BioCargo</c> vagon sayısı.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="deltaTime"/> negatifse.</exception>
+        public int TickCargoDecay(float deltaTime)
+        {
+            if (deltaTime < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(deltaTime), deltaTime, "Zaman adımı negatif olamaz.");
+            }
+
+            if (deltaTime == 0f)
+            {
+                return 0;
+            }
+
+            int spoiled = TickDecayInList(_attached.Head.Next, deltaTime);
+            if (!_detached.IsEmpty)
+            {
+                spoiled += TickDecayInList(_detached.Head, deltaTime);
+            }
+
+            return spoiled;
+        }
+
         /// <summary>Bağlı zincirdeki toplam kütleyi hesaplar. O(n), 0 GC.</summary>
         public float CalculateTotalMass()
         {
@@ -351,7 +415,7 @@ namespace Game.Simulation
             return total;
         }
 
-        /// <summary>Bağlı zincirdeki toplam kargo kapasitesini hesaplar. O(n), 0 GC.</summary>
+        /// <summary>Bağlı zincirdeki toplam kargo/yük/yolcu kapasitesini hesaplar. O(n), 0 GC.</summary>
         public int CalculateTotalCargoCapacity()
         {
             int total = 0;
@@ -363,7 +427,43 @@ namespace Game.Simulation
             return total;
         }
 
+        /// <summary>Bağlı zincirdeki toplam yakıt kapasitesini (<c>Hull</c> + bağlı <c>FuelCryo</c> vagonları) hesaplar. O(n), 0 GC.</summary>
+        public float CalculateTotalFuelCapacity()
+        {
+            float total = 0f;
+            for (DLNode<ShipModuleState> n = _attached.Head; n != null; n = n.Next)
+            {
+                total += n.Value.FuelCapacity;
+            }
+
+            return total;
+        }
+
         // ------------------------------------------------------------------ Yardımcılar
+
+        private int TickDecayInList(DLNode<ShipModuleState> startNode, float deltaTime)
+        {
+            int spoiled = 0;
+            for (DLNode<ShipModuleState> n = startNode; n != null; n = n.Next)
+            {
+                if (!n.Value.HasDecayTimer || n.Value.IsSpoiled)
+                {
+                    continue;
+                }
+
+                float rate = GetBioCargoDecayRateMultiplier(n);
+                float nextRemaining = MathF.Max(0f, n.Value.RemainingDecaySeconds - (deltaTime * rate));
+                n.Value.RemainingDecaySeconds = nextRemaining;
+
+                if (nextRemaining <= 0f)
+                {
+                    spoiled++;
+                    BioCargoSpoiled?.Invoke(n);
+                }
+            }
+
+            return spoiled;
+        }
 
         private static ShipModuleState CreateTrailingState(int moduleId, in ModuleSpec spec, in ShipModuleState previous)
         {
@@ -378,7 +478,10 @@ namespace Game.Simulation
                 CurrentLoad = 0,
                 Integrity = spec.MaxIntegrity,
                 MaxIntegrity = spec.MaxIntegrity,
-                ShieldCapacity = spec.ShieldCapacity,
+                FuelCapacity = spec.FuelCapacity,
+                BaseDecaySeconds = spec.BaseDecaySeconds,
+                RemainingDecaySeconds = spec.BaseDecaySeconds,
+                CryoCoolingFactor = spec.CryoCoolingFactor,
                 Spacing = spec.Spacing,
                 CorridorDistance = previous.CorridorDistance - spec.Spacing,
                 Position = new FlightVector2(
@@ -389,7 +492,7 @@ namespace Game.Simulation
             };
         }
 
-        /// <summary>Başlangıç veya araya ekleme sonrası tüm takipçi modülleri <c>Prev</c> arkasında hizalar. O(n), 0 GC.</summary>
+        /// <summary>Başlangıç veya araya ekleme sonrası tüm takipçi vagonları <c>Prev</c> arkasında hizalar. O(n), 0 GC.</summary>
         private static void SnapFollowingPositions(DLNode<ShipModuleState> startNode)
         {
             for (DLNode<ShipModuleState> n = startNode.Next; n != null; n = n.Next)

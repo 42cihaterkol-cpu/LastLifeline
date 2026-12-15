@@ -3,18 +3,31 @@ using System;
 namespace Game.Simulation
 {
     /// <summary>
-    /// Mekiği oluşturan modül türleri. Katman: <c>Game.Simulation</c> (saf C#).
+    /// Last Lifeline kesinleşen 6 vagon (modül) tipi. Katman: <c>Game.Simulation</c> (saf C#).
     /// </summary>
     public enum ModuleKind
     {
+        /// <summary>Kokpit / Head: Komuta, itki ve ChronoDrive; yüksek zırhlı, asla kopmaz.</summary>
         Hull = 0,
-        Cargo = 1,
-        Shield = 2,
-        Turret = 3,
+
+        /// <summary>Biyo-Kargo: Organik dokular; yüksek ödül, kırılgan, Bozulma Sayacı (Decay Timer) işler.</summary>
+        BioCargo = 1,
+
+        /// <summary>Yolcu Vagonu: Kolonistler; sabit kredi/itibar, hasarda yolcu kaybı cezası, koparsa kurtarılmalıdır.</summary>
+        Passenger = 2,
+
+        /// <summary>Yük Vagonu: Sanayi tüpleri ve yedek parçalar; bozulma yok, yüksek hacim, yüksek kütle.</summary>
+        Freight = 3,
+
+        /// <summary>Taret Vagonu: Yan tehditlere ateş eder; zincirin ortasında önü ve arkayı korur.</summary>
+        Turret = 4,
+
+        /// <summary>Yakıt / Kriyo Vagonu: Ek yakıt kapasitesi + bitişik (Prev/Next) BioCargo bozulma hızını O(1) düşürür.</summary>
+        FuelCryo = 5,
     }
 
     /// <summary>
-    /// Modülün statik tanım verisi (<c>ScriptableObject</c> üzerinden aktarılan salt-okunur değer tipi).
+    /// Vagonun statik tanım verisi (<c>ScriptableObject</c> üzerinden aktarılan salt-okunur değer tipi).
     /// Katman: <c>Game.Simulation</c> (saf C#). Tüm erişimler O(1), 0 GC.
     /// </summary>
     public readonly struct ModuleSpec
@@ -24,7 +37,9 @@ namespace Game.Simulation
         public readonly float Mass;
         public readonly int CargoCapacity;
         public readonly float MaxIntegrity;
-        public readonly float ShieldCapacity;
+        public readonly float FuelCapacity;
+        public readonly float BaseDecaySeconds;
+        public readonly float CryoCoolingFactor;
         public readonly float Spacing;
 
         public ModuleSpec(
@@ -33,17 +48,19 @@ namespace Game.Simulation
             float mass,
             int cargoCapacity,
             float maxIntegrity,
-            float shieldCapacity,
-            float spacing)
+            float fuelCapacity = 0f,
+            float baseDecaySeconds = 0f,
+            float cryoCoolingFactor = 0f,
+            float spacing = 2.5f)
         {
             if (mass <= 0f)
             {
-                throw new ArgumentOutOfRangeException(nameof(mass), mass, "Modül kütlesi pozitif olmalıdır.");
+                throw new ArgumentOutOfRangeException(nameof(mass), mass, "Vagon kütlesi pozitif olmalıdır.");
             }
 
             if (cargoCapacity < 0)
             {
-                throw new ArgumentOutOfRangeException(nameof(cargoCapacity), cargoCapacity, "Kargo kapasitesi negatif olamaz.");
+                throw new ArgumentOutOfRangeException(nameof(cargoCapacity), cargoCapacity, "Kargo/yolcu kapasitesi negatif olamaz.");
             }
 
             if (maxIntegrity <= 0f)
@@ -51,14 +68,24 @@ namespace Game.Simulation
                 throw new ArgumentOutOfRangeException(nameof(maxIntegrity), maxIntegrity, "Azami bütünlük pozitif olmalıdır.");
             }
 
-            if (shieldCapacity < 0f)
+            if (fuelCapacity < 0f)
             {
-                throw new ArgumentOutOfRangeException(nameof(shieldCapacity), shieldCapacity, "Kalkan kapasitesi negatif olamaz.");
+                throw new ArgumentOutOfRangeException(nameof(fuelCapacity), fuelCapacity, "Yakıt kapasitesi negatif olamaz.");
+            }
+
+            if (baseDecaySeconds < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(baseDecaySeconds), baseDecaySeconds, "Bozulma süresi negatif olamaz.");
+            }
+
+            if (cryoCoolingFactor < 0f || cryoCoolingFactor > 1f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(cryoCoolingFactor), cryoCoolingFactor, "Kriyo soğutma oranı [0, 1] aralığında olmalıdır.");
             }
 
             if (spacing <= 0f)
             {
-                throw new ArgumentOutOfRangeException(nameof(spacing), spacing, "Modül aralığı pozitif olmalıdır.");
+                throw new ArgumentOutOfRangeException(nameof(spacing), spacing, "Vagon aralığı pozitif olmalıdır.");
             }
 
             DefinitionId = definitionId;
@@ -66,17 +93,23 @@ namespace Game.Simulation
             Mass = mass;
             CargoCapacity = cargoCapacity;
             MaxIntegrity = maxIntegrity;
-            ShieldCapacity = shieldCapacity;
+            FuelCapacity = fuelCapacity;
+            BaseDecaySeconds = baseDecaySeconds;
+            CryoCoolingFactor = cryoCoolingFactor;
             Spacing = spacing;
         }
 
-        /// <summary>Varsayılan ana gövde (<c>Hull</c>) tanımı üretir. O(1).</summary>
-        public static ModuleSpec CreateHull(float mass = 25f, float maxIntegrity = 200f, float spacing = 2.5f)
-            => new ModuleSpec(0, ModuleKind.Hull, mass, 0, maxIntegrity, 0f, spacing);
+        /// <summary>Varsayılan Kokpit (<see cref="ModuleKind.Hull"/>) tanımı üretir. O(1).</summary>
+        public static ModuleSpec CreateHull(
+            float mass = 25f,
+            float maxIntegrity = 200f,
+            float fuelCapacity = 100f,
+            float spacing = 2.5f)
+            => new ModuleSpec(0, ModuleKind.Hull, mass, 0, maxIntegrity, fuelCapacity, 0f, 0f, spacing);
     }
 
     /// <summary>
-    /// Bir modülün çalışma zamanı durumu (<c>DLNode&lt;ShipModuleState&gt;.Value</c> içinde yerinde güncellenir, 0 GC).
+    /// Bir vagonun çalışma zamanı durumu (<c>DLNode&lt;ShipModuleState&gt;.Value</c> içinde yerinde güncellenir, 0 GC).
     /// <c>ScriptableObject</c> üzerinde tutulmaz; Play Mode kalıcılığına neden olmaz.
     /// Katman: <c>Game.Simulation</c> (saf C#).
     /// </summary>
@@ -90,15 +123,27 @@ namespace Game.Simulation
         public int CurrentLoad;
         public float Integrity;
         public float MaxIntegrity;
-        public float ShieldCapacity;
+        public float FuelCapacity;
+        public float BaseDecaySeconds;
+        public float RemainingDecaySeconds;
+        public float CryoCoolingFactor;
         public float Spacing;
         public float CorridorDistance;
         public FlightVector2 Position;
         public FlightVector2 Velocity;
         public float HeadingRadians;
 
-        /// <summary>Modülün mevcut bakış yönü birim vektörü (+Z ileri ekseni). O(1).</summary>
+        /// <summary>Vagonun mevcut bakış yönü birim vektörü (+Z ileri ekseni). O(1).</summary>
         public FlightVector2 Forward => new FlightVector2(MathF.Sin(HeadingRadians), MathF.Cos(HeadingRadians));
+
+        /// <summary>Bozulma sayacı işleyen bir Biyo-Kargo vagonu ise <c>true</c>. O(1).</summary>
+        public bool HasDecayTimer => Kind == ModuleKind.BioCargo && BaseDecaySeconds > 0f;
+
+        /// <summary>Biyo-Kargo bozulma süresi tükendiyse <c>true</c>. O(1).</summary>
+        public bool IsSpoiled => HasDecayTimer && RemainingDecaySeconds <= 0f;
+
+        /// <summary>Sağlam ve aktif soğutma sağlayan bir Yakıt/Kriyo vagonu ise <c>true</c>. O(1).</summary>
+        public bool IsCryoActive => Kind == ModuleKind.FuelCryo && Integrity > 0f && CryoCoolingFactor > 0f;
     }
 
     /// <summary>

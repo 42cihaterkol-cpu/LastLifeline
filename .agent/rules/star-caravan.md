@@ -3,7 +3,9 @@ trigger: always_on
 description: Star Caravan: Bio-Logistics (UNITY-101) proje anayasası — mimari sınırlar, yasaklı API'ler, Unity yaşam döngüsü, Zero-GC performans, veri yapısı sözleşmeleri, test ve Git kuralları.
 ---
 
-# Star Caravan: Bio-Logistics — Bağlayıcı Proje Kuralları
+# Last Lifeline (Bio-Logistics) — Bağlayıcı Proje Kuralları
+
+> *"Every module is a promise. Every shortcut is a gamble."*
 
 Bu kural dosyası her sohbette otomatik aktiftir. Tam detaylar için kök dizindeki `GEMINI.md` ile `Docs/` klasöründeki GDD ve ders PDF'ine başvur.
 
@@ -44,5 +46,7 @@ Bu kural dosyası her sohbette otomatik aktiftir. Tam detaylar için kök dizind
 ## 6. Test, Big-O, Git ve İş Akışı Kuralları
 - **Testsiz Birleştirme Yok:** Her modül; sınır durumlarını (boş/dolu, wrap-around + grow, tek eleman, referans temizliği) kapsayan NUnit testleri, `/// <summary>` içinde **Big-O** zaman/alan notu, Zero-GC doğrulaması ve Unity Profiler kaydı ile teslim edilir.
 - **Git:** `Force Text`, `Visible Meta Files`; prefab'larda çalış; `feature/<konu>` ve `fix/<konu>` dalları kullan; **`main` dalına doğrudan push yok**; **`.meta` dosyası asset'inden asla ayrılmaz**.
-- **Hat / Koridor Hareket Kuralı:** Oyunda 360 derece serbest yönelimli uzay uçuşu **yoktur**. Oyuncu Yıldız Haritası'nda rotayı belirler; mekik yolculuk sırasında yalnızca seçili rota hattı (koridor) üzerinde ileri-geri itici kontrolüyle hareket eder, kendi başına rotadan çıkamaz ve kopan bölmeye aynı hat üzerinde geri giderek yeniden kenetlenir. *(Sprint 1'deki ilk `ShipFlightSimulation` prototipi yalnızca temel itici ivmelenmesi ve sönümlemeyi doğrulamak içindir; StarMap rota hattı eklendiğinde dönüş ekseni kapatılarak hat-kilitli harekete geçilecektir.)*
-- **Aktif Checkpoint:** Bölüm 0, **Sprint 1**, **Sprint 2** ve **Sprint 3** (`ObjectPool<T>`, `DockQueue`, `RadioSignalChannel`, `StationDockController`, `RadioSignalFeed`, `PooledEntity`, `SectorPoolManager`, `SectorWaveAndTurretTester`, `Projectile_Base`/`Asteroid_Base` prefab'ları, yeşil testler ve Profiler 10.49 ms Zero-GC doğrulaması) tamamlandı. **Sıradaki adım (kullanıcı onayıyla):** Sprint 4 (Yıldız Haritası & Rota Editörü — `INavigationCommand`, `RouteEditHistory`, `UIScreenStack`, durak/hat seçimi ve `Ctrl+Z`/`Ctrl+Y`). Küçük adımlarla ilerle, her adımda Unity Test Runner onayı bekle ve yeni sınıfların katmanını açıkça belirt.
+- **Kamera ve Yatay Koridor Hareket Kuralı:** İzometrik kamera açısında mekik sabit uzay koridorunda **yalnızca yatay eksende** gaz (hızlanma), fren (yavaşlama) ve `ChronoDrive` kullanarak ilerler; 360° serbest uçuş veya sağa-sola manevra yoktur.
+- **Yandan Gelen Tehditler & Taret Savunma:** Asteroidler ve korsanlar ekranın üst/alt kenarlarından uyarı işaretleriyle belirip rotayı dik/çapraz kesen sabit yan hatlardan saldırır (karmaşık NavMesh/steering AI kapsam dışıdır). Yandan darbeler `DoublyLinkedList.SplitAfter` ile arka vagonları koparır; oyuncu geri dönüp `Concat` ile kenetlenir. Taretler en yakın yan tehdide otomatik kilitlenir; oyuncu sol tıkla hedef seçtiğinde (Tıkla-Odaklan) menzildeki taretler o hedefe öncelik verir.
+- **Kesinleşen 6 Vagon Tipi (`ModuleKind`):** (1) `Hull` (Kokpit/Head, yüksek zırhlı, asla kopmaz), (2) `BioCargo` (organik doku, kırılgan, Bozulma Sayacı işler), (3) `Passenger` (kolonistler, hasarda yolcu kaybı cezası, koparsa kurtarılmalı), (4) `Freight` (bozulmasız ağır yük, hızlanma/fren mesafesini artırır), (5) `Turret` (yan tehditlere ateş eder, ortada önü/arkayı korur), (6) `FuelCryo` (ek yakıt + `DoublyLinkedList` `Prev`/`Next` komşu `BioCargo` bozulma hızını O(1) düşürür, vurulursa soğutma kaybı/patlama riski).
+- **Aktif Checkpoint:** Bölüm 0, **Sprint 1**, **Sprint 2** ve **Sprint 3** tamamlandı. **Aktif dal (`feature/sprint-4-starmap-editor`):** 6 vagon tipi + `BioCargo` bozulma / `FuelCryo` komşu soğutma çekirdeği ve ardından Sprint 4 Yıldız Haritası, Undo/Redo rota editörü, yatay koridor + yan saldırı sistemleri. Küçük adımlarla ilerle, her adımda Unity Test Runner onayı bekle ve yeni sınıfların katmanını açıkça belirt.
