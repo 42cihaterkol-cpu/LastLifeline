@@ -81,43 +81,40 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void Step_TurnRightThenThrust_MovesAlongPositiveX()
+        public void Step_HorizontalCorridorHeading_IgnoresTurnAndMovesAlongPositiveX()
         {
             var spec = new ShipFlightSpec(
                 mainThrust: 20f,
                 reverseThrust: 10f,
-                turnSpeedRadians: MathF.PI * 0.5f, // 1 saniyede 90 derece
+                turnSpeedRadians: MathF.PI * 0.5f,
                 maxSpeed: 50f,
                 linearDrag: 0f);
-            var sim = new ShipFlightSimulation(spec);
+            float horizontalHeading = MathF.PI * 0.5f; // +X yatay koridor ekseni
+            var sim = new ShipFlightSimulation(spec, new ShipFlightState(
+                FlightVector2.Zero, FlightVector2.Zero, horizontalHeading));
 
-            // 1 saniye boyunca sağa dön (+π/2 rad -> +X yönü)
-            var turnOnly = new ShipFlightInput(0f, 1f);
-            for (int i = 0; i < 50; i++)
+            // Turn girdisi verilse de koridor kilitli eksende yönelim değişmez
+            var input = new ShipFlightInput(throttle: 1f, turn: 1f);
+            for (int i = 0; i < 25; i++)
             {
-                sim.Step(in turnOnly, FixedDt);
+                sim.Step(in input, FixedDt);
             }
 
-            Assert.That(sim.State.HeadingRadians, Is.EqualTo(MathF.PI * 0.5f).Within(1e-3f));
-
-            var thrustOnly = new ShipFlightInput(1f, 0f);
-            sim.Step(in thrustOnly, FixedDt);
-
+            Assert.That(sim.State.HeadingRadians, Is.EqualTo(horizontalHeading).Within(1e-4f));
             Assert.That(sim.State.Velocity.X, Is.GreaterThan(0f));
             Assert.That(sim.State.Velocity.Z, Is.EqualTo(0f).Within(1e-3f));
         }
 
         [Test]
-        public void Step_ContinuousRotation_WrapsHeadingWithinMinusPiToPi()
+        public void Step_SustainedTurnInput_KeepsCorridorHeadingLocked()
         {
             var sim = new ShipFlightSimulation(ShipFlightSpec.Default);
             var turnRight = new ShipFlightInput(0f, 1f);
 
-            for (int i = 0; i < 500; i++)
+            for (int i = 0; i < 100; i++)
             {
                 sim.Step(in turnRight, FixedDt);
-                Assert.That(sim.State.HeadingRadians, Is.GreaterThanOrEqualTo(-MathF.PI));
-                Assert.That(sim.State.HeadingRadians, Is.LessThan(MathF.PI));
+                Assert.That(sim.State.HeadingRadians, Is.EqualTo(0f).Within(1e-5f));
             }
         }
 

@@ -3,7 +3,8 @@ using System;
 namespace Game.Simulation
 {
     /// <summary>
-    /// Mekiğin statik uçuş ve itici parametreleri (<c>ScriptableObject</c>'ten kopyalanan salt-okunur değer tipi).
+    /// Mekiğin yatay koridor uçuşu, itici, kütle ölçekleme ve yakıt parametreleri
+    /// (<c>ScriptableObject</c>'ten kopyalanan salt-okunur değer tipi).
     /// Katman: <c>Game.Simulation</c> (saf C#). Tüm erişimler O(1), 0 GC.
     /// </summary>
     public readonly struct ShipFlightSpec
@@ -11,10 +12,10 @@ namespace Game.Simulation
         /// <summary>İleri itici ivmesi (m/s²).</summary>
         public readonly float MainThrust;
 
-        /// <summary>Geri/fren itici ivmesi (m/s²).</summary>
+        /// <summary>Fren / koridor üzeri geri itici ivmesi (m/s²).</summary>
         public readonly float ReverseThrust;
 
-        /// <summary>Açısal dönüş hızı (rad/s).</summary>
+        /// <summary>Eski prototip uyumluluğu için saklanan açısal hız alanı (koridor kilitli uçuşta dönüş kapalıdır).</summary>
         public readonly float TurnSpeedRadians;
 
         /// <summary>Normal maksimum doğrusal hız (m/s).</summary>
@@ -26,13 +27,25 @@ namespace Game.Simulation
         /// <summary>Takviye itici (boost) ivme ve azami hız çarpanı.</summary>
         public readonly float BoostMultiplier;
 
+        /// <summary>Tam gazda saniyelik yakıt tüketimi.</summary>
+        public readonly float FuelBurnPerSecond;
+
+        /// <summary>Boost sırasında yakıt tüketim çarpanı.</summary>
+        public readonly float BoostFuelMultiplier;
+
+        /// <summary>Referans kokpit kütlesi (toplam vagon kütlesi arttıkça ivme/frenleme ölçeklenir).</summary>
+        public readonly float ReferenceMass;
+
         public ShipFlightSpec(
             float mainThrust,
             float reverseThrust,
             float turnSpeedRadians,
             float maxSpeed,
             float linearDrag,
-            float boostMultiplier = 1.5f)
+            float boostMultiplier = 1.5f,
+            float fuelBurnPerSecond = 2.5f,
+            float boostFuelMultiplier = 2f,
+            float referenceMass = 25f)
         {
             if (mainThrust <= 0f)
             {
@@ -41,7 +54,7 @@ namespace Game.Simulation
 
             if (reverseThrust < 0f)
             {
-                throw new ArgumentOutOfRangeException(nameof(reverseThrust), "Geri itici negatif olamaz.");
+                throw new ArgumentOutOfRangeException(nameof(reverseThrust), "Fren/geri itici negatif olamaz.");
             }
 
             if (turnSpeedRadians <= 0f)
@@ -64,27 +77,49 @@ namespace Game.Simulation
                 throw new ArgumentOutOfRangeException(nameof(boostMultiplier), "Boost çarpanı en az 1 olmalıdır.");
             }
 
+            if (fuelBurnPerSecond < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(fuelBurnPerSecond), "Yakıt tüketimi negatif olamaz.");
+            }
+
+            if (boostFuelMultiplier < 1f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(boostFuelMultiplier), "Boost yakıt çarpanı en az 1 olmalıdır.");
+            }
+
+            if (referenceMass <= 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(referenceMass), "Referans kütle pozitif olmalıdır.");
+            }
+
             MainThrust = mainThrust;
             ReverseThrust = reverseThrust;
             TurnSpeedRadians = turnSpeedRadians;
             MaxSpeed = maxSpeed;
             LinearDrag = linearDrag;
             BoostMultiplier = boostMultiplier;
+            FuelBurnPerSecond = fuelBurnPerSecond;
+            BoostFuelMultiplier = boostFuelMultiplier;
+            ReferenceMass = referenceMass;
         }
 
-        /// <summary>Varsayılan başlangıç mekiği itici değerleri.</summary>
+        /// <summary>Varsayılan başlangıç mekiği itici ve yakıt değerleri.</summary>
         public static ShipFlightSpec Default => new ShipFlightSpec(
             mainThrust: 18f,
-            reverseThrust: 10f,
+            reverseThrust: 12f,
             turnSpeedRadians: 2.8f,
             maxSpeed: 20f,
             linearDrag: 1.5f,
-            boostMultiplier: 1.5f);
+            boostMultiplier: 1.5f,
+            fuelBurnPerSecond: 2.5f,
+            boostFuelMultiplier: 2f,
+            referenceMass: 25f);
     }
 
     /// <summary>
     /// Bir fizik adımı için mekik kontrol girdisi. Katman: <c>Game.Simulation</c> (saf C#).
-    /// <c>Throttle</c> ve <c>Turn</c> değerleri [-1, 1] aralığına kırpılır. O(1), 0 GC.
+    /// Yatay koridor kuralı gereği <c>Throttle</c> gaz/fren kontrolünü sağlar; <c>Turn</c> koridor kilitli uçuşta yoksayılır.
+    /// O(1), 0 GC.
     /// </summary>
     public readonly struct ShipFlightInput
     {
@@ -92,7 +127,7 @@ namespace Game.Simulation
         public readonly float Turn;
         public readonly bool Boost;
 
-        public ShipFlightInput(float throttle, float turn, bool boost = false)
+        public ShipFlightInput(float throttle, float turn = 0f, bool boost = false)
         {
             Throttle = Clamp(throttle, -1f, 1f);
             Turn = Clamp(turn, -1f, 1f);
@@ -108,29 +143,49 @@ namespace Game.Simulation
     }
 
     /// <summary>
-    /// Mekiğin çalışma zamanı fizik durumu (saf C# <c>struct</c>; <c>ScriptableObject</c> üzerinde tutulmaz,
-    /// ileride <c>ChronoDrive</c> anlık görüntülerine doğrudan 0 GC ile kaydedilebilir).
-    /// Katman: <c>Game.Simulation</c>. O(1).
+    /// Mekiğin çalışma zamanı koridor uçuş durumu (saf C# <c>struct</c>; <c>ChronoDrive</c> anlık görüntülerine
+    /// doğrudan 0 GC ile kaydedilebilir). Katman: <c>Game.Simulation</c>. O(1).
     /// </summary>
     public struct ShipFlightState
     {
         public FlightVector2 Position;
         public FlightVector2 Velocity;
 
-        /// <summary>Y ekseni etrafında yönelim açısı (radyan, [-π, π); 0 = +Z ileri, +π/2 = +X sağ).</summary>
+        /// <summary>Sabit koridor ekseninin yönelim açısı (radyan, [-π, π); 0 = +Z, +π/2 = +X yatay eksen).</summary>
         public float HeadingRadians;
 
-        public ShipFlightState(FlightVector2 position, FlightVector2 velocity, float headingRadians)
+        /// <summary>Koridor boyunca katedilen işaretli mesafe (m).</summary>
+        public float CorridorDistance;
+
+        /// <summary>Kalan yakıt miktarı.</summary>
+        public float Fuel;
+
+        /// <summary>Azami yakıt kapasitesi.</summary>
+        public float MaxFuel;
+
+        public ShipFlightState(
+            FlightVector2 position,
+            FlightVector2 velocity,
+            float headingRadians,
+            float corridorDistance = 0f,
+            float fuel = 100f,
+            float maxFuel = 100f)
         {
             Position = position;
             Velocity = velocity;
             HeadingRadians = headingRadians;
+            CorridorDistance = corridorDistance;
+            MaxFuel = maxFuel < 0f ? 0f : maxFuel;
+            Fuel = fuel < 0f ? 0f : (fuel > MaxFuel ? MaxFuel : fuel);
         }
 
-        /// <summary>Mekiğin mevcut bakış yönü birim vektörü (+Z ileri ekseni). O(1).</summary>
+        /// <summary>Sabit koridor ekseni birim vektörü. O(1).</summary>
         public FlightVector2 Forward => new FlightVector2(MathF.Sin(HeadingRadians), MathF.Cos(HeadingRadians));
 
         /// <summary>Anlık doğrusal sürat (m/s). O(1).</summary>
         public float Speed => Velocity.Length;
+
+        /// <summary>Yakıt tükendiyse <c>true</c>. O(1).</summary>
+        public bool IsOutOfFuel => Fuel <= 0f;
     }
 }
