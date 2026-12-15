@@ -19,15 +19,40 @@
    - Yıldız haritasında güvenli (uzun, düşük riskli) veya kestirme (kısa, yüksek tehlikeli) hat seçimi, Undo/Redo hamle geçmişi (`RouteEditHistory`) ve `Dijkstra` ile **Mavi (En Güvenli)** ve **Turuncu (En Kestirme)** rotaların aynı anda önizlenmesi.
    - **Sefer sırasında rota menüsü kilitlidir (`IsDocked == false`)**; yalnızca **Tek Seçenekli Acil Durum Düğmesi** (en yakın güvenli istasyona görev ödülünü yakarak, itibar cezası ve yakıt maliyetiyle tek yönlü kaçış) aktiftir.
 3. **Yolculuk (Sefer & Hayatta Kalma — Yatay Koridor):**
-   - İzometrik kamera açısında mekik sabit uzay koridorunda **yalnızca yatay eksende** gaz, fren ve `ChronoDrive` (`SimulationTimeScale` üzerinden `%50` taktiksel yavaşlatma, ekstra yakıt ve soğuma süreli) ile ilerler; 360° serbest uçuş veya sağa-sola manevra yoktur.
+   - İzometrik kamera açısında mekik sabit uzay koridorunda **yalnızca yatay eksende** gaz, fren ve `ChronoDrive` (`SimulationTimeScale = 0.5f` üzerinden `%50` taktiksel yavaşlatma, ekstra yakıt ve soğuma süreli) ile ilerler; 360° serbest uçuş veya sağa-sola manevra yoktur.
    - Rölanti/bekleme sırasında da düşük oranda yakıt tüketimi ve yalnızca aktif yük taşıyan (`HasPayload == true`) `BioCargo` vagonlarında bozulma devam eder.
-   - 500 kayıtlık (10 saniyelik) `Deque` yapısı **Kara Kutu / Telemetri Kayıtçısı** olarak fizik ve hasar durumunu kaydeder.
+   - `BlackBoxRecorder` (`500` kayıtlık sabit kapasiteli `Deque`, `< 4 MB`) son 10 saniyenin fizik ve hasar durumunu `PushBack` ile kaydeder, `TryPopBack` ile geriye doğru tekrar oynatma/analiz sunar.
 4. **Galaktik Pazar & Geliştirme (`IsDocked == true`):**
-   - Koloni kriz etiketli (*"Salgın Uyarısı"*, *"İnşaat Seferberliği"* vb.) Galaktik Pazar tablosu, çok kriterli sıralama, `GreedyCargoLoader` otomatik yükleme ve `Taktiksel Diz` vagon optimizasyonu.
+   - Koloni kriz etiketli (*"Salgın Uyarısı"*, *"İnşaat Seferberliği"* vb.) `MarketBoard` tablosu, 4 sıralama algoritması, `GreedyCargoLoader` otomatik yükleme, `Taktiksel Diz` (`TacticalOrderKey` + `DoublyLinkedList.SortInPlace`) ve **"Kokpit Hariç Dizilimi Ters Çevir"** (`ReverseTailAfterHead` — `DoublyLinkedList.Reverse`).
 
 ---
 
-## 2. Kesinleşen 7 Vagon Tipi (`ModuleKind`)
+## 2. PDF Rubric → Last Lifeline Sınıf Eşleme Tablosu
+
+| Ders PDF / Rubric Kavramı | Last Lifeline Sınıfı / Yapısı | Veri Yapısı ve Rolü |
+| :--- | :--- | :--- |
+| `TrainChain` | `ShipChain` | `DoublyLinkedList<T>` (7 vagon tipi, `SplitAfter`, `Concat`, `Remove`, `ReverseTailAfterHead`, `SortInPlace`) |
+| `PlatformQueue` | `DockQueue` | `RingQueue<T>` (istasyon rıhtım yolcu/kolonist sırası, iptal bayraklı atlama) |
+| `TrackEditHistory` | `RouteEditHistory` | `ArrayStack<T>` (`INavigationCommand` Undo/Redo, 200 adım geri alma) |
+| `TimeCompass` | `BlackBoxRecorder` | Sabit kapasiteli `Deque` (`500` kayıt, `< 4 MB`, `PushBack` kayıt / `TryPopBack` geriye doğru tekrar oynatma/analiz) |
+| `TelegraphFeed` | `RadioSignalFeed` | `RingQueue<T>` + C# `event` (telsiz/telegraf ve tehdit sinyal akışı) |
+| `EventScheduler` | `EventScheduler` | `MinHeap<TItem, TPriority>` (`TryUpdatePriority` decrease-key + FIFO eşit öncelik bağı; zamanlanmış sektör olayları ve VIP kuyruk atlama) |
+| `RoutePlanner` | `RoutePlanner` | `RingQueue<T>` **BFS** (kaç atlama uzakta / ulaşılabilir istasyonlar) + **Dijkstra** (`< 1 ms`, 200 düğüm / 600 kenar benchmark) + **Top-5 Heap** |
+| `MarketBoard` | `MarketBoard` | `InsertionSort`, `StableMergeSort`, `HybridQuickSort`, `DoublyLinkedList.SortInPlace` + `GreedyCargoLoader` |
+
+### `RingQueue<T>` 4 Zorunlu Kullanım Yeri
+1. `DockQueue` (istasyon rıhtım kuyruğu — iptal bayraklı).
+2. `RadioSignalFeed` (telegraf/telsiz ve olay akışı).
+3. `WaveQueue` (asteroid yağmuru dalga kuyruğu).
+4. `RoutePlanner` içi **BFS** kuyruğu (ulaşılabilirlik ve atlama mesafesi).
+
+### Veri Odaklı `ScriptableObject` Kartları (4 Tanım) ve Sahne Yapısı
+- **4 `ScriptableObject` (`Assets/_Project/Data/`):** `ModuleDefinition`, `CargoDefinition`, `StationDefinition`, `WaveDefinition`. (Çalışma zamanı durumları Play Mode kalıcılığını önlemek için asla `ScriptableObject` üzerinde tutulmaz, saf C# `struct` içinde saklanır.)
+- **Sahne Yapısı:** `Boot` ve `SectorFlight` (World / Station).
+
+---
+
+## 3. Kesinleşen 7 Vagon Tipi (`ModuleKind`)
 
 | # | Vagon Tipi (`ModuleKind`) | Rol ve Özellikler |
 | :--- | :--- | :--- |
@@ -53,7 +78,8 @@
 - **Ana Gövde Bölünmesi vs. Kopuk Parça Sadeleştirmesi:**
   - Ana bağlı gövdede iki tür `SplitAfter` tetiklenir: (a) vagonun ön/arka `%20` uç bağlantı bölgesine darbe (patlama olmadan) ve (b) orta vagonun `%0` patlaması. Sabit boyutlu kopuk/enkaz slot dizisiyle ana gövde art arda bölünebilir; oyuncu koridor ekseninde geri dönüp `Concat` ile kenetler (`MaxChainLength = 12` sınırı aşılmışsa enkaz `Concat` işlemi uyarı vererek engellenir).
   - **Kopuk Parça Sadeleştirmesi:** Kopan parçalar uzayda yan tehditlerden hasar alıp arızalanabilir veya `%0` canda yok olabilir ve belirli bir sürüklenme süresinden sonra kaybolur; **ancak kendi içinde tekrar `SplitAfter` yapmaz**.
-- **Sabit Durarak Tamir (`|Speed| <= 0.05`):** Yalnızca mekik dururken `Freight` vagonundan `SpareParts` harcanarak sarı arızalı vagon onarılır (`R`).
+- **Sabit Durarak Tamir (`StationarySpeedThreshold = 0.05f`, `|Speed| <= 0.05f`):** Yalnızca mekik sabit dururken `Freight` vagonundan `SpareParts` harcanarak sarı arızalı vagon onarılır (`R`).
+- **Kokpit Hariç Dizilimi Ters Çevir (`ReverseTailAfterHead` — `DoublyLinkedList.Reverse`):** İstasyonda (`IsDocked == true`) tek komutla kokpit arkasındaki tüm vagonların sırasını O(n), 0 GC sürede tersine çevirir.
 - **Üst HUD Parçalı Vagon Telemetri Çubuğu (`FillTelemetryOrder`):** Sabit boyutlu yuvalarda Yeşil–Kırmızı can, Sarı + `[REPAIR]` ve Açık Gri + `[?]` gösterilir; her kare önce `Head → Tail` bağlı vagonları, ardından koridor ekseninde önden arkaya fiziksel sırayla kopuk/sürüklenen parçaları listeler (0 GC).
 - **Enkaz Avcılığı & Zayıf Telemetri İpucu (`DerelictHintKind`):** Kestirme/tehlikeli rotalarda `HasDerelictSignal` ile beliren enkazlarda tam kör RNG yerine üzerine gelindiğinde tek kelimelik zayıf telemetri ipucu gösterilir:
   - `CoolingLeak` — *"Soğutma Sızıntısı"* (`BioCargo` sinyali)
@@ -73,24 +99,25 @@
 
 ---
 
-## 5. Sprint 5 & Sprint 6 Kesinleşen Teknik Kurallar
+## 5. Dikey Dilim Kapsamı, Sprint 5 & Sprint 6 Kesinleşen Teknik Kurallar
+
+- **Dikey Dilim İçerik Kapsamı:** Oynanabilir içerik **8–12 istasyonluk 1 sektör** olarak sabitlenir; performans hedefi (`< 1 ms`) ayrıca `200` istasyon / `600` kenar `EditMode` benchmark testinde doğrulanır.
 
 ### Sprint 5: Galaktik Pazar, Kargo & Sıralama (`Game.Collections` & `Game.Simulation`)
 - `Game.Collections` içinde sıfırdan 4 sıralama algoritması (0 hazır `Array.Sort`/`List.Sort`/LINQ):
   1. `InsertionSort` (envantere tek tek eklemede O(n) yakın-sıralı)
-  2. `StableMergeSort` (çoklu sütunlu pazar tablosu, kararlı)
+  2. `StableMergeSort` (çoklu sütunlu pazar tablosu, kararlı; yardımcı tamponlar `Pre-allocated`, `Update` içinde bellek tahsisi/büyüme yok)
   3. `HybridQuickSort` (10.000+ satırlı tablolar, ortalama O(n log n))
   4. `DoublyLinkedList<T>.SortInPlace` (Linked List Merge Sort — düğüm yeniden bağlama, kopyasız)
-- **Tek Tuş `Taktiksel Diz` (`TacticalOrderKey` + `SortInPlace`):** UI'da tek butonla çalıştırılır. `DoublyLinkedList<T>.SortInPlace` çağrılmadan önce vagonlar tek geçişte ($O(n)$, 0 GC) taranarak ön/arka `Freight` tamponu, `Turret` aralığı ve `FuelCryo–BioCargo` bitişik eşleşmesine göre dinamik bir **`TacticalOrderKey`** atanır; ardından `SortInPlace` düğümlerin `Prev`/`Next` işaretçilerini bu anahtar üzerinden $O(n \log n)$ sürede kopyasız yeniden bağlar (`Kokpit -> Freight -> Turret -> BioCargo + Bitişik FuelCryo + Passenger -> Turret -> Freight`).
-- **İstasyonda Vagon Satma / Hurdaya Ayırma (`Sell / Scrap`):** İstasyonda (`IsDocked == true`) sağlam vagonlar değerinin belirli bir yüzdesine satılabilir; enkaz avcılığından (`Salvage`) çıkan boş veya bozuk içerikli vagonlar düşük bir hurda bedeliyle `DoublyLinkedList.Remove` kullanılarak zincirden çıkarılabilir.
-- **Kapasite & İçerik Koruma Kuralları:** `MaxChainLength = 12` (Kokpit dahil; satın alma ve uzayda enkaz `Concat` sınırı) ve `HasPayload == true` (boş taşınan `BioCargo`/`Passenger` vagonlarında bozulma ve kritik geri sayım çalışmaz).
-- **Koloni Kriz Etiketli Galaktik Pazar & `GreedyCargoLoader`:** *"Salgın Uyarısı"*, *"İnşaat Seferberliği"* gibi kriz çarpanlarına göre değer/kütle oranıyla azalan sıralama + açgözlü yükleme.
+- **Tek Tuş `Taktiksel Diz` (`TacticalOrderKey` + `SortInPlace`):** UI'da tek butonla çalıştırılır. `DoublyLinkedList<T>.SortInPlace` çağrılmadan önce vagonlar tek geçişte ($O(n)$, 0 GC) taranarak ön/arka `Freight` tamponu, `Turret` aralığı ve `FuelCryo–BioCargo` bitişik eşleşmesine göre sabit bir **`TacticalOrderKey`** atanır; ardından `SortInPlace` düğümlerin `Prev`/`Next` işaretçilerini bu anahtar üzerinden $O(n \log n)$ sürede kopyasız yeniden bağlar (`Kokpit -> Freight -> Turret -> BioCargo + Bitişik FuelCryo + Passenger -> Turret -> Freight`).
+- **İstasyonda Vagon Satma / Hurdaya Ayırma (`Sell / Scrap`) & Ters Çevir:** İstasyonda (`IsDocked == true`) sağlam vagonlar değerinin belirli bir yüzdesine satılabilir; enkaz avcılığından (`Salvage`) çıkan boş veya bozuk içerikli vagonlar düşük bir hurda bedeliyle `DoublyLinkedList.Remove` kullanılarak zincirden çıkarılabilir; `ReverseTailAfterHead` ile kokpit hariç dizilim ters çevrilebilir.
+- **Sprint 5 Çekirdek Kapsamı vs. Ek Hedefler (Stretch Goals):** Sprint 5 çekirdeğinde sabit `TacticalOrderKey` + `DoublyLinkedList.SortInPlace`, `GreedyCargoLoader`, `MarketBoard`, `Sell / Scrap`, `MaxChainLength = 12`, `HasPayload == true`, basit `Reputation` çarpanı ve yakıt `0` Game Over yer alır. Ekstra **Acil Çekici Hizmeti** ve **enkaz telemetri ipucu UI'ları** vakit kalırsa Sprint 6 sonrasına bırakılır.
 
-### Sprint 6: `ChronoDrive`, Kara Kutu `Deque`, `MinHeap` & `Dijkstra` Rotalama
-- **`ChronoDrive` (`SimulationTimeScale`) ve Kara Kutu Telemetri `Deque` Ayrımı:**
-  - `ChronoDrive` oynanışta yalnızca basılı tutulduğunda zamanı **`%50` yavaşlatan** (ekstra yakıt tüketimli ve soğuma süreli `Cooldown`) taktiksel bir sistem olarak çalışır; bu yavaşlatma `UnityEngine.Time.timeScale` yerine `Game.Simulation` içindeki **`SimulationTimeScale`** çarpanıyla uygulanır.
-  - `500` kayıtlık (50 Hz × 10 sn, `< 4 MB`, 0 GC) sabit kapasiteli `Deque` veri yapısı ise zamanı geri sarmak yerine **Kara Kutu / Telemetri Kayıtçısı** olarak konumlandırılır (son 10 saniyenin fizik ve hasar durumunu kaydedip istasyonda veya çarpışma anında analiz/tekrar oynatma sunar).
-- **`MinHeap<TItem, TPriority>` & `Dijkstra`:** FIFO eşit öncelik bağı + `TryUpdatePriority` (decrease-key O(log n)). Yıldız haritasında **Mavi (En Güvenli)** ve **Turuncu (En Kestirme)** rotaları aynı anda önizler (200 istasyon / 600 hat haritasında `< 1 ms`).
+### Sprint 6: `BlackBoxRecorder`, `ChronoDrive`, `MinHeap` & `RoutePlanner`
+- **`BlackBoxRecorder` (500 Kayıtlık Sabit Kapasiteli `Deque`):** `PushBack` ile son 10 saniyenin (50 Hz × 10 sn, `< 4 MB`, 0 GC) fizik ve hasar durumunu kaydeder; `TryPopBack` ile istasyonda veya çarpışma anında geriye doğru tekrar oynatma ve telemetri analizi sunar.
+- **`ChronoDrive` (`SimulationTimeScale = 0.5f`):** Oynanışta basılı tutulduğunda zamanı `%50` yavaşlatan, saniyede ekstra yakıt tüketen ve soğuma süreli (`Cooldown`) taktiksel sistemdir; `UnityEngine.Time.timeScale` yerine `Game.Simulation` içindeki **`SimulationTimeScale`** çarpanıyla uygulanır.
+- **`EventScheduler` (`MinHeap<TItem, TPriority>`):** `TryUpdatePriority` (decrease-key O(log n)) + eşit öncelikte FIFO sıra numarası bağıyla zamanlanmış sektör olaylarını ve VIP kuyruk atlama mekaniğini yönetir.
+- **`RoutePlanner` (`BFS` + `Dijkstra` + `Top-5 Heap`):** `RingQueue` tabanlı **BFS** ile istasyonların kaç atlama uzakta olduğu/ulaşılabilirliği hesaplanır; **Dijkstra** haritada **Mavi (En Güvenli)** ve **Turuncu (En Kestirme)** rotaları aynı anda önizler (`200` düğüm / `600` kenar `EditMode` benchmark testinde `< 1 ms`); en kârlı ilk 5 rota **Top-5 Heap** ile kısmi sıralanır.
 
 ---
 
@@ -99,4 +126,6 @@
 - `Game.Collections` (`noEngineReferences: true`) → hiç kimseye bağımlı değil.
 - `Game.Simulation` (`noEngineReferences: true`) → yalnızca `Game.Collections`.
 - `Game.Runtime` → ince `MonoBehaviour` köprüleri, `ScriptableObject` veri aktarımı, UI ve görselleştirme (`0 GC` sıcak döngüler).
-- `Game.Tests.EditMode` & `PlayMode` → NUnit + `BannedApiTests` + `Is.Not.AllocatingGCMemory()` + Unity Profiler doğrulaması.
+- **`BannedApiTests` Kapsamı:** Yasaklı API (`System.Linq`, `Array.Sort`, `List.Sort`, `OrderBy`, hazır `Stack`/`Queue`/`LinkedList`/`PriorityQueue`) denetimi `Game.Collections` ve `Game.Simulation` yanında **`Game.Runtime`** katmanında da geçerlidir (`using UnityEngine;` yalnızca `Game.Runtime` ve testlerde serbesttir).
+- **Zero-GC Kapasite Kuralı:** `RingQueue` ve `MergeSort` yardımcı tamponları başlangıçta yeterli kapasiteyle önceden ayrılır (`Pre-allocated`); `Update`/`FixedUpdate` döngüsünde `Grow()` asla çağrılmaz.
+- `Game.Tests.EditMode` & `PlayMode` → NUnit + `BannedApiTests` + `Is.Not.AllocatingGCMemory()` + `200/600` rota benchmark'ı + Unity Profiler doğrulaması.
