@@ -3,7 +3,8 @@
 > *"Every module is a promise. Every shortcut is a gamble."*
 
 **Motor & Teknoloji:** Unity 6 LTS, URP, Saf C# Veri Yapıları (`noEngineReferences: true`), PC Öncelikli + Steam Deck  
-**Tür:** 3D İzometrik Uzay Lojistiği, Ticaret, Rota Planlama ve Hayatta Kalma
+**Tür:** 3D İzometrik Uzay Lojistiği, Ticaret, Rota Planlama ve Hayatta Kalma  
+**Görsel Stil Rehberi:** [VisualStyle_LastLifeline.md](file:///c:/Users/42cih/IronCaravan/Docs/VisualStyle_LastLifeline.md) (NASA-punk palet, `+X` dünya / `+Z` lokal eksen, geniş sarı panel yasağı, paylaşımlı URP materyaller)
 
 ---
 

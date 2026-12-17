@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 95455a5789de4174f84d06034b7f18bf, type: 3}
   m_Name: TurretModuleDef
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.ModuleDefinition
-  displayName: Cargo Module
+  displayName: Turret Module
   kind: 4
   mass: 12
   cargoCapacity: 20
