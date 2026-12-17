@@ -34,7 +34,8 @@ namespace Game.Runtime
         [Header("Side-Lane Wave & Shower Spawner")]
         [SerializeField] private bool autoSpawnThreats = true;
         [SerializeField, Min(1f)] private float spawnIntervalSeconds = 4f;
-        [SerializeField, Min(4f)] private float laneEdgeOffsetZ = 14f;
+        [SerializeField, Min(4f)] private float laneEdgeOffsetZ = 24f;
+        [SerializeField, Min(0.5f)] private float spawnOffscreenMargin = 2.0f;
         [SerializeField, Min(0.2f)] private float warningSeconds = 1.2f;
         [SerializeField, Min(1f)] private float threatSpeed = 7.5f;
         [SerializeField, Min(1f)] private float threatHitPoints = 60f;
@@ -45,6 +46,13 @@ namespace Game.Runtime
 
         private CorridorCombatSimulation _combat;
         private PooledEntity[] _threatViews;
+        private int[] _threatViewIds;
+        private Vector3 _asteroidBaseScale = Vector3.one;
+        private bool _hasCachedAsteroidBaseScale;
+        private float _topOffscreenOffsetZ;
+        private float _bottomOffscreenOffsetZ;
+        private float _topVisibleOffsetZ;
+        private float _bottomVisibleOffsetZ;
         private float _spawnTimer;
         private int _spawnCounter;
         private bool _spawnRequested;
@@ -64,7 +72,14 @@ namespace Game.Runtime
 
             _combat = new CorridorCombatSimulation(maxThreats, turretRange, turretDamage, turretFireInterval);
             _threatViews = new PooledEntity[maxThreats];
+            _threatViewIds = new int[maxThreats];
             _spawnTimer = spawnIntervalSeconds;
+            ComputeCameraOffscreenBounds();
+        }
+
+        private void Start()
+        {
+            ComputeCameraOffscreenBounds();
         }
 
         private void OnEnable()
@@ -150,12 +165,19 @@ namespace Game.Runtime
                 ref readonly SideThreatState state = ref _combat.GetThreatSlot(i);
                 PooledEntity view = _threatViews[i];
 
-                if (!state.IsActive)
+                // SpawnDelay / Warning aşamasında havuz görselini sahneye çıkarma (Attacking olunca dışarıdan akarak görünür)
+                if (!state.IsActive || state.Phase != ThreatPhase.Attacking)
                 {
                     if (view != null)
                     {
+                        if (_hasCachedAsteroidBaseScale)
+                        {
+                            view.transform.localScale = _asteroidBaseScale;
+                        }
+
                         poolManager.ReturnAsteroid(view);
                         _threatViews[i] = null;
+                        _threatViewIds[i] = 0;
                     }
 
                     continue;
@@ -167,10 +189,25 @@ namespace Game.Runtime
                     // Hız 0 ve uzun ömür: hareketi CorridorCombatSimulation yönetir, havuzdan 0 GC çekilir
                     view = poolManager.SpawnAsteroid(spawnPos, Quaternion.identity, Vector3.zero, 999f);
                     _threatViews[i] = view;
+                    _threatViewIds[i] = 0;
+
+                    if (view != null && !_hasCachedAsteroidBaseScale)
+                    {
+                        _asteroidBaseScale = view.transform.localScale;
+                        _hasCachedAsteroidBaseScale = true;
+                    }
                 }
 
                 if (view != null)
                 {
+                    // Aynı slot aynı karede yeni küçük bir parçayla yeniden kullanıldıysa ölçeği hemen güncelle (0 GC)
+                    if (_threatViewIds[i] != state.ThreatId)
+                    {
+                        float sizeScale = state.SizeScale > 0f ? state.SizeScale : 1f;
+                        view.transform.localScale = _asteroidBaseScale * sizeScale;
+                        _threatViewIds[i] = state.ThreatId;
+                    }
+
                     view.transform.position = new Vector3(state.Position.X, planeY, state.Position.Z);
                 }
             }
@@ -206,19 +243,27 @@ namespace Game.Runtime
                     continue;
                 }
 
+                // Alt kenar uyarıları dar görüş mesafesi nedeniyle SpawnDelay sırasında da alt sınırda net gösterilir
+                if (t.IsPendingSpawnDelay && t.Side != ThreatSide.Bottom)
+                {
+                    continue;
+                }
+
                 Vector3 screenPos = mainCamera.WorldToScreenPoint(new Vector3(t.Position.X, planeY, t.Position.Z));
                 if (screenPos.z <= 0f)
                 {
                     continue;
                 }
 
-                float guiX = Mathf.Clamp(screenPos.x - 45f, 10f, Screen.width - 100f);
-                float guiY = Mathf.Clamp(Screen.height - screenPos.y - 24f, 40f, Screen.height - 40f);
+                float guiX = Mathf.Clamp(screenPos.x - 45f, 10f, Screen.width - 110f);
+                float guiY = t.Phase == ThreatPhase.Warning && t.Side == ThreatSide.Bottom
+                    ? Screen.height - 62f
+                    : Mathf.Clamp(Screen.height - screenPos.y - 24f, 106f, Screen.height - 62f);
 
                 if (t.Phase == ThreatPhase.Warning)
                 {
-                    GUI.color = Color.yellow;
-                    GUI.Box(new Rect(guiX, guiY, 95f, 24f), t.Kind == ThreatKind.Pirate ? "! PIRATE !" : "! ASTEROID !");
+                    GUI.color = t.Side == ThreatSide.Bottom ? new Color(1f, 0.72f, 0.15f, 1f) : Color.yellow;
+                    GUI.Box(new Rect(guiX, guiY, 102f, 24f), t.Kind == ThreatKind.Pirate ? "! PIRATE !" : "! ASTEROID !");
                     GUI.color = Color.white;
                 }
                 else if (t.ThreatId == focusedId)
@@ -244,18 +289,23 @@ namespace Game.Runtime
             ThreatKind kind = (_spawnCounter % 3 == 0) ? ThreatKind.Pirate : ThreatKind.SingleAsteroid;
 
             float sideSign = side == ThreatSide.Top ? 1f : -1f;
-            float leadOffsetX = (_spawnCounter % 3 - 1) * 4f;
-            var spawnPos = new FlightVector2(hull.Position.X + leadOffsetX, hull.Position.Z + (sideSign * laneEdgeOffsetZ));
+            _combat.GetSidePacing(side, warningSeconds, out float spawnOffsetZ, out float pacedWarning, out float speedMult);
+            float effectiveSpeed = threatSpeed * speedMult;
+            float speedLeadX = hull.Speed > 0.1f
+                ? Mathf.Clamp(hull.Speed * (pacedWarning + (spawnOffsetZ / Mathf.Max(1f, effectiveSpeed))) * 0.80f, 0f, 80f)
+                : 0f;
+            float leadOffsetX = ((_spawnCounter % 3 - 1) * 4f) + speedLeadX;
+            var spawnPos = new FlightVector2(hull.Position.X + leadOffsetX, hull.Position.Z + (sideSign * spawnOffsetZ));
             float diagonalX = kind == ThreatKind.Pirate ? -1.8f : 0f;
-            var velocity = new FlightVector2(diagonalX, -sideSign * threatSpeed);
+            var velocity = new FlightVector2(diagonalX, -sideSign * effectiveSpeed);
 
             _combat.SpawnSideThreat(
                 kind,
                 side,
                 spawnPos,
                 velocity,
-                warningSeconds,
-                lifetimeSeconds: (laneEdgeOffsetZ * 2.5f) / threatSpeed,
+                pacedWarning,
+                lifetimeSeconds: (spawnOffsetZ * 2.5f) / Mathf.Max(1f, effectiveSpeed),
                 hitPoints: threatHitPoints,
                 damage: threatDamage);
         }
@@ -269,14 +319,93 @@ namespace Game.Runtime
             }
 
             ShipFlightState hull = shipController.CurrentState;
+            float baseAheadX = hull.Speed > 0.5f ? 2f : 6f;
             _combat.TriggerAsteroidShower(
-                zoneCenterX: hull.Position.X + 8f,
+                zoneCenterX: hull.Position.X + baseAheadX,
                 zoneCenterZ: hull.Position.Z,
-                laneEdgeOffsetZ: laneEdgeOffsetZ,
+                laneEdgeOffsetZ: -1f, // Seçilen üst/alt kenara göre simülasyondaki asimetrik doğuş mesafesi kullanılır
                 hazardFactor: showerHazardFactor,
                 isShortcutRoute: showerShortcutDensity,
                 warningSeconds: warningSeconds,
-                asteroidSpeed: threatSpeed * 1.1f);
+                asteroidSpeed: threatSpeed * 1.1f,
+                trainSpeed: hull.Speed);
+        }
+
+        private void ComputeCameraOffscreenBounds()
+        {
+            float fallback = Mathf.Max(laneEdgeOffsetZ, CorridorCombatSimulation.DefaultLateralSpawnDistance);
+            _topVisibleOffsetZ = Mathf.Max(4f, fallback - spawnOffscreenMargin);
+            _bottomVisibleOffsetZ = Mathf.Max(4f, fallback - spawnOffscreenMargin);
+            _topOffscreenOffsetZ = fallback;
+            _bottomOffscreenOffsetZ = fallback;
+
+            Camera cam = mainCamera != null ? mainCamera : Camera.main;
+            if (cam != null)
+            {
+                float planeY = shipController != null ? shipController.FlightPlaneY : 0f;
+                float corridorZ = shipController != null ? shipController.CurrentState.Position.Z : 0f;
+                var flightPlane = new Plane(Vector3.up, new Vector3(0f, planeY, 0f));
+
+                bool hasTop = false;
+                bool hasBottom = false;
+                float maxTopZ = float.MinValue;
+                float minBottomZ = float.MaxValue;
+
+                // Üst ve alt görünür kenarların (sol, orta, sağ) koridor düzlemiyle kesişimi (0 GC)
+                for (int s = 0; s < 3; s++)
+                {
+                    float vx = s * 0.5f;
+                    Ray topRay = cam.ViewportPointToRay(new Vector3(vx, 1f, 0f));
+                    if (flightPlane.Raycast(topRay, out float topEnter) && topEnter > 0f)
+                    {
+                        float hitZ = topRay.GetPoint(topEnter).z;
+                        if (hitZ > maxTopZ) maxTopZ = hitZ;
+                        hasTop = true;
+                    }
+
+                    Ray bottomRay = cam.ViewportPointToRay(new Vector3(vx, 0f, 0f));
+                    if (flightPlane.Raycast(bottomRay, out float bottomEnter) && bottomEnter > 0f)
+                    {
+                        float hitZ = bottomRay.GetPoint(bottomEnter).z;
+                        if (hitZ < minBottomZ) minBottomZ = hitZ;
+                        hasBottom = true;
+                    }
+                }
+
+                if (hasTop)
+                {
+                    _topVisibleOffsetZ = Mathf.Max(2f, maxTopZ - corridorZ);
+                    _topOffscreenOffsetZ = Mathf.Max(4f, _topVisibleOffsetZ + spawnOffscreenMargin);
+                }
+
+                if (hasBottom)
+                {
+                    _bottomVisibleOffsetZ = Mathf.Max(2f, corridorZ - minBottomZ);
+                    _bottomOffscreenOffsetZ = Mathf.Max(4f, _bottomVisibleOffsetZ + spawnOffscreenMargin);
+                }
+            }
+
+            if (_combat != null)
+            {
+                _combat.SetLateralSpawnBounds(
+                    _topOffscreenOffsetZ,
+                    _bottomOffscreenOffsetZ,
+                    _topVisibleOffsetZ,
+                    _bottomVisibleOffsetZ);
+            }
+        }
+
+        private void OnDrawGizmosSelected()
+        {
+            float planeY = shipController != null ? shipController.FlightPlaneY : 0f;
+            float centerX = shipController != null ? shipController.transform.position.x : transform.position.x;
+            float centerZ = shipController != null ? shipController.transform.position.z : transform.position.z;
+            float topOffset = _topOffscreenOffsetZ > 0f ? _topOffscreenOffsetZ : Mathf.Max(laneEdgeOffsetZ, CorridorCombatSimulation.DefaultLateralSpawnDistance);
+            float bottomOffset = _bottomOffscreenOffsetZ > 0f ? _bottomOffscreenOffsetZ : Mathf.Max(laneEdgeOffsetZ, CorridorCombatSimulation.DefaultLateralSpawnDistance);
+
+            Gizmos.color = new Color(1f, 0.55f, 0.1f, 0.85f);
+            Gizmos.DrawLine(new Vector3(centerX - 30f, planeY, centerZ + topOffset), new Vector3(centerX + 30f, planeY, centerZ + topOffset));
+            Gizmos.DrawLine(new Vector3(centerX - 30f, planeY, centerZ - bottomOffset), new Vector3(centerX + 30f, planeY, centerZ - bottomOffset));
         }
 
         private void TryFocusThreatAtScreenPoint(Vector2 screenPoint)
@@ -301,7 +430,7 @@ namespace Game.Runtime
             for (int i = 0; i < _combat.MaxThreats; i++)
             {
                 ref readonly SideThreatState t = ref _combat.GetThreatSlot(i);
-                if (!t.IsActive)
+                if (!t.IsActive || t.IsPendingSpawnDelay)
                 {
                     continue;
                 }

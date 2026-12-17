@@ -313,8 +313,8 @@ namespace Game.Tests.EditMode
             safeCombat.AsteroidShowerWaveSpawned += _ => wavesSpawned++;
             safeCombat.AsteroidShowerEnded += () => endedCount++;
 
-            // İlk dalga Trigger içinde üretilmişti; kalan dalgalar ve yaşam süreleri boyunca ilerlet
-            for (int i = 0; i < 600 && safeCombat.IsAsteroidShowerActive; i++)
+            // İlk dalga Trigger içinde üretilmişti; kalan dalgalar ve ekran dışı yavaş geçiş süreleri boyunca ilerlet
+            for (int i = 0; i < 1400 && safeCombat.IsAsteroidShowerActive; i++)
             {
                 safeCombat.Step(chain, FixedDt);
             }
@@ -501,6 +501,449 @@ namespace Game.Tests.EditMode
             RunCycle(warmupChain, warmupCombat, wCryo, wFreight, wTurret); // JIT ısınması
             TestDelegate gcCheck = () => RunCycle(measureChain, measureCombat, mCryo, mFreight, mTurret);
             Assert.That(gcCheck, Is.Not.AllocatingGCMemory());
+        }
+
+        [Test]
+        public void AsteroidShower_SameSeedIsDeterministic_AndZeroSeedFallsBackToDefaultConstant()
+        {
+            // XorShift32 seed == 0 -> DefaultSeed (0x6D2B79F5u) doğrulaması
+            var zeroRng = new XorShift32(0u);
+            var defaultRng = new XorShift32(XorShift32.DefaultSeed);
+            Assert.That(zeroRng.State, Is.EqualTo(0x6D2B79F5u));
+            for (int i = 0; i < 8; i++)
+            {
+                Assert.That(zeroRng.NextUInt(), Is.EqualTo(defaultRng.NextUInt()));
+            }
+
+            // Aynı seed ile iki farklı simülasyon birebir aynı yağmur kümesini üretmelidir
+            var simA = new CorridorCombatSimulation(maxThreats: 48);
+            var simB = new CorridorCombatSimulation(maxThreats: 48);
+
+            const uint testSeed = 0x13579BDFu;
+            simA.TriggerAsteroidShower(zoneCenterX: 12f, zoneCenterZ: 0f, hazardFactor: 1.5f, isShortcutRoute: true, baseWaves: 2, baseAsteroidsPerWave: 4, seed: testSeed);
+            simB.TriggerAsteroidShower(zoneCenterX: 12f, zoneCenterZ: 0f, hazardFactor: 1.5f, isShortcutRoute: true, baseWaves: 2, baseAsteroidsPerWave: 4, seed: testSeed);
+
+            Assert.That(simA.HasActiveShowerCluster, Is.True);
+            Assert.That(simA.ActiveShowerClusterCenter.X, Is.EqualTo(12f).Within(1e-5f));
+            Assert.That(simA.ActiveShowerClusterCenter.Z, Is.EqualTo(0f).Within(1e-5f));
+            Assert.That(simA.ActiveShowerSide, Is.EqualTo(simB.ActiveShowerSide));
+            Assert.That(simA.ActiveThreatCount, Is.EqualTo(simB.ActiveThreatCount));
+            Assert.That(simA.ActiveThreatCount, Is.GreaterThan(0));
+
+            for (int i = 0; i < simA.MaxThreats; i++)
+            {
+                ref readonly SideThreatState a = ref simA.GetThreatSlot(i);
+                ref readonly SideThreatState b = ref simB.GetThreatSlot(i);
+                Assert.That(a.IsActive, Is.EqualTo(b.IsActive));
+                if (!a.IsActive)
+                {
+                    continue;
+                }
+
+                Assert.That(a.Side, Is.EqualTo(b.Side));
+                Assert.That(a.Position.X, Is.EqualTo(b.Position.X).Within(1e-5f));
+                Assert.That(a.Position.Z, Is.EqualTo(b.Position.Z).Within(1e-5f));
+                Assert.That(a.Velocity.X, Is.EqualTo(b.Velocity.X).Within(1e-5f));
+                Assert.That(a.Velocity.Z, Is.EqualTo(b.Velocity.Z).Within(1e-5f));
+                Assert.That(a.SpawnDelay, Is.EqualTo(b.SpawnDelay).Within(1e-5f));
+                Assert.That(a.SizeScale, Is.EqualTo(b.SizeScale).Within(1e-5f));
+                Assert.That(a.HitPoints, Is.EqualTo(b.HitPoints).Within(1e-5f));
+                Assert.That(a.HitRadius, Is.EqualTo(b.HitRadius).Within(1e-5f));
+            }
+        }
+
+        [Test]
+        public void AsteroidShower_SingleSideCluster_VariesOffsetDelaySpeedAngleSize_WithinBounds_AndZeroGC()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull(), initialHeadingRadians: MathF.PI * 0.5f);
+            var combat = new CorridorCombatSimulation(maxThreats: 64);
+
+            const float centerX = 20f;
+            const float halfWidth = 8f;
+            const float baseSpeed = 10f;
+            float effectiveHalfWidth = halfWidth * CorridorCombatSimulation.ShowerSpreadMultiplier;
+            float effectiveBaseSpeed = baseSpeed * CorridorCombatSimulation.ShowerSpeedScale;
+            const float maxAllowedAngleRad = 12f * (MathF.PI / 180f);
+
+            int inspectedCount = 0;
+            float minOffsetX = float.MaxValue, maxOffsetX = float.MinValue;
+            float minDelay = float.MaxValue, maxDelay = float.MinValue;
+            float minSpeed = float.MaxValue, maxSpeed = float.MinValue;
+            float minAngle = float.MaxValue, maxAngle = float.MinValue;
+            float minSize = float.MaxValue, maxSize = float.MinValue;
+            float minHp = float.MaxValue, maxHp = float.MinValue;
+
+            ThreatSide expectedSide = ThreatSide.Top;
+            bool sideCaptured = false;
+
+            combat.ThreatWarningStarted += t =>
+            {
+                if (t.Kind != ThreatKind.ShowerAsteroid)
+                {
+                    return;
+                }
+
+                if (!sideCaptured)
+                {
+                    expectedSide = t.Side;
+                    sideCaptured = true;
+                }
+
+                Assert.That(t.Side, Is.EqualTo(expectedSide), "Tek bir yağmur olayındaki tüm taşlar aynı yan yönden gelmelidir.");
+
+                float offsetX = t.Position.X - centerX;
+                Assert.That(MathF.Abs(offsetX), Is.LessThanOrEqualTo(effectiveHalfWidth + 1e-4f));
+
+                float speed = t.Velocity.Length;
+                Assert.That(speed, Is.InRange(effectiveBaseSpeed * 0.75f, effectiveBaseSpeed * 1.25f));
+
+                float angleRad = MathF.Atan2(t.Velocity.X, MathF.Abs(t.Velocity.Z));
+                Assert.That(MathF.Abs(angleRad), Is.LessThanOrEqualTo(maxAllowedAngleRad + 1e-4f));
+
+                Assert.That(t.SpawnDelay, Is.GreaterThanOrEqualTo(0f));
+                Assert.That(t.SizeScale, Is.InRange(0.65f, 1.45f));
+
+                if (offsetX < minOffsetX) minOffsetX = offsetX;
+                if (offsetX > maxOffsetX) maxOffsetX = offsetX;
+                if (t.SpawnDelay < minDelay) minDelay = t.SpawnDelay;
+                if (t.SpawnDelay > maxDelay) maxDelay = t.SpawnDelay;
+                if (speed < minSpeed) minSpeed = speed;
+                if (speed > maxSpeed) maxSpeed = speed;
+                if (angleRad < minAngle) minAngle = angleRad;
+                if (angleRad > maxAngle) maxAngle = angleRad;
+                if (t.SizeScale < minSize) minSize = t.SizeScale;
+                if (t.SizeScale > maxSize) maxSize = t.SizeScale;
+                if (t.HitPoints < minHp) minHp = t.HitPoints;
+                if (t.HitPoints > maxHp) maxHp = t.HitPoints;
+                inspectedCount++;
+            };
+
+            combat.TriggerAsteroidShower(
+                zoneCenterX: centerX,
+                zoneCenterZ: 0f,
+                laneEdgeOffsetZ: 14f,
+                hazardFactor: 1.2f,
+                isShortcutRoute: false,
+                baseWaves: 3,
+                baseAsteroidsPerWave: 5,
+                baseWaveGapSeconds: 1.5f,
+                warningSeconds: 0.6f,
+                asteroidSpeed: baseSpeed,
+                hitPoints: 40f,
+                damage: 30f,
+                zoneHalfWidth: halfWidth,
+                seed: 424242u);
+
+            Assert.That(combat.HasActiveShowerCluster, Is.True);
+            Assert.That(combat.ActiveShowerSide, Is.EqualTo(expectedSide));
+
+            // 3 dalganın tamamı üretilene kadar ilerlet
+            for (int i = 0; i < 200; i++)
+            {
+                combat.Step(chain, FixedDt);
+            }
+
+            Assert.That(inspectedCount, Is.EqualTo(15));
+            Assert.That(maxOffsetX - minOffsetX, Is.GreaterThan(2f), "OffsetX değerleri tekdüze olmamalı.");
+            Assert.That(maxDelay - minDelay, Is.GreaterThan(0.05f), "SpawnDelay değerleri çeşitlilik göstermeli.");
+            Assert.That(maxSpeed - minSpeed, Is.GreaterThan(0.5f), "SpeedJitter değerleri çeşitlilik göstermeli.");
+            Assert.That(maxAngle - minAngle, Is.GreaterThan(0.05f), "AngleJitter değerleri çeşitlilik göstermeli.");
+            Assert.That(maxSize - minSize, Is.GreaterThan(0.15f), "Boyut çeşitliliği olmalı.");
+            Assert.That(maxHp - minHp, Is.GreaterThan(5f), "Can (HP) çeşitliliği olmalı.");
+
+            // Zero-GC doğrulaması
+            var gcCombat = new CorridorCombatSimulation(maxThreats: 64);
+            TestDelegate clusterCycle = () =>
+            {
+                gcCombat.TriggerAsteroidShower(
+                    zoneCenterX: 15f,
+                    zoneCenterZ: 0f,
+                    hazardFactor: 1.5f,
+                    isShortcutRoute: true,
+                    baseWaves: 2,
+                    baseAsteroidsPerWave: 4,
+                    seed: 98765u);
+                _ = gcCombat.HasActiveShowerCluster;
+                _ = gcCombat.ActiveShowerClusterCenter;
+                for (int i = 0; i < 15; i++)
+                {
+                    gcCombat.Step(chain, FixedDt);
+                }
+
+                gcCombat.Clear();
+            };
+            clusterCycle(); // JIT ısınması
+            Assert.That(clusterCycle, Is.Not.AllocatingGCMemory());
+        }
+
+        [Test]
+        public void AsteroidCollision_SeparatesOverlap_DeflectsSmallerMore_DamagesAndFragmentsLargeAsteroid_ZeroGC()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull(), initialHeadingRadians: MathF.PI * 0.5f);
+
+            // 1. Pozisyon ayrıştırma + küçük taşın büyük taştan daha belirgin sekmesi
+            var bounceSim = new CorridorCombatSimulation(maxThreats: 16);
+            int smallId = bounceSim.SpawnSideThreat(
+                ThreatKind.ShowerAsteroid, ThreatSide.Top,
+                spawnPosition: new FlightVector2(10f, 8f),
+                velocity: new FlightVector2(1.5f, 0f),
+                warningSeconds: 0f, lifetimeSeconds: 10f, hitPoints: 100f, damage: 15f,
+                hitRadius: 0.8f, sizeScale: 0.65f);
+            int bigId = bounceSim.SpawnSideThreat(
+                ThreatKind.ShowerAsteroid, ThreatSide.Top,
+                spawnPosition: new FlightVector2(12.1f, 8f),
+                velocity: new FlightVector2(-1.5f, 0f),
+                warningSeconds: 0f, lifetimeSeconds: 10f, hitPoints: 100f, damage: 30f,
+                hitRadius: 1.4f, sizeScale: 1.45f);
+
+            bounceSim.Step(chain, FixedDt);
+
+            SideThreatState smallAfter = default;
+            SideThreatState bigAfter = default;
+            for (int i = 0; i < bounceSim.MaxThreats; i++)
+            {
+                ref readonly SideThreatState s = ref bounceSim.GetThreatSlot(i);
+                if (!s.IsActive) continue;
+                if (s.ThreatId == smallId) smallAfter = s;
+                if (s.ThreatId == bigId) bigAfter = s;
+            }
+
+            float separation = (bigAfter.Position - smallAfter.Position).Length;
+            Assert.That(separation, Is.GreaterThanOrEqualTo(smallAfter.HitRadius + bigAfter.HitRadius - 1e-4f),
+                "Çarpışan iki asteroid iç içe geçmemelidir.");
+
+            float smallDeltaVx = MathF.Abs(smallAfter.Velocity.X - 1.5f);
+            float bigDeltaVx = MathF.Abs(bigAfter.Velocity.X - (-1.5f));
+            Assert.That(smallAfter.Velocity.X, Is.LessThan(0f), "Küçük taş geri sekmelidir.");
+            Assert.That(smallDeltaVx, Is.GreaterThan(bigDeltaVx),
+                "Küçük taş büyük taştan daha belirgin hız/yön değişimi yaşamalıdır.");
+
+            // 2. Yüksek hızlı çarpışmada karşılıklı hasar ve büyük taşın (SizeScale >= 1.15) en fazla 2 tekrar bölünemez parçaya ayrılması
+            var shatterSim = new CorridorCombatSimulation(maxThreats: 16);
+            shatterSim.SpawnSideThreat(
+                ThreatKind.ShowerAsteroid, ThreatSide.Top,
+                spawnPosition: new FlightVector2(10f, 8f),
+                velocity: new FlightVector2(10f, 0f),
+                warningSeconds: 0f, lifetimeSeconds: 10f, hitPoints: 15f, damage: 35f,
+                hitRadius: 1.3f, sizeScale: 1.35f, canFragment: true);
+            int survivorId = shatterSim.SpawnSideThreat(
+                ThreatKind.SingleAsteroid, ThreatSide.Top,
+                spawnPosition: new FlightVector2(12.2f, 8f),
+                velocity: new FlightVector2(-10f, 0f),
+                warningSeconds: 0f, lifetimeSeconds: 10f, hitPoints: 200f, damage: 25f,
+                hitRadius: 1.0f, sizeScale: 1.0f, canFragment: false);
+
+            shatterSim.Step(chain, FixedDt);
+
+            int fragmentCount = 0;
+            float survivorHp = 200f;
+            for (int i = 0; i < shatterSim.MaxThreats; i++)
+            {
+                ref readonly SideThreatState s = ref shatterSim.GetThreatSlot(i);
+                if (!s.IsActive) continue;
+                if (s.ThreatId == survivorId)
+                {
+                    survivorHp = s.HitPoints;
+                }
+                else
+                {
+                    fragmentCount++;
+                    Assert.That(s.SizeScale, Is.EqualTo(0.55f).Within(1e-3f));
+                    Assert.That(s.CanFragment, Is.False, "Parçalanma sonucu oluşan küçük taşlar tekrar bölünmemelidir.");
+                }
+            }
+
+            Assert.That(survivorHp, Is.LessThan(200f), "Yüksek hızlı çarpışmada her iki taş da karşılıklı hasar almalıdır.");
+            Assert.That(fragmentCount, Is.EqualTo(2), "Büyük taş parçalandığında en fazla 2 küçük parçaya ayrılmalıdır.");
+
+            // 3. Zero-GC doğrulaması (çarpışma + ayrıştırma + sekme + hasar + 2 parçaya bölünme)
+            var gcSim = new CorridorCombatSimulation(maxThreats: 16);
+            TestDelegate collisionCycle = () =>
+            {
+                gcSim.SpawnSideThreat(
+                    ThreatKind.ShowerAsteroid, ThreatSide.Top,
+                    new FlightVector2(10f, 8f), new FlightVector2(10f, 0f),
+                    0f, 10f, 15f, 35f, 1.3f, 1.35f, 0f, canFragment: true);
+                gcSim.SpawnSideThreat(
+                    ThreatKind.SingleAsteroid, ThreatSide.Top,
+                    new FlightVector2(12.2f, 8f), new FlightVector2(-10f, 0f),
+                    0f, 10f, 200f, 25f, 1.0f, 1.0f, 0f, canFragment: false);
+                gcSim.Step(chain, FixedDt);
+                gcSim.Clear();
+            };
+            collisionCycle(); // JIT ısınması
+            Assert.That(collisionCycle, Is.Not.AllocatingGCMemory());
+        }
+
+        [Test]
+        public void OffscreenSlowShowerStone_CrossesCorridorWithoutEarlyCull_AndRespectsSpawnDelay_ZeroGC()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull(), initialHeadingRadians: MathF.PI * 0.5f);
+            var combat = new CorridorCombatSimulation(maxThreats: 16, lateralSpawnDistance: 32f);
+
+            Assert.That(combat.LateralSpawnDistance, Is.EqualTo(32f));
+            Assert.That(combat.MaxLateralCullDistance, Is.GreaterThanOrEqualTo(50f));
+
+            // 1. SpawnDelay > 0 iken taş çarpışmaya ve Attacking fazına erken girmemeli
+            int impacts = 0;
+            combat.ThreatImpactedModule += _ => impacts++;
+
+            // Kokpitin tam üzerinde bile olsa SpawnDelay bitmeden çarpışmamalı
+            int delayedId = combat.SpawnSideThreat(
+                ThreatKind.ShowerAsteroid,
+                ThreatSide.Top,
+                spawnPosition: new FlightVector2(0f, 0f),
+                velocity: new FlightVector2(0f, -4.5f),
+                warningSeconds: 0f,
+                lifetimeSeconds: 20f,
+                hitPoints: 40f,
+                damage: 20f,
+                hitRadius: 1.2f,
+                sizeScale: 1.3f,
+                spawnDelay: 0.5f);
+
+            for (int i = 0; i < 20; i++) // 0.40s < 0.50s
+            {
+                combat.Step(chain, FixedDt);
+            }
+
+            Assert.That(impacts, Is.EqualTo(0), "SpawnDelay bitmeden taş çarpışmaya girmemelidir.");
+            ref readonly SideThreatState delayedSlot = ref combat.GetThreatSlot(0);
+            Assert.That(delayedSlot.ThreatId, Is.EqualTo(delayedId));
+            Assert.That(delayedSlot.IsPendingSpawnDelay, Is.True);
+            Assert.That(delayedSlot.Phase, Is.EqualTo(ThreatPhase.Warning));
+            Assert.That(delayedSlot.Position.Z, Is.EqualTo(0f).Within(1e-5f));
+
+            // 2. Uzak ekran dışından (+32m) gelen yavaş taş (4.5 m/s) erken silinmeden koridoru (Z = 0) geçip -10m altına inebilmeli
+            combat.Clear();
+            combat.SpawnSideThreat(
+                ThreatKind.ShowerAsteroid,
+                ThreatSide.Top,
+                spawnPosition: new FlightVector2(18f, 32f), // gemiden uzakta, serbest geçiş
+                velocity: new FlightVector2(0f, -4.5f),
+                warningSeconds: 0.5f,
+                lifetimeSeconds: (32f * 2.4f) / 4.5f, // ~17.07s
+                hitPoints: 60f,
+                damage: 30f,
+                hitRadius: 1.3f,
+                sizeScale: 1.4f,
+                spawnDelay: 0.3f);
+
+            bool crossedZero = false;
+            float minZReached = float.MaxValue;
+            for (int i = 0; i < 600; i++) // 12.0s (0.5s uyarı + 11.5s * 4.5 = 51.75m yol -> Z ≈ -19.75)
+            {
+                combat.Step(chain, FixedDt);
+                ref readonly SideThreatState s = ref combat.GetThreatSlot(0);
+                if (s.IsActive)
+                {
+                    if (s.Position.Z < minZReached) minZReached = s.Position.Z;
+                    if (s.Position.Z <= 0f) crossedZero = true;
+                }
+            }
+
+            Assert.That(crossedZero, Is.True, "Uzaktan doğan yavaş yağmur taşı erken silinmeden koridor merkezini geçmelidir.");
+            Assert.That(minZReached, Is.LessThan(-10f), "Taş koridorun karşı tarafına kadar kesintisiz akmalıdır.");
+
+            // 3. trainSpeed dinamik önleme payı (lead) ve Zero-GC doğrulaması
+            combat.Clear();
+            combat.SetLateralSpawnDistance(30f);
+            combat.TriggerAsteroidShower(zoneCenterX: 10f, zoneCenterZ: 0f, hazardFactor: 1.2f, isShortcutRoute: false, baseWaves: 1, baseAsteroidsPerWave: 3, seed: 777u, trainSpeed: 12f);
+            Assert.That(combat.ActiveShowerClusterCenter.X, Is.GreaterThan(30f).And.LessThanOrEqualTo(130f));
+            combat.Clear();
+
+            TestDelegate offscreenCycle = () =>
+            {
+                combat.SetLateralSpawnDistance(30f);
+                combat.TriggerAsteroidShower(zoneCenterX: 10f, zoneCenterZ: 0f, hazardFactor: 1.2f, isShortcutRoute: false, baseWaves: 1, baseAsteroidsPerWave: 3, seed: 777u, trainSpeed: 12f);
+                for (int i = 0; i < 10; i++)
+                {
+                    combat.Step(chain, FixedDt);
+                }
+
+                combat.Clear();
+            };
+            offscreenCycle();
+            Assert.That(offscreenCycle, Is.Not.AllocatingGCMemory());
+        }
+
+        [Test]
+        public void AsteroidShower_DynamicInterceptionLead_AlignsClusterWithMovingTrain()
+        {
+            var combat = new CorridorCombatSimulation(maxThreats: 32, lateralSpawnDistance: 24f);
+            const float trainSpeed = 14f;
+            const float baseAsteroidSpeed = 10f;
+            const float warning = 1.0f;
+
+            combat.TriggerAsteroidShower(
+                zoneCenterX: 0f,
+                zoneCenterZ: 0f,
+                laneEdgeOffsetZ: 24f,
+                hazardFactor: 1.0f,
+                isShortcutRoute: false,
+                baseWaves: 2,
+                baseAsteroidsPerWave: 4,
+                baseWaveGapSeconds: 2.0f,
+                warningSeconds: warning,
+                asteroidSpeed: baseAsteroidSpeed,
+                seed: 12345u,
+                trainSpeed: trainSpeed);
+
+            AsteroidShowerState shower = combat.CurrentShower;
+            float avgDelay = MathF.Min(0.6f, shower.WaveGapSeconds * 0.35f) * 0.5f;
+            float eta = shower.WarningSeconds + avgDelay + (shower.LaneEdgeOffsetZ / shower.AsteroidSpeed);
+            float trainXAtArrival = trainSpeed * eta;
+
+            // Sabit hızda giden tren yağmurun ortalama varış anında küme merkezinin içine denk gelmelidir
+            float diff = MathF.Abs(combat.ActiveShowerClusterCenter.X - trainXAtArrival);
+            Assert.That(diff, Is.LessThanOrEqualTo(shower.ZoneHalfWidth),
+                "Dinamik +X önleme payı hareket eden trenin yağmur kümesini geçip gitmesini önlemelidir.");
+        }
+
+        [Test]
+        public void AsymmetricCameraBounds_EqualizesTopAndBottomReactionTimes_AndAllocatesZeroGC()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull(), initialHeadingRadians: MathF.PI * 0.5f);
+            var combat = new CorridorCombatSimulation(maxThreats: 32);
+
+            // Asimetrik izometrik kadraj: üst görünür alan geniş (+22m), alt görünür alan dar (-8m)
+            combat.SetLateralSpawnBounds(topSpawnZ: 24f, bottomSpawnZ: 10f, topVisibleZ: 22f, bottomVisibleZ: 8f);
+            Assert.That(combat.TopSpawnDistance, Is.EqualTo(24f));
+            Assert.That(combat.BottomSpawnDistance, Is.EqualTo(10f));
+            Assert.That(combat.MaxLateralCullDistance, Is.GreaterThanOrEqualTo(42f));
+
+            combat.GetSidePacing(ThreatSide.Top, baseWarningSeconds: 1.2f, out float topSpawn, out float topWarning, out float topSpeedMult);
+            combat.GetSidePacing(ThreatSide.Bottom, baseWarningSeconds: 1.2f, out float bottomSpawn, out float bottomWarning, out float bottomSpeedMult);
+
+            Assert.That(bottomWarning, Is.GreaterThan(topWarning), "Dar alt kenar daha uzun ön uyarı süresi almalıdır.");
+            Assert.That(topSpeedMult, Is.GreaterThan(1.2f), "Geniş üst kenar daha yüksek hız çarpanı almalıdır.");
+            Assert.That(bottomSpeedMult, Is.LessThan(0.85f), "Dar alt kenar daha düşük hız çarpanı almalıdır.");
+
+            const float baseSpeed = 7.5f;
+            float topReaction = topWarning + (topSpawn / (baseSpeed * topSpeedMult));
+            float bottomReaction = bottomWarning + (bottomSpawn / (baseSpeed * bottomSpeedMult));
+
+            Assert.That(topReaction, Is.InRange(2.8f, 4.2f));
+            Assert.That(bottomReaction, Is.InRange(2.8f, 4.2f));
+            Assert.That(MathF.Abs(topReaction - bottomReaction), Is.LessThan(0.75f),
+                "Üst ve alt kenar efektif tepki süreleri birbirine yakın olmalıdır.");
+
+            // Zero-GC doğrulaması
+            TestDelegate asymmetricCycle = () =>
+            {
+                combat.SetLateralSpawnBounds(24f, 10f, 22f, 8f);
+                combat.GetSidePacing(ThreatSide.Top, 1.2f, out _, out _, out _);
+                combat.GetSidePacing(ThreatSide.Bottom, 1.2f, out _, out _, out _);
+                combat.TriggerAsteroidShower(0f, 0f, laneEdgeOffsetZ: -1f, hazardFactor: 1.2f, isShortcutRoute: false, baseWaves: 1, baseAsteroidsPerWave: 3, seed: 555u, trainSpeed: 10f);
+                for (int i = 0; i < 10; i++)
+                {
+                    combat.Step(chain, FixedDt);
+                }
+
+                combat.Clear();
+            };
+            asymmetricCycle();
+            Assert.That(asymmetricCycle, Is.Not.AllocatingGCMemory());
         }
     }
 }

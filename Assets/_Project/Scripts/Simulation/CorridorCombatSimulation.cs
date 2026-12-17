@@ -44,8 +44,15 @@ namespace Game.Simulation
         public float MaxHitPoints;
         public float Damage;
         public float HitRadius;
+        public float SizeScale;
+        public float SpawnDelay;
+        public float SpawnDelayRemaining;
+        public bool CanFragment;
 
         public bool IsActive => Phase != ThreatPhase.Inactive;
+
+        /// <summary><c>SpawnDelay</c> henüz dolmadıysa <c>true</c> (çarpışmaya ve görsele girmez). O(1).</summary>
+        public bool IsPendingSpawnDelay => Phase == ThreatPhase.Warning && SpawnDelayRemaining > 0f;
     }
 
     /// <summary>
@@ -70,6 +77,8 @@ namespace Game.Simulation
         public float Damage;
         public float HazardFactor;
         public bool IsShortcutRoute;
+        public ThreatSide Side;
+        public uint Seed;
     }
 
     /// <summary>Bir taret vagonunun ateşleme olayı verisi. Katman: <c>Game.Simulation</c> (saf C#). O(1), 0 GC.</summary>
@@ -134,6 +143,43 @@ namespace Game.Simulation
     /// </summary>
     public sealed class CorridorCombatSimulation
     {
+        /// <summary>Kamera yokken veya mesafe verilmediğinde kullanılan güvenli ekran dışı doğuş mesafesi.</summary>
+        public const float DefaultLateralSpawnDistance = 28f;
+
+        /// <summary>Asteroid yağmuru <c>OffsetX</c> yayılım çarpanı (~1.8x daha geniş koridor bandı).</summary>
+        public const float ShowerSpreadMultiplier = 1.8f;
+
+        /// <summary>Asteroid yağmuru taban hız çarpanı (~%85 canlı ve okunabilir akış).</summary>
+        public const float ShowerSpeedScale = 0.85f;
+
+        /// <summary>Asimetrik kamerada üst (+Z, geniş görüş) tehdit hız çarpanı.</summary>
+        public const float AsymmetricTopSpeedScale = 1.30f;
+
+        /// <summary>Asimetrik kamerada alt (-Z, dar görüş) tehdit hız çarpanı.</summary>
+        public const float AsymmetricBottomSpeedScale = 0.78f;
+
+        /// <summary>Asimetrik kamerada üst (+Z) ön uyarı süresi (sn).</summary>
+        public const float AsymmetricTopWarningSeconds = 0.90f;
+
+        /// <summary>Asimetrik kamerada alt (-Z) ön uyarı süresi (sn).</summary>
+        public const float AsymmetricBottomWarningSeconds = 2.15f;
+
+        /// <summary>Büyük asteroidlerin çarpışmayla parçalanması için minimum ölçek eşiği.</summary>
+        public const float FragmentationMinSizeScale = 1.15f;
+
+        /// <summary>Karşılıklı çarpışma hasarı için minimum göreli yaklaşma hızı eşiği.</summary>
+        public const float CollisionDamageSpeedThreshold = 2.5f;
+
+        private const float CollisionDamagePerSpeed = 4.5f;
+        private const float CollisionRestitution = 0.85f;
+        private const float FragmentSizeScale = 0.55f;
+        private const float FragmentHitRadius = 0.65f;
+        private const float MaxThreatLifetimeSeconds = 30f;
+        private const float MaxHorizontalCullDistance = 150f;
+        private const float LateralCullMargin = 18f;
+        private const float MaxTrainSpeedLeadX = 120f;
+        private const float TrainSpeedLeadFactor = 0.90f;
+
         private struct DetachedCollisionTarget
         {
             public int SlotIndex;
@@ -149,8 +195,14 @@ namespace Game.Simulation
         private readonly float _turretRange;
         private readonly float _turretDamage;
         private readonly float _turretFireInterval;
+        private float _topSpawnDistance;
+        private float _bottomSpawnDistance;
+        private float _topVisibleDistance;
+        private float _bottomVisibleDistance;
 
         private AsteroidShowerState _shower;
+        private XorShift32 _showerRng;
+        private uint _showerSeedCounter = 1u;
         private int _detachedTargetCount;
         private bool _detachedBufferSyncedExternally;
         private int _activeThreatCount;
@@ -186,7 +238,8 @@ namespace Game.Simulation
             float turretRange = 7.0f,
             float turretDamage = 25f,
             float turretFireInterval = 0.5f,
-            int initialModuleCapacity = 32)
+            int initialModuleCapacity = 32,
+            float lateralSpawnDistance = DefaultLateralSpawnDistance)
         {
             if (maxThreats <= 0)
             {
@@ -208,12 +261,115 @@ namespace Game.Simulation
                 throw new ArgumentOutOfRangeException(nameof(turretFireInterval), turretFireInterval, "Atış aralığı pozitif olmalıdır.");
             }
 
+            if (lateralSpawnDistance < 4f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(lateralSpawnDistance), lateralSpawnDistance, "Yan doğuş mesafesi en az 4 olmalıdır.");
+            }
+
             _threats = new SideThreatState[maxThreats];
             _detachedTargets = new DetachedCollisionTarget[64];
             _turretCooldownsByModuleId = new float[initialModuleCapacity > 0 ? initialModuleCapacity : 16];
+            _showerRng = new XorShift32(XorShift32.DefaultSeed);
             _turretRange = turretRange;
             _turretDamage = turretDamage;
             _turretFireInterval = turretFireInterval;
+            SetLateralSpawnDistance(lateralSpawnDistance);
+        }
+
+        /// <summary>Üst (+Z) ekran dışı doğuş mesafesi. O(1).</summary>
+        public float TopSpawnDistance => _topSpawnDistance;
+
+        /// <summary>Alt (-Z) ekran dışı doğuş mesafesi. O(1).</summary>
+        public float BottomSpawnDistance => _bottomSpawnDistance;
+
+        /// <summary>Üst (+Z) görünür kamera mesafesi. O(1).</summary>
+        public float TopVisibleDistance => _topVisibleDistance;
+
+        /// <summary>Alt (-Z) görünür kamera mesafesi. O(1).</summary>
+        public float BottomVisibleDistance => _bottomVisibleDistance;
+
+        /// <summary>Tehditlerin koridor eksenine dik (+Z/-Z) azami ekran dışı doğuş mesafesi. O(1).</summary>
+        public float LateralSpawnDistance => MathF.Max(_topSpawnDistance, _bottomSpawnDistance);
+
+        /// <summary>Aktif doğuş mesafelerine göre güvenli yan temizleme (cull) sınırı. O(1).</summary>
+        public float MaxLateralCullDistance
+        {
+            get
+            {
+                float maxSpawn = LateralSpawnDistance;
+                if (_shower.IsActive && _shower.LaneEdgeOffsetZ > maxSpawn)
+                {
+                    maxSpawn = _shower.LaneEdgeOffsetZ;
+                }
+
+                return MathF.Max(45f, maxSpawn + LateralCullMargin);
+            }
+        }
+
+        /// <summary>Üst ve alt kenar için simetrik ekran dışı doğuş mesafesi ayarlar. O(1), 0 GC.</summary>
+        public void SetLateralSpawnDistance(float distance)
+        {
+            if (distance < 4f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(distance), distance, "Yan doğuş mesafesi en az 4 olmalıdır.");
+            }
+
+            float visible = MathF.Max(1f, distance - 2f);
+            SetLateralSpawnBounds(distance, distance, visible, visible);
+        }
+
+        /// <summary>
+        /// Asimetrik izometrik kamera kadrajı için üst (+Z) ve alt (-Z) doğuş/görünür mesafelerini ayrı ayrı ayarlar.
+        /// O(1), 0 GC.
+        /// </summary>
+        public void SetLateralSpawnBounds(float topSpawnZ, float bottomSpawnZ, float topVisibleZ, float bottomVisibleZ)
+        {
+            if (topSpawnZ < 4f || bottomSpawnZ < 4f || topVisibleZ <= 0f || bottomVisibleZ <= 0f)
+            {
+                throw new ArgumentOutOfRangeException("Üst/alt doğuş ve görünür mesafe sınırları geçersiz.");
+            }
+
+            _topSpawnDistance = topSpawnZ;
+            _bottomSpawnDistance = bottomSpawnZ;
+            _topVisibleDistance = topVisibleZ;
+            _bottomVisibleDistance = bottomVisibleZ;
+        }
+
+        /// <summary>
+        /// Verilen yan kenar (<see cref="ThreatSide.Top"/> veya <see cref="ThreatSide.Bottom"/>) için asimetrik kamera
+        /// kadrajına göre dengelenmiş doğuş mesafesi, ön uyarı süresi ve hız çarpanını döndürür. O(1), 0 GC.
+        /// </summary>
+        public void GetSidePacing(
+            ThreatSide side,
+            float baseWarningSeconds,
+            out float spawnDistance,
+            out float pacedWarningSeconds,
+            out float speedMultiplier)
+        {
+            spawnDistance = side == ThreatSide.Top ? _topSpawnDistance : _bottomSpawnDistance;
+
+            bool isAsymmetric = _topVisibleDistance > (_bottomVisibleDistance + 1f);
+            if (!isAsymmetric)
+            {
+                pacedWarningSeconds = baseWarningSeconds;
+                speedMultiplier = 1f;
+                return;
+            }
+
+            if (side == ThreatSide.Top)
+            {
+                // Geniş görünür üst alan: kısa ön uyarı + daha hızlı yaklaşma
+                pacedWarningSeconds = baseWarningSeconds > 0f
+                    ? MathF.Min(baseWarningSeconds, AsymmetricTopWarningSeconds)
+                    : AsymmetricTopWarningSeconds;
+                speedMultiplier = AsymmetricTopSpeedScale;
+            }
+            else
+            {
+                // Dar görünür alt alan: uzun ekran kenarı uyarısı + daha yavaş yaklaşma
+                pacedWarningSeconds = MathF.Max(baseWarningSeconds, AsymmetricBottomWarningSeconds);
+                speedMultiplier = AsymmetricBottomSpeedScale;
+            }
         }
 
         /// <summary>
@@ -268,6 +424,17 @@ namespace Game.Simulation
         /// <summary>Şu anda çok dalgalı bir Asteroid Yağmuru aktifse <c>true</c>. O(1).</summary>
         public bool IsAsteroidShowerActive => _shower.IsActive;
 
+        /// <summary>Ekran dışı gösterge için sahada aktif bir asteroid yağmuru kümesi varsa <c>true</c>. O(1), 0 GC.</summary>
+        public bool HasActiveShowerCluster => _shower.IsActive;
+
+        /// <summary>Aktif asteroid yağmuru kümesinin merkez koordinatı (aktif değilse <see cref="FlightVector2.Zero"/>). O(1), 0 GC.</summary>
+        public FlightVector2 ActiveShowerClusterCenter => _shower.IsActive
+            ? new FlightVector2(_shower.ZoneCenterX, _shower.ZoneCenterZ)
+            : FlightVector2.Zero;
+
+        /// <summary>Aktif asteroid yağmuru olayının tekil geliş yönü (<c>+Z</c> / <c>-Z</c>). O(1), 0 GC.</summary>
+        public ThreatSide ActiveShowerSide => _shower.Side;
+
         /// <summary>Dizi indeksindeki tehdit durumunu salt-okunur referans olarak döndürür. O(1), 0 GC.</summary>
         public ref readonly SideThreatState GetThreatSlot(int index) => ref _threats[index];
 
@@ -284,9 +451,12 @@ namespace Game.Simulation
             float lifetimeSeconds,
             float hitPoints,
             float damage,
-            float hitRadius = 1.2f)
+            float hitRadius = 1.2f,
+            float sizeScale = 1f,
+            float spawnDelay = 0f,
+            bool canFragment = true)
         {
-            if (warningSeconds < 0f || lifetimeSeconds <= 0f || hitPoints <= 0f || damage < 0f || hitRadius <= 0f)
+            if (warningSeconds < 0f || lifetimeSeconds <= 0f || hitPoints <= 0f || damage < 0f || hitRadius <= 0f || sizeScale <= 0f || spawnDelay < 0f)
             {
                 throw new ArgumentOutOfRangeException("Yan tehdit parametreleri geçersiz.");
             }
@@ -307,7 +477,9 @@ namespace Game.Simulation
             }
 
             int id = _nextThreatId++;
-            ThreatPhase initialPhase = warningSeconds > 0f ? ThreatPhase.Warning : ThreatPhase.Attacking;
+            float effectiveWarning = MathF.Max(warningSeconds, spawnDelay);
+            ThreatPhase initialPhase = effectiveWarning > 0f ? ThreatPhase.Warning : ThreatPhase.Attacking;
+            bool isAsteroid = kind == ThreatKind.SingleAsteroid || kind == ThreatKind.ShowerAsteroid;
             var state = new SideThreatState
             {
                 ThreatId = id,
@@ -316,12 +488,16 @@ namespace Game.Simulation
                 Phase = initialPhase,
                 Position = spawnPosition,
                 Velocity = velocity,
-                WarningRemaining = warningSeconds,
-                RemainingLifetime = lifetimeSeconds,
+                WarningRemaining = effectiveWarning,
+                RemainingLifetime = MathF.Min(lifetimeSeconds, MaxThreatLifetimeSeconds),
                 HitPoints = hitPoints,
                 MaxHitPoints = hitPoints,
                 Damage = damage,
                 HitRadius = hitRadius,
+                SizeScale = sizeScale,
+                SpawnDelay = spawnDelay,
+                SpawnDelayRemaining = spawnDelay,
+                CanFragment = canFragment && isAsteroid && sizeScale >= FragmentationMinSizeScale,
             };
 
             _threats[freeIndex] = state;
@@ -350,7 +526,7 @@ namespace Game.Simulation
         public bool TriggerAsteroidShower(
             float zoneCenterX,
             float zoneCenterZ,
-            float laneEdgeOffsetZ = 14f,
+            float laneEdgeOffsetZ = -1f,
             float hazardFactor = 1f,
             bool isShortcutRoute = false,
             int baseWaves = 3,
@@ -360,12 +536,26 @@ namespace Game.Simulation
             float asteroidSpeed = 8.5f,
             float hitPoints = 40f,
             float damage = 35f,
-            float zoneHalfWidth = 8f)
+            float zoneHalfWidth = 8f,
+            uint seed = 0u,
+            float trainSpeed = 0f)
         {
             if (hazardFactor < 1f || baseWaves <= 0 || baseAsteroidsPerWave <= 0 || baseWaveGapSeconds <= 0f || asteroidSpeed <= 0f)
             {
                 throw new ArgumentOutOfRangeException("Asteroid yağmuru parametreleri geçersiz.");
             }
+
+            uint resolvedSeed = seed != 0u
+                ? seed
+                : (XorShift32.DefaultSeed ^ (_showerSeedCounter++ * 0x9E3779B9u));
+            _showerRng = new XorShift32(resolvedSeed);
+
+            // Her yağmur olayı için tek bir yan yön (+Z veya -Z) seçilir
+            ThreatSide showerSide = _showerRng.NextBool() ? ThreatSide.Top : ThreatSide.Bottom;
+
+            // Asimetrik kamera kadrajına göre üst/alt doğuş mesafesi, uyarı süresi ve hız çarpanı
+            GetSidePacing(showerSide, warningSeconds, out float sideSpawnDist, out float effectiveWarningSeconds, out float sideSpeedMult);
+            float effectiveLaneOffsetZ = laneEdgeOffsetZ > 0f ? laneEdgeOffsetZ : sideSpawnDist;
 
             // Kestirme rotalarda ve yüksek HazardFactor'da dalga sayısı ve yoğunluğu artar, boşluk daralır
             int extraWaves = (isShortcutRoute ? 2 : 0) + (int)MathF.Floor(hazardFactor - 1f);
@@ -374,24 +564,41 @@ namespace Game.Simulation
             float gapScale = isShortcutRoute ? 0.75f : 1f;
             float waveGap = MathF.Max(0.8f, (baseWaveGapSeconds * gapScale) / MathF.Sqrt(hazardFactor));
 
+            float effectiveBaseSpeed = asteroidSpeed * ShowerSpeedScale * sideSpeedMult;
+
+            // Dinamik +X önleme payı: sabit hızla giden trenin yağmur kümesinden kaçıp gitmesini önler
+            float leadX = 0f;
+            if (trainSpeed > 0.1f)
+            {
+                float avgSpawnDelay = MathF.Min(0.6f, waveGap * 0.35f) * 0.5f;
+                float showerEta = effectiveWarningSeconds + avgSpawnDelay + (effectiveLaneOffsetZ / MathF.Max(1f, effectiveBaseSpeed));
+                leadX = trainSpeed * showerEta * TrainSpeedLeadFactor;
+                if (leadX > MaxTrainSpeedLeadX)
+                {
+                    leadX = MaxTrainSpeedLeadX;
+                }
+            }
+
             _shower = new AsteroidShowerState
             {
                 IsActive = true,
-                ZoneCenterX = zoneCenterX,
+                ZoneCenterX = zoneCenterX + leadX,
                 ZoneCenterZ = zoneCenterZ,
-                LaneEdgeOffsetZ = laneEdgeOffsetZ,
-                ZoneHalfWidth = zoneHalfWidth,
+                LaneEdgeOffsetZ = effectiveLaneOffsetZ,
+                ZoneHalfWidth = zoneHalfWidth * ShowerSpreadMultiplier,
                 TotalWaves = totalWaves,
                 WavesSpawned = 0,
                 AsteroidsPerWave = asteroidsPerWave,
                 WaveGapSeconds = waveGap,
                 WaveTimer = waveGap,
-                WarningSeconds = warningSeconds,
-                AsteroidSpeed = asteroidSpeed,
+                WarningSeconds = effectiveWarningSeconds,
+                AsteroidSpeed = effectiveBaseSpeed,
                 HitPoints = hitPoints,
                 Damage = damage,
                 HazardFactor = hazardFactor,
                 IsShortcutRoute = isShortcutRoute,
+                Side = showerSide,
+                Seed = resolvedSeed,
             };
 
             AsteroidShowerStarted?.Invoke(_shower);
@@ -514,6 +721,8 @@ namespace Game.Simulation
             StepAsteroidShower(deltaTime);
 
             // 1. Yan tehdit fazları, doğrusal hareket ve vagon çarpışma kontrolü
+            FlightVector2 hullPos = chain.Hull.Value.Position;
+            float lateralCull = MaxLateralCullDistance;
             for (int i = 0; i < _threats.Length; i++)
             {
                 ref SideThreatState threat = ref _threats[i];
@@ -524,10 +733,20 @@ namespace Game.Simulation
 
                 if (threat.Phase == ThreatPhase.Warning)
                 {
+                    if (threat.SpawnDelayRemaining > 0f)
+                    {
+                        threat.SpawnDelayRemaining -= deltaTime;
+                        if (threat.SpawnDelayRemaining < 0f)
+                        {
+                            threat.SpawnDelayRemaining = 0f;
+                        }
+                    }
+
                     threat.WarningRemaining -= deltaTime;
                     if (threat.WarningRemaining <= 0f)
                     {
                         threat.WarningRemaining = 0f;
+                        threat.SpawnDelayRemaining = 0f;
                         threat.Phase = ThreatPhase.Attacking;
                         ThreatLaunched?.Invoke(threat);
                     }
@@ -546,11 +765,16 @@ namespace Game.Simulation
                     continue;
                 }
 
-                if (threat.RemainingLifetime <= 0f)
+                bool outOfBounds = MathF.Abs(threat.Position.X - hullPos.X) > MaxHorizontalCullDistance
+                    || MathF.Abs(threat.Position.Z - hullPos.Z) > lateralCull;
+                if (threat.RemainingLifetime <= 0f || outOfBounds)
                 {
                     DeactivateThreat(i);
                 }
             }
+
+            // 1b. Aktif asteroid–asteroid çarpışma, pozisyon ayrıştırma, esnek sekme ve parçalanma (O(n²), 0 GC)
+            ResolveAsteroidCollisions();
 
             // 2. Bağlı taret vagonlarının kendi konumu merkezli sınırlı yarıçaplı savunma ateşlemesi (> %30 aktif olmalı)
             for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
@@ -636,33 +860,289 @@ namespace Game.Simulation
 
         private void SpawnNextShowerWave()
         {
+            const float maxAngleJitterRadians = 10f * (MathF.PI / 180f); // ±10° dar çapraz akış
+            const float spawnSeparationPadding = 0.45f;
+            const int maxPlacementAttempts = 8;
+
             int waveNumber = ++_shower.WavesSpawned;
-            ThreatSide side = (waveNumber % 2 == 1) ? ThreatSide.Top : ThreatSide.Bottom;
+            ThreatSide side = _shower.Side;
             float sideSign = side == ThreatSide.Top ? 1f : -1f;
-            float lifetime = (_shower.LaneEdgeOffsetZ * 2.4f) / _shower.AsteroidSpeed;
+            float maxDelay = MathF.Min(0.6f, _shower.WaveGapSeconds * 0.35f);
             int count = _shower.AsteroidsPerWave;
 
             for (int i = 0; i < count; i++)
             {
-                float t = count == 1 ? 0f : (((float)i / (count - 1)) * 2f) - 1f;
-                float x = _shower.ZoneCenterX + (t * _shower.ZoneHalfWidth);
+                // 1. Düzensiz kısa SpawnDelay (duvar yerine bulut/sürü akışı)
+                float spawnDelay = _showerRng.NextRange(0f, maxDelay);
+
+                // 2. Boyut ve can (HP) çeşitliliği: küçük-hızlı çakıllar ile büyük-dayanıklı kayalar
+                float sizeRoll = _showerRng.NextFloat01();
+                float sizeScale = 0.65f + (sizeRoll * 0.80f); // [0.65, 1.45]
+                float stoneHp = _shower.HitPoints * (0.55f + (sizeRoll * 1.15f));
+                float stoneDamage = _shower.Damage * (0.75f + (sizeRoll * 0.50f));
+                float hitRadius = 1.2f * (0.70f + (sizeRoll * 0.55f));
+
+                // 3. Merkez yoğunluklu geniş OffsetX + doğuşta çakışma ayrıştırması (rA + rB + güvenlik payı)
                 float z = _shower.ZoneCenterZ + (sideSign * _shower.LaneEdgeOffsetZ);
+                float x = _shower.ZoneCenterX + (_showerRng.NextCenteredTriangular() * _shower.ZoneHalfWidth);
+                float effectiveWarning = _shower.WarningSeconds + spawnDelay;
+
+                bool overlaps = HasSpawnOverlap(x, z, hitRadius, effectiveWarning, spawnSeparationPadding);
+                for (int attempt = 1; overlaps && attempt < maxPlacementAttempts; attempt++)
+                {
+                    x = _shower.ZoneCenterX + (_showerRng.NextCenteredTriangular() * _shower.ZoneHalfWidth);
+                    overlaps = HasSpawnOverlap(x, z, hitRadius, effectiveWarning, spawnSeparationPadding);
+                }
+
+                if (overlaps)
+                {
+                    // Yine yer bulunamazsa gecikmeyi hafifçe artırarak üst üste doğmayı engelle
+                    spawnDelay += 0.40f;
+                    effectiveWarning = _shower.WarningSeconds + spawnDelay;
+                }
+
+                // 4. Ana küme hızına göre ±%15–25 SpeedJitter (küçük taşlar biraz daha hızlı eğilimli)
+                float sizeSpeedBias = (0.5f - sizeRoll) * 0.14f;
+                float speedMult = 1f + sizeSpeedBias + _showerRng.NextRange(-0.15f, 0.15f);
+                if (speedMult < 0.78f)
+                {
+                    speedMult = 0.78f;
+                }
+                else if (speedMult > 1.22f)
+                {
+                    speedMult = 1.22f;
+                }
+
+                float stoneSpeed = _shower.AsteroidSpeed * speedMult;
+
+                // 5. Dar ±10° AngleJitter (çapraz akış hız bileşeni)
+                float angleJitter = _showerRng.NextRange(-maxAngleJitterRadians, maxAngleJitterRadians);
+                float vx = MathF.Sin(angleJitter) * stoneSpeed;
+                float vz = -sideSign * MathF.Cos(angleJitter) * stoneSpeed;
+
+                float lifetime = MathF.Min(MaxThreatLifetimeSeconds, (_shower.LaneEdgeOffsetZ * 2.4f) / MathF.Max(1f, MathF.Abs(vz)));
                 var spawnPos = new FlightVector2(x, z);
-                var velocity = new FlightVector2(0f, -sideSign * _shower.AsteroidSpeed);
+                var velocity = new FlightVector2(vx, vz);
 
                 SpawnSideThreat(
                     ThreatKind.ShowerAsteroid,
                     side,
                     spawnPos,
                     velocity,
-                    _shower.WarningSeconds,
+                    effectiveWarning,
                     lifetime,
-                    _shower.HitPoints,
-                    _shower.Damage);
+                    stoneHp,
+                    stoneDamage,
+                    hitRadius,
+                    sizeScale,
+                    spawnDelay,
+                    canFragment: sizeScale >= FragmentationMinSizeScale);
             }
 
             AsteroidShowerWaveSpawned?.Invoke(waveNumber);
         }
+
+        private bool HasSpawnOverlap(float x, float z, float radius, float effectiveWarning, float padding)
+        {
+            for (int i = 0; i < _threats.Length; i++)
+            {
+                ref readonly SideThreatState other = ref _threats[i];
+                if (!other.IsActive || !IsAsteroidKind(other.Kind))
+                {
+                    continue;
+                }
+
+                // Farklı zamanlarda fırlatılacak bekleyen taşlar üst üste binmez
+                if (other.Phase == ThreatPhase.Warning && MathF.Abs(other.WarningRemaining - effectiveWarning) >= 0.35f)
+                {
+                    continue;
+                }
+
+                float minDist = radius + other.HitRadius + padding;
+                float dx = x - other.Position.X;
+                float dz = z - other.Position.Z;
+                if ((dx * dx) + (dz * dz) < (minDist * minDist))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void ResolveAsteroidCollisions()
+        {
+            int len = _threats.Length;
+            for (int i = 0; i < len; i++)
+            {
+                if (_threats[i].Phase != ThreatPhase.Attacking || !IsAsteroidKind(_threats[i].Kind))
+                {
+                    continue;
+                }
+
+                for (int j = i + 1; j < len; j++)
+                {
+                    if (_threats[j].Phase != ThreatPhase.Attacking || !IsAsteroidKind(_threats[j].Kind))
+                    {
+                        continue;
+                    }
+
+                    ref SideThreatState a = ref _threats[i];
+                    ref SideThreatState b = ref _threats[j];
+
+                    float dx = b.Position.X - a.Position.X;
+                    float dz = b.Position.Z - a.Position.Z;
+                    float minDist = a.HitRadius + b.HitRadius;
+                    float distSq = (dx * dx) + (dz * dz);
+                    if (distSq >= minDist * minDist)
+                    {
+                        continue;
+                    }
+
+                    float dist;
+                    float nx;
+                    float nz;
+                    if (distSq > 1e-8f)
+                    {
+                        dist = MathF.Sqrt(distSq);
+                        float invDist = 1f / dist;
+                        nx = dx * invDist;
+                        nz = dz * invDist;
+                    }
+                    else
+                    {
+                        dist = 0f;
+                        nx = 1f;
+                        nz = 0f;
+                    }
+
+                    // SizeScale kütle yaklaşık değeri: küçük taş daha belirgin ayrılır ve seker
+                    float massA = MathF.Max(0.25f, a.SizeScale);
+                    float massB = MathF.Max(0.25f, b.SizeScale);
+                    float invMassA = 1f / massA;
+                    float invMassB = 1f / massB;
+                    float totalInvMass = invMassA + invMassB;
+
+                    // 1. Pozisyon ayrıştırması (iç içe geçmeyi önle)
+                    float overlap = (minDist - dist) + 0.002f;
+                    float sepA = overlap * (invMassA / totalInvMass);
+                    float sepB = overlap * (invMassB / totalInvMass);
+                    a.Position = new FlightVector2(a.Position.X - (nx * sepA), a.Position.Z - (nz * sepA));
+                    b.Position = new FlightVector2(b.Position.X + (nx * sepB), b.Position.Z + (nz * sepB));
+
+                    // 2. Esnek hız/yön değişimi
+                    float rvx = b.Velocity.X - a.Velocity.X;
+                    float rvz = b.Velocity.Z - a.Velocity.Z;
+                    float velAlongNormal = (rvx * nx) + (rvz * nz);
+
+                    if (velAlongNormal < 0f)
+                    {
+                        float impulse = -(1f + CollisionRestitution) * velAlongNormal / totalInvMass;
+                        float ix = impulse * nx;
+                        float iz = impulse * nz;
+                        a.Velocity = new FlightVector2(a.Velocity.X - (ix * invMassA), a.Velocity.Z - (iz * invMassA));
+                        b.Velocity = new FlightVector2(b.Velocity.X + (ix * invMassB), b.Velocity.Z + (iz * invMassB));
+
+                        // 3. Göreli çarpışma hızı eşiği aşarsa karşılıklı çarpışma hasarı
+                        float impactSpeed = -velAlongNormal;
+                        if (impactSpeed > CollisionDamageSpeedThreshold)
+                        {
+                            float baseDamage = (impactSpeed - CollisionDamageSpeedThreshold) * CollisionDamagePerSpeed;
+                            float dmgA = baseDamage * MathF.Max(0.5f, massB / massA);
+                            float dmgB = baseDamage * MathF.Max(0.5f, massA / massB);
+                            a.HitPoints -= dmgA;
+                            b.HitPoints -= dmgB;
+                        }
+                    }
+
+                    bool aDestroyed = a.HitPoints <= 0f;
+                    bool bDestroyed = b.HitPoints <= 0f;
+
+                    if (aDestroyed)
+                    {
+                        SideThreatState snapshotA = a;
+                        DeactivateThreat(i);
+                        TrySpawnFragments(in snapshotA, -nx, -nz);
+                    }
+
+                    if (bDestroyed)
+                    {
+                        SideThreatState snapshotB = b;
+                        DeactivateThreat(j);
+                        TrySpawnFragments(in snapshotB, nx, nz);
+                    }
+
+                    if (aDestroyed)
+                    {
+                        break; // i slotu artık boşaldı veya yeni parçayla doldu
+                    }
+                }
+            }
+        }
+
+        private void TrySpawnFragments(in SideThreatState parent, float scatterNormalX, float scatterNormalZ)
+        {
+            if (!parent.CanFragment || parent.SizeScale < FragmentationMinSizeScale)
+            {
+                return;
+            }
+
+            float tangentX = -scatterNormalZ;
+            float tangentZ = scatterNormalX;
+            float baseSpeed = MathF.Max(3.5f, parent.Velocity.Length * 0.9f);
+            float fragHp = MathF.Max(8f, parent.MaxHitPoints * 0.25f);
+            float fragDamage = MathF.Max(6f, parent.Damage * 0.35f);
+            float fragLifetime = MathF.Min(6f, MathF.Max(2.5f, parent.RemainingLifetime * 0.8f));
+
+            for (int f = 0; f < 2; f++)
+            {
+                float sign = f == 0 ? 1f : -1f;
+                float speedScale = _showerRng.NextRange(0.9f, 1.2f);
+                float angleJitter = _showerRng.NextRange(-0.22f, 0.22f);
+
+                // İki küçük parça çapraz zıt yönlere ayrılır ve tekrar bölünmez (canFragment: false)
+                float dirX = (tangentX * sign * 0.80f) + (scatterNormalX * 0.60f);
+                float dirZ = (tangentZ * sign * 0.80f) + (scatterNormalZ * 0.60f);
+                float dirLen = MathF.Sqrt((dirX * dirX) + (dirZ * dirZ));
+                if (dirLen > 1e-4f)
+                {
+                    dirX /= dirLen;
+                    dirZ /= dirLen;
+                }
+
+                float cos = MathF.Cos(angleJitter);
+                float sin = MathF.Sin(angleJitter);
+                float rotX = (dirX * cos) - (dirZ * sin);
+                float rotZ = (dirX * sin) + (dirZ * cos);
+
+                var fragPos = new FlightVector2(
+                    parent.Position.X + (rotX * (FragmentHitRadius + 0.15f)),
+                    parent.Position.Z + (rotZ * (FragmentHitRadius + 0.15f)));
+                var fragVel = new FlightVector2(rotX * baseSpeed * speedScale, rotZ * baseSpeed * speedScale);
+
+                int spawnedId = SpawnSideThreat(
+                    parent.Kind,
+                    parent.Side,
+                    fragPos,
+                    fragVel,
+                    warningSeconds: 0f,
+                    lifetimeSeconds: fragLifetime,
+                    hitPoints: fragHp,
+                    damage: fragDamage,
+                    hitRadius: FragmentHitRadius,
+                    sizeScale: FragmentSizeScale,
+                    spawnDelay: 0f,
+                    canFragment: false);
+
+                if (spawnedId == 0)
+                {
+                    break; // Sabit tehdit dizisinde boş slot kalmadı
+                }
+            }
+        }
+
+        private static bool IsAsteroidKind(ThreatKind kind)
+            => kind == ThreatKind.SingleAsteroid || kind == ThreatKind.ShowerAsteroid;
 
         private bool HasActiveShowerAsteroids()
         {
