@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using NUnit.Framework;
 using UnityEngine.TestTools.Constraints; // AllocatingGCMemory() extension metodu için
 using Game.Collections;
@@ -614,6 +615,96 @@ namespace Game.Tests.EditMode
             follow(); // JIT ısınması
 
             Assert.That(follow, Is.Not.AllocatingGCMemory());
+        }
+
+        // ------------------------------------------------------------------ SortInPlace
+
+        private sealed class IntComparer : IComparer<int>
+        {
+            public int Compare(int x, int y) => x.CompareTo(y);
+        }
+
+        /// <summary>Yalnızca onlar basamağını karşılaştırır; birler basamağı kararlılığı gösterir.</summary>
+        private sealed class TensComparer : IComparer<int>
+        {
+            public int Compare(int x, int y) => (x / 10).CompareTo(y / 10);
+        }
+
+        [Test]
+        public void SortInPlace_EmptySingleAndNull()
+        {
+            DoublyLinkedList<int> empty = Build();
+            empty.SortInPlace(new IntComparer());
+            AssertChain(empty);
+
+            DoublyLinkedList<int> single = Build(7);
+            single.SortInPlace(new IntComparer());
+            AssertChain(single, 7);
+
+            Assert.Throws<ArgumentNullException>(() => single.SortInPlace(null));
+        }
+
+        [Test]
+        public void SortInPlace_OddLengthReversedAndSorted()
+        {
+            DoublyLinkedList<int> list = Build(7, 6, 5, 4, 3, 2, 1);
+            list.SortInPlace(new IntComparer());
+            AssertChain(list, 1, 2, 3, 4, 5, 6, 7);
+
+            list.SortInPlace(new IntComparer());
+            AssertChain(list, 1, 2, 3, 4, 5, 6, 7);
+        }
+
+        [Test]
+        public void SortInPlace_EqualKeys_IsStable()
+        {
+            DoublyLinkedList<int> list = Build(31, 11, 21, 12, 32, 22, 13);
+            list.SortInPlace(new TensComparer());
+            AssertChain(list, 11, 12, 13, 21, 22, 31, 32);
+        }
+
+        [Test]
+        public void SortInPlace_RelinksSameNodeObjects()
+        {
+            DoublyLinkedList<int> list = Build(3, 1, 2);
+            DLNode<int> three = NodeAt(list, 0);
+            DLNode<int> one = NodeAt(list, 1);
+            DLNode<int> two = NodeAt(list, 2);
+
+            list.SortInPlace(new IntComparer());
+
+            Assert.That(list.Head, Is.SameAs(one));
+            Assert.That(one.Next, Is.SameAs(two));
+            Assert.That(list.Tail, Is.SameAs(three));
+        }
+
+        [Test]
+        public void SortInPlace_AfterSplitAndConcat_KeepsCountAndLinks()
+        {
+            DoublyLinkedList<int> list = Build(5, 4, 3, 2, 1);
+            var detached = new DoublyLinkedList<int>();
+            list.SplitAfter(NodeAt(list, 1), detached); // Count tembel yeniden sayıma düşer
+            list.SortInPlace(new IntComparer());
+            AssertChain(list, 4, 5);
+
+            list.Concat(detached);
+            list.SortInPlace(new IntComparer());
+            AssertChain(list, 1, 2, 3, 4, 5);
+        }
+
+        [Test]
+        public void SortInPlace_DoesNotAllocate()
+        {
+            DoublyLinkedList<int> list = Build(9, 2, 7, 4, 5, 6, 3, 8, 1, 0, 11, 10);
+            var comparer = new IntComparer();
+            TestDelegate sort = () =>
+            {
+                list.Reverse();
+                list.SortInPlace(comparer);
+            };
+            sort(); // JIT ısınması
+
+            Assert.That(sort, Is.Not.AllocatingGCMemory());
         }
     }
 }
