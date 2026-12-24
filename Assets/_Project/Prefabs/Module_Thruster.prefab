@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!1001 &7999174568175288431
+--- !u!1001 &6721569264248680570
 PrefabInstance:
   m_ObjectHideFlags: 0
   serializedVersion: 2
@@ -10,7 +10,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: 3694500463912967786, guid: 82c085e642c6a5744a09aea2fe6b2094, type: 3}
       propertyPath: m_Name
-      value: Module_Base
+      value: Module_Thruster
       objectReference: {fileID: 0}
     - target: {fileID: 7864205106737970715, guid: 82c085e642c6a5744a09aea2fe6b2094, type: 3}
       propertyPath: m_LocalPosition.x

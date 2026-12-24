@@ -10,15 +10,21 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 95455a5789de4174f84d06034b7f18bf, type: 3}
-  m_Name: ShieldModuleDef
+  m_Name: PassengerModuleDef
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.ModuleDefinition
-  displayName: Fuel / Cryo Module
-  kind: 5
-  mass: 12
-  cargoCapacity: 20
-  maxIntegrity: 100
-  fuelCapacity: 80
+  displayName: Passenger Module
+  kind: 2
+  mass: 11
+  cargoCapacity: 12
+  maxIntegrity: 95
+  fuelCapacity: 0
   baseDecaySeconds: 0
-  cryoCoolingFactor: 0.5
+  cryoCoolingFactor: 0
+  extraThrust: 0
+  maxSpeedBonus: 0
+  fuelBurnMultiplier: 0
+  spareParts: 0
+  cryoExplosionSplashDamage: 0
+  criticalCountdownSeconds: 18
   spacing: 2.5
-  prefab: {fileID: 6649360871453695493, guid: b5056c10458306b4e8c93afbd73b5561, type: 3}
+  prefab: {fileID: 7926985408254422544, guid: b2000001c8a34d6e9a1f5c2b8e0d4b01, type: 3}

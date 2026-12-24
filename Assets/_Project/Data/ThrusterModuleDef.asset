@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 95455a5789de4174f84d06034b7f18bf, type: 3}
+  m_Name: ThrusterModuleDef
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.ModuleDefinition
+  displayName: Thruster Module
+  kind: 6
+  mass: 14
+  cargoCapacity: 0
+  maxIntegrity: 105
+  fuelCapacity: 0
+  baseDecaySeconds: 0
+  cryoCoolingFactor: 0
+  extraThrust: 12
+  maxSpeedBonus: 4
+  fuelBurnMultiplier: 0.25
+  spareParts: 0
+  cryoExplosionSplashDamage: 0
+  criticalCountdownSeconds: 0
+  spacing: 2.5
+  prefab: {fileID: 7926985408254422544, guid: b2000004c8a34d6e9a1f5c2b8e0d4b04, type: 3}
