@@ -15,4 +15,8 @@ Cihat farklı isterse tek satır değişir.
 - [ ] Testler: tek Freight, tek Turret, FuelCryo'dan fazla BioCargo, hiç BioCargo, 12 vagon, 0 GC
 
 ## Rapor
-(İşi yapan model doldurur: değişen dosyalar, alınan kararlar, bilinen sorunlar. En fazla 10 satır.)
+- `ShipChain.ApplyTacticalOrder()` ve `ModulesReordered` olayı; `ShipModuleData.TacticalOrderKey`; testler ShipChainTests.cs içinde.
+- Thruster: Passenger ile arka Turret arasında (Cihat onayladı). Tek sayıda Freight/Turret'te fazlası önde.
+- Kriyolar önce dolu BioCargo'ları soğutur; arızalı kriyo aralığın sonuna gider. Tekrar uygulamak dizilimi değiştirmez.
+- `IsDocked` denetimi zincirde değil, çağıranda (S5-09).
+- Unity EditMode testi bekleniyor.

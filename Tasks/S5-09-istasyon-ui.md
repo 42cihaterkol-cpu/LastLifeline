@@ -6,6 +6,8 @@ Model: Gemini
 - `7m` taret menzil halkaları ve FuelCryo–BioCargo bağ çizgileri (yalnızca `IsDocked`).
 - `Update` içinde `new` ve string birleştirme yok.
 
+Not: `ApplyTacticalOrder()` ve `ReverseModules()` istasyon şartını kendisi denetlemez; düğmeler yalnızca `IsDocked` iken çağırmalı.
+
 ## Kabul
 - [ ] Play Mode'da elle deneme, Profiler kaydı
 

@@ -217,6 +217,9 @@ namespace Game.Simulation
         public int CargoCapacity;
         public int CurrentLoad;
 
+        /// <summary>Taktiksel Diz sıralama anahtarı; <c>ShipChain.ApplyTacticalOrder</c> atar.</summary>
+        public int TacticalOrderKey;
+
         /// <summary>Vagonda aktif yük/yolcu varsa <c>true</c>. Bozulma ve kritik sayaçlar yalnızca bu durumda işler. O(1).</summary>
         public bool HasPayload => CurrentLoad > 0;
 

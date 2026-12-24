@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Game.Collections;
 
 namespace Game.Simulation
@@ -56,6 +57,9 @@ namespace Game.Simulation
 
         /// <summary>Kokpit arkasındaki vagonların sırası ters çevrildiğinde tetiklenir.</summary>
         public event Action ModulesReversed;
+
+        /// <summary>Taktiksel Diz sonrasında tetiklenir.</summary>
+        public event Action ModulesReordered;
 
         /// <summary>Bir <see cref="ModuleKind.BioCargo"/> vagonunun bozulma sayacı 0'a indiğinde tetiklenir.</summary>
         public event Action<DLNode<ShipModuleState>> BioCargoSpoiled;
@@ -537,6 +541,153 @@ namespace Game.Simulation
                 _detachedSlots[i].CooldownRemaining = 0f;
                 _detachedSlots[i].IsDerelict = false;
             }
+        }
+
+        private const int KeyFrontFreight = 0;
+        private const int KeyFrontTurret = 1;
+        private const int KeyMiddle = 1000; // BioCargo ve FuelCryo aralığı: 1000 .. 1999
+        private const int KeyIdleCryo = 1999;
+        private const int KeyPassenger = 2000;
+        private const int KeyThruster = 3000;
+        private const int KeyRearTurret = 4000;
+        private const int KeyRearFreight = 5000;
+
+        private sealed class TacticalKeyComparer : IComparer<ShipModuleState>
+        {
+            public static readonly TacticalKeyComparer Instance = new TacticalKeyComparer();
+
+            public int Compare(ShipModuleState x, ShipModuleState y) => x.TacticalOrderKey.CompareTo(y.TacticalOrderKey);
+        }
+
+        /// <summary>
+        /// Taktiksel Diz: <c>Kokpit -> Freight -> Turret -> BioCargo + bitişik FuelCryo -> Passenger -> Thruster ->
+        /// Turret -> Freight</c>. Tek sayıda <c>Freight</c>/<c>Turret</c> varsa fazlası öne gelir.
+        /// Sağlam kriyolar, olabildiğince çok (önce dolu) <c>BioCargo</c> soğutulacak şekilde yerleşir.
+        /// Aynı işlem tekrarlanırsa dizilim değişmez. İstasyon (<c>IsDocked</c>) şartını çağıran denetler.
+        /// O(n log n) zaman, O(1) ek alan, 0 GC.
+        /// </summary>
+        public void ApplyTacticalOrder()
+        {
+            if (_attached.Head.Next == null)
+            {
+                return;
+            }
+
+            AssignTacticalKeys();
+
+            _attached.SplitAfter(_attached.Head, _reverseScratch);
+            _reverseScratch.SortInPlace(TacticalKeyComparer.Instance);
+            _attached.Concat(_reverseScratch);
+
+            SnapFollowingPositions(_attached.Head);
+            ModulesReordered?.Invoke();
+        }
+
+        /// <summary>İki O(n) geçiş: önce sayım, sonra anahtar atama.</summary>
+        private void AssignTacticalKeys()
+        {
+            int freights = 0;
+            int turrets = 0;
+            int bios = 0;
+            int loadedBios = 0;
+            int cryos = 0;
+            for (DLNode<ShipModuleState> n = _attached.Head.Next; n != null; n = n.Next)
+            {
+                switch (n.Value.Kind)
+                {
+                    case ModuleKind.Freight: freights++; break;
+                    case ModuleKind.Turret: turrets++; break;
+                    case ModuleKind.BioCargo:
+                        bios++;
+                        if (n.Value.HasPayload)
+                        {
+                            loadedBios++;
+                        }
+
+                        break;
+                    case ModuleKind.FuelCryo:
+                        if (n.Value.IsCryoActive)
+                        {
+                            cryos++;
+                        }
+
+                        break;
+                }
+            }
+
+            int freightSeen = 0;
+            int turretSeen = 0;
+            int loadedSeen = 0;
+            int emptySeen = 0;
+            int gap = 0;
+            for (DLNode<ShipModuleState> n = _attached.Head.Next; n != null; n = n.Next)
+            {
+                int key;
+                switch (n.Value.Kind)
+                {
+                    case ModuleKind.Freight:
+                        key = freightSeen++ < (freights + 1) / 2 ? KeyFrontFreight : KeyRearFreight;
+                        break;
+                    case ModuleKind.Turret:
+                        key = turretSeen++ < (turrets + 1) / 2 ? KeyFrontTurret : KeyRearTurret;
+                        break;
+                    case ModuleKind.BioCargo:
+                        int bioIndex = n.Value.HasPayload ? loadedSeen++ : loadedBios + emptySeen++;
+                        key = KeyMiddle + (2 * bioIndex) + 1;
+                        break;
+                    case ModuleKind.FuelCryo:
+                        if (!n.Value.IsCryoActive)
+                        {
+                            key = KeyIdleCryo;
+                            break;
+                        }
+
+                        while (gap < bios && !IsCryoGapUsed(gap, bios, cryos))
+                        {
+                            gap++;
+                        }
+
+                        key = KeyMiddle + (2 * gap);
+                        if (gap < bios)
+                        {
+                            gap++;
+                        }
+
+                        break;
+                    case ModuleKind.Passenger:
+                        key = KeyPassenger;
+                        break;
+                    default:
+                        key = KeyThruster;
+                        break;
+                }
+
+                n.Value.TacticalOrderKey = key;
+            }
+        }
+
+        /// <summary>
+        /// <paramref name="gap"/> numaralı aralığa (BioCargo <c>gap</c>'in önü) kriyo konacak mı. Öncelik:
+        /// tek numaralı aralıklar (her kriyo iki yeni kargo soğutur), sonra 2, 4, ..., en son 0. O(1).
+        /// </summary>
+        private static bool IsCryoGapUsed(int gap, int bios, int cryos)
+        {
+            int oddCount = (bios + 1) / 2;
+            int rank;
+            if ((gap & 1) == 1)
+            {
+                rank = gap / 2;
+            }
+            else if (gap > 0)
+            {
+                rank = oddCount + (gap / 2) - 1;
+            }
+            else
+            {
+                rank = bios;
+            }
+
+            return rank < cryos;
         }
 
         /// <summary>

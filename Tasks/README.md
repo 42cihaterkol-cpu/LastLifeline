@@ -17,10 +17,10 @@
 | S5-00 | BannedApiTests'e Game.Runtime ekle | Düşük | Gemini | - | Tamam |
 | S5-01 | HasPayload hatasını düzelt | Orta | Claude | - | Tamam |
 | S5-02 | InsertionSort + StableMergeSort | Düşük | Gemini | - | Tamam |
-| S5-03 | HybridQuickSort | Orta | Gemini | S5-02 | Bekliyor |
-| S5-04 | DoublyLinkedList.SortInPlace | Yüksek | Claude | - | Test bekliyor |
+| S5-03 | HybridQuickSort | Orta | Gemini | S5-02 | Tamam |
+| S5-04 | DoublyLinkedList.SortInPlace | Yüksek | Claude | - | Tamam |
 | S5-05 | MaxChainLength + Sell/Scrap | Orta | Claude | S5-01 | Bekliyor |
-| S5-06 | Taktiksel Diz | Yüksek | Claude | S5-04 | Bekliyor |
+| S5-06 | Taktiksel Diz | Yüksek | Claude | S5-04 | Test bekliyor |
 | S5-07 | MarketBoard + GreedyCargoLoader | Orta | Gemini | S5-01, S5-02 | Bekliyor |
 | S5-08 | Reputation + yakıt 0 Game Over | Orta | Gemini | S5-07 | Bekliyor |
 | S5-09 | İstasyon arayüzü ve görsel bağlar | Orta | Gemini | S5-05, S5-06, S5-07 | Bekliyor |
