@@ -22,8 +22,9 @@
 | S5-05 | MaxChainLength + Sell/Scrap | Orta | Claude | S5-01 | Tamam |
 | S5-06 | Taktiksel Diz | Yüksek | Claude | S5-04 | Tamam |
 | S5-07 | MarketBoard + GreedyCargoLoader | Orta | Gemini | S5-01, S5-02 | Tamam |
-| S5-08 | Reputation + yakıt 0 Game Over | Orta | Gemini | S5-07 | Test bekliyor |
-| S5-09 | İstasyon arayüzü ve görsel bağlar | Orta | Gemini | S5-05, S5-06, S5-07 | Bekliyor |
+| S5-08 | Reputation + yakıt 0 Game Over | Orta | Gemini | S5-07 | Tamam |
+| S5-09a | İstasyon ekonomisi (kredi, ikmal, onarım, alım) | Orta | Gemini | S5-05, S5-08 | Test bekliyor |
+| S5-09b | İstasyon arayüzü ve görsel bağlar | Orta | Gemini | S5-09a, S5-10 | Bekliyor |
 | S5-10 | Shield kalıntıları + eksik veri/prefab | Düşük | Gemini | - | Bekliyor |
 
 ## Her görev için ortak kabul şartları

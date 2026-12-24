@@ -30,6 +30,7 @@ namespace Game.Runtime
         [SerializeField] private CorridorDefenseController defenseController;
         [SerializeField] private bool startDocked = true;
         [SerializeField] private float startingReputation = 100f;
+        [SerializeField, Min(0)] private int startingCredits = CreditWallet.DefaultStartingCredits;
         [SerializeField] private float pendingMissionReward = 500f;
         [SerializeField] private bool showOverlay = true;
 
@@ -39,6 +40,7 @@ namespace Game.Runtime
         private UIScreenStack<GameScreen> _screenStack;
 
         private ReputationModel _reputationModel;
+        private CreditWallet _wallet;
         private float _pendingReward;
         private bool _isGameOver;
         private string _statusNotice = string.Empty;
@@ -56,6 +58,8 @@ namespace Game.Runtime
         public RouteEditHistory History => _history;
         public UIScreenStack<GameScreen> ScreenStack => _screenStack;
         public ReputationModel ReputationModel => _reputationModel;
+        public CreditWallet Wallet => _wallet;
+        public int Credits => _wallet != null ? _wallet.Balance : 0;
         public float Reputation => _reputationModel != null ? _reputationModel.Value : 0f;
         public float PendingReward => _pendingReward;
         public float EffectivePendingReward => _reputationModel != null ? _reputationModel.CalculateReward(_pendingReward) : _pendingReward;
@@ -70,6 +74,7 @@ namespace Game.Runtime
             _screenStack.Push(GameScreen.FlightHud);
 
             _reputationModel = new ReputationModel(startingReputation);
+            _wallet = new CreditWallet(startingCredits);
             _pendingReward = pendingMissionReward;
             _isGameOver = false;
             _wasDocked = startDocked;
@@ -312,7 +317,8 @@ namespace Game.Runtime
                 }
             }
 
-            _hudBuilder.Append(" | Itibar: ").Append(Reputation.ToString("F0"))
+            _hudBuilder.Append(" | Kredi: ").Append(Credits)
+                .Append(" | Itibar: ").Append(Reputation.ToString("F0"))
                 .Append(" | Odul: ").Append(EffectivePendingReward.ToString("F0"));
 
             if (defenseController != null && defenseController.Combat != null)

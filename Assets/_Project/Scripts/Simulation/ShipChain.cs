@@ -1154,6 +1154,35 @@ namespace Game.Simulation
         }
 
         /// <summary>
+        /// İstasyonda tek bir bağlı arızalı (<see cref="ModuleHealthStage.Malfunctioning"/>) vagonu
+        /// yedek parça harcamadan tam bütünlüğüne (<c>MaxIntegrity</c>) onarır. O(n), 0 GC.
+        /// </summary>
+        public bool RepairModuleFull(DLNode<ShipModuleState> node)
+        {
+            if (node == null || node.Value.HealthStage != ModuleHealthStage.Malfunctioning)
+            {
+                return false;
+            }
+
+            DLNode<ShipModuleState> current = _attached.Head;
+            while (current != null && !ReferenceEquals(current, node))
+            {
+                current = current.Next;
+            }
+
+            if (current == null)
+            {
+                return false;
+            }
+
+            node.Value.Integrity = node.Value.MaxIntegrity;
+            node.Value.RemainingCriticalSeconds = node.Value.BaseCriticalSeconds;
+            node.Value.IsCriticalLost = false;
+            ModuleRepaired?.Invoke(node);
+            return true;
+        }
+
+        /// <summary>
         /// Tehlikeli/Kestirme rotada içeriği istasyona yanaşana kadar gizli (<c>IsUninspectedDerelict == true</c>)
         /// ancak üzerine gelindiğinde tek kelimelik zayıf telemetri ipucu (<see cref="DerelictHintKind"/>) taşıyan
         /// sahipsiz bir enkaz vagonunu boş bir slota bırakır; oyuncu geri dönüp <c>Concat</c> ile çekebilir. O(S).
