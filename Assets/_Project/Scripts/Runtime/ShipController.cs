@@ -25,6 +25,7 @@ namespace Game.Runtime
         private Transform _cachedTransform;
         private ShipFlightSimulation _simulation;
         private ShipFlightInput _pendingInput;
+        private bool _inputLocked;
 
         /// <summary>Mekiğin anlık saf C# koridor uçuş durumu. O(1).</summary>
         public ShipFlightState CurrentState => _simulation != null ? _simulation.State : default;
@@ -34,6 +35,19 @@ namespace Game.Runtime
 
         /// <summary>Yatay uçuş düzlemi Y yüksekliği. O(1).</summary>
         public float FlightPlaneY => flightPlaneY;
+
+        /// <summary>Uçuş girdisi kilitliyse (ör. Game Over) <c>true</c>. O(1).</summary>
+        public bool IsInputLocked => _inputLocked;
+
+        /// <summary>Uçuş girdisini kilitler veya açar; kilitlendiğinde bekleyen girdi sıfırlanır. O(1), 0 GC.</summary>
+        public void SetInputLocked(bool locked)
+        {
+            _inputLocked = locked;
+            if (locked)
+            {
+                _pendingInput = default;
+            }
+        }
 
         private void Awake()
         {
@@ -76,6 +90,12 @@ namespace Game.Runtime
 
         private void Update()
         {
+            if (_inputLocked)
+            {
+                _pendingInput = default;
+                return;
+            }
+
             Keyboard kb = Keyboard.current;
             if (kb == null)
             {

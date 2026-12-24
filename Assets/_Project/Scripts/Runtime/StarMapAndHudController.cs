@@ -1,6 +1,7 @@
 using System.Text;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 using Game.Collections;
 using Game.Simulation;
 
@@ -37,8 +38,9 @@ namespace Game.Runtime
         private RouteEditHistory _history;
         private UIScreenStack<GameScreen> _screenStack;
 
-        private float _reputation;
+        private ReputationModel _reputationModel;
         private float _pendingReward;
+        private bool _isGameOver;
         private string _statusNotice = string.Empty;
         private string _topWarningMessage = string.Empty;
         private float _topWarningTimer;
@@ -53,8 +55,11 @@ namespace Game.Runtime
         public RoutePlan Plan => _routePlan;
         public RouteEditHistory History => _history;
         public UIScreenStack<GameScreen> ScreenStack => _screenStack;
-        public float Reputation => _reputation;
+        public ReputationModel ReputationModel => _reputationModel;
+        public float Reputation => _reputationModel != null ? _reputationModel.Value : 0f;
         public float PendingReward => _pendingReward;
+        public float EffectivePendingReward => _reputationModel != null ? _reputationModel.CalculateReward(_pendingReward) : _pendingReward;
+        public bool IsGameOver => _isGameOver;
 
         private void Awake()
         {
@@ -64,13 +69,30 @@ namespace Game.Runtime
             _screenStack = new UIScreenStack<GameScreen>(8);
             _screenStack.Push(GameScreen.FlightHud);
 
-            _reputation = startingReputation;
+            _reputationModel = new ReputationModel(startingReputation);
             _pendingReward = pendingMissionReward;
+            _isGameOver = false;
             _wasDocked = startDocked;
         }
 
         private void Update()
         {
+            if (!_isGameOver && shipController != null && GameOverRules.IsStranded(_routePlan.IsDocked, shipController.CurrentState.Fuel))
+            {
+                TriggerGameOver();
+            }
+
+            if (_isGameOver)
+            {
+                Keyboard gameOverKb = Keyboard.current;
+                if (gameOverKb != null && (gameOverKb.enterKey.wasPressedThisFrame || gameOverKb.numpadEnterKey.wasPressedThisFrame))
+                {
+                    SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+                }
+
+                return;
+            }
+
             if (_topWarningTimer > 0f)
             {
                 _topWarningTimer = Mathf.Max(0f, _topWarningTimer - Time.deltaTime);
@@ -133,6 +155,12 @@ namespace Game.Runtime
             GameScreen current = _screenStack.TryPeek(out GameScreen top) ? top : GameScreen.FlightHud;
 
             DrawTopFlightHud(current);
+
+            if (_isGameOver)
+            {
+                DrawGameOverOverlay();
+                return;
+            }
 
             if (current == GameScreen.StarMapEditor && _routePlan.IsDocked)
             {
@@ -203,7 +231,7 @@ namespace Game.Runtime
         /// <summary>Sefer sırasında Tek Seçenekli Acil Durum Kaçışını tetikler.</summary>
         public void ExecuteEmergencyEscape()
         {
-            if (_routePlan.IsDocked)
+            if (_isGameOver || _routePlan.IsDocked)
             {
                 return;
             }
@@ -220,7 +248,7 @@ namespace Game.Runtime
             }
 
             _pendingReward = 0f;
-            _reputation = Mathf.Max(0f, _reputation - result.ReputationPenalty);
+            _reputationModel.ApplyPenalty(result.ReputationPenalty);
             _history.Clear();
 
             if (shipController != null)
@@ -284,8 +312,8 @@ namespace Game.Runtime
                 }
             }
 
-            _hudBuilder.Append(" | Itibar: ").Append(_reputation.ToString("F0"))
-                .Append(" | Odul: ").Append(_pendingReward.ToString("F0"));
+            _hudBuilder.Append(" | Itibar: ").Append(Reputation.ToString("F0"))
+                .Append(" | Odul: ").Append(EffectivePendingReward.ToString("F0"));
 
             if (defenseController != null && defenseController.Combat != null)
             {
@@ -323,7 +351,7 @@ namespace Game.Runtime
             }
 
             // Sefer sırasında Tek Seçenekli Acil Durum Şalteri butonu
-            if (!_routePlan.IsDocked)
+            if (!_routePlan.IsDocked && !_isGameOver)
             {
                 GUI.color = new Color(1f, 0.35f, 0.35f, 1f);
                 if (GUI.Button(new Rect(Screen.width - 250f, bannerY, 240f, 30f), "ACIL DURUM KACISI (Backspace)"))
@@ -526,6 +554,32 @@ namespace Game.Runtime
             {
                 _screenStack.TryPop(out _);
             }
+        }
+
+        private void TriggerGameOver()
+        {
+            _isGameOver = true;
+            CloseStarMapIfOpen();
+            if (shipController != null)
+            {
+                shipController.SetInputLocked(true);
+            }
+        }
+
+        private void DrawGameOverOverlay()
+        {
+            float w = 420f;
+            float h = 130f;
+            var rect = new Rect((Screen.width - w) * 0.5f, (Screen.height - h) * 0.5f, w, h);
+
+            GUI.color = new Color(0.95f, 0.25f, 0.2f, 1f);
+            GUI.Box(rect, "GAME OVER - Yakit tukendi");
+            GUI.color = Color.white;
+
+            GUI.Label(new Rect(rect.x + 24f, rect.y + 48f, w - 48f, 26f),
+                "Mekik uzayda yakitsiz kaldi.");
+            GUI.Label(new Rect(rect.x + 24f, rect.y + 80f, w - 48f, 26f),
+                "Sahneyi yeniden baslatmak icin Enter tusuna basin.");
         }
 
         private static float FindMinBioCargoDecay(ShipChain chain)
