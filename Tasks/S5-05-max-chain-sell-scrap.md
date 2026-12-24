@@ -11,4 +11,8 @@ Model: Claude
 - [ ] Sınır testleri: 12. vagon olur, 13. olmaz; kenetlenme sınırı; seferde satış reddi
 
 ## Rapor
-(İşi yapan model doldurur: değişen dosyalar, alınan kararlar, bilinen sorunlar. En fazla 10 satır.)
+- `MaxChainLength = 12`: `AddModuleLast`/`InsertModuleAfter` doluyken `null` döner + `AttachBlocked`; sığmayan parça kenetlenmez, kopuk kalır.
+- `TrySellModule` (%60, yalnızca sağlam) / `TryScrapModule` (%15). Yolcu dolu vagon satılamaz/hurdaya ayrılamaz. Oranlar ve yolcu kuralı varsayım.
+- Krediyi tutan cüzdan yok; taban fiyatı çağıran verir (S5-08/S5-09). Ekran uyarısı yok, yalnızca Console.
+- `ReverseModules` Runtime'da hiç çağrılmıyor; `IsDocked` şartı S5-09 düğmesinde.
+- Unity EditMode testi bekleniyor.
