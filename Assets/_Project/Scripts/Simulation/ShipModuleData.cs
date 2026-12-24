@@ -216,6 +216,10 @@ namespace Game.Simulation
         public float Mass;
         public int CargoCapacity;
         public int CurrentLoad;
+
+        /// <summary>Vagonda aktif yük/yolcu varsa <c>true</c>. Bozulma ve kritik sayaçlar yalnızca bu durumda işler. O(1).</summary>
+        public bool HasPayload => CurrentLoad > 0;
+
         public float Integrity;
         public float MaxIntegrity;
         public float FuelCapacity;

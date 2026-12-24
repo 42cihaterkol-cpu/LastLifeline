@@ -167,7 +167,9 @@ namespace Game.Tests.EditMode
         {
             var chain = new ShipChain(ModuleSpec.CreateHull());
             DLNode<ShipModuleState> bio = chain.AddModuleLast(BioCargoSpec(decaySeconds: 10f));
+            chain.LoadPayload(bio, 1);
             DLNode<ShipModuleState> freight = chain.AddModuleLast(FreightSpec());
+            chain.LoadPayload(freight, 1);
             DLNode<ShipModuleState> cryoFar = chain.AddModuleLast(FuelCryoSpec(coolingFactor: 0.5f));
 
             int spoiledEvents = 0;
@@ -198,6 +200,7 @@ namespace Game.Tests.EditMode
             var chain = new ShipChain(ModuleSpec.CreateHull(), recoupleDistance: 4f, recoupleCooldown: 0f);
             DLNode<ShipModuleState> cryoLeft = chain.AddModuleLast(FuelCryoSpec(coolingFactor: 0.5f));
             DLNode<ShipModuleState> bio = chain.AddModuleLast(BioCargoSpec(decaySeconds: 100f));
+            chain.LoadPayload(bio, 1);
             DLNode<ShipModuleState> cryoRight = chain.AddModuleLast(FuelCryoSpec(coolingFactor: 0.5f));
 
             // Her iki yanında sağlam FuelCryo -> 0.5 * 0.5 = 0.25x bozulma hızı
@@ -223,6 +226,29 @@ namespace Game.Tests.EditMode
             Assert.That(chain.GetBioCargoDecayRateMultiplier(bio), Is.EqualTo(0.5f).Within(1e-4f));
             chain.TickCargoDecay(10f);
             Assert.That(bio.Value.RemainingDecaySeconds, Is.EqualTo(75f).Within(1e-4f));
+        }
+
+        [Test]
+        public void TickCargoDecay_EmptyWagons_DoNotDecayOrCountDown()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> bio = chain.AddModuleLast(BioCargoSpec(decaySeconds: 10f));
+            chain.ApplyDamage(bio, 70f); // 10/80 -> arızalı
+
+            Assert.That(chain.TickCargoDecay(100f), Is.EqualTo(0));
+            Assert.That(bio.Value.RemainingDecaySeconds, Is.EqualTo(10f).Within(1e-4f));
+            Assert.That(bio.Value.IsCriticalLost, Is.False);
+
+            Assert.That(chain.LoadPayload(bio, 999), Is.EqualTo(20), "Kapasiteyle sınırlanmalı.");
+            chain.TickCargoDecay(2f); // arızalı -> 2x hız
+            Assert.That(bio.Value.RemainingDecaySeconds, Is.EqualTo(6f).Within(1e-4f));
+
+            Assert.That(chain.UnloadPayload(bio, 999), Is.EqualTo(20));
+            Assert.That(bio.Value.HasPayload, Is.False);
+            Assert.That(bio.Value.RemainingDecaySeconds, Is.EqualTo(10f).Within(1e-4f));
+
+            Assert.Throws<InvalidOperationException>(() => chain.LoadPayload(chain.Hull, 1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => chain.LoadPayload(bio, -1));
         }
 
         // ------------------------------------------------------------------ Takip (Prev)
@@ -299,6 +325,9 @@ namespace Game.Tests.EditMode
                 1, ModuleKind.BioCargo, 10f, 20, maxIntegrity: 100f, baseDecaySeconds: 60f, criticalCountdownSeconds: 5f));
             DLNode<ShipModuleState> passenger = chain.AddModuleLast(new ModuleSpec(
                 2, ModuleKind.Passenger, 12f, 15, maxIntegrity: 100f, criticalCountdownSeconds: 4f));
+
+            chain.LoadPayload(bio, 1);
+            chain.LoadPayload(passenger, 1);
 
             int malfunctionEvents = 0;
             int criticalLossEvents = 0;

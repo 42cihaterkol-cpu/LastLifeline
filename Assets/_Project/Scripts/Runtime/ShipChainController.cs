@@ -21,6 +21,7 @@ namespace Game.Runtime
     {
         [SerializeField] private ShipController shipController;
         [SerializeField] private ModuleDefinition[] initialModules;
+        [SerializeField] private bool loadInitialModules = true;
         [SerializeField] private ModuleDefinition insertableModule;
         [SerializeField] private ModuleDefinition derelictModule;
         [SerializeField, Min(0.5f)] private float recoupleDistance = 3.5f;
@@ -93,7 +94,11 @@ namespace Game.Runtime
                 {
                     if (initialModules[i] != null)
                     {
-                        AttachModuleLast(initialModules[i]);
+                        DLNode<ShipModuleState> node = AttachModuleLast(initialModules[i]);
+                        if (loadInitialModules)
+                        {
+                            _chain.LoadPayload(node, node.Value.CargoCapacity);
+                        }
                     }
                 }
             }

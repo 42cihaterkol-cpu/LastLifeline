@@ -533,7 +533,7 @@ namespace Game.Runtime
             float min = float.MaxValue;
             for (DLNode<ShipModuleState> n = chain.Attached.Head.Next; n != null; n = n.Next)
             {
-                if (!n.Value.IsUninspectedDerelict && n.Value.HasDecayTimer && n.Value.RemainingDecaySeconds < min)
+                if (!n.Value.IsUninspectedDerelict && n.Value.HasPayload && n.Value.HasDecayTimer && n.Value.RemainingDecaySeconds < min)
                 {
                     min = n.Value.RemainingDecaySeconds;
                 }

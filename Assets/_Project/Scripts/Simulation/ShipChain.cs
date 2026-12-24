@@ -671,6 +671,72 @@ namespace Game.Simulation
             return spoiled;
         }
 
+        /// <summary>
+        /// Vagona kapasitesi kadar yük/yolcu yükler. Boş vagon yüklendiğinde bozulma ve kritik sayaçlar baştan başlar.
+        /// O(1) zaman, O(1) alan, 0 GC.
+        /// </summary>
+        /// <returns>Gerçekte yüklenen miktar (kapasiteyle sınırlı).</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="node"/> null ise.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="amount"/> negatifse.</exception>
+        /// <exception cref="InvalidOperationException">Vagon kokpit ise veya hiçbir zincire bağlı değilse.</exception>
+        public int LoadPayload(DLNode<ShipModuleState> node, int amount)
+        {
+            ValidatePayloadTarget(node, amount);
+            int loaded = Math.Min(amount, node.Value.CargoCapacity - node.Value.CurrentLoad);
+            if (loaded <= 0)
+            {
+                return 0;
+            }
+
+            if (!node.Value.HasPayload)
+            {
+                ResetPayloadTimers(node);
+            }
+
+            node.Value.CurrentLoad += loaded;
+            return loaded;
+        }
+
+        /// <summary>Vagondan yük/yolcu boşaltır; vagon tamamen boşalırsa sayaçlar sıfırlanır. O(1), 0 GC.</summary>
+        /// <returns>Gerçekte boşaltılan miktar.</returns>
+        public int UnloadPayload(DLNode<ShipModuleState> node, int amount)
+        {
+            ValidatePayloadTarget(node, amount);
+            int removed = Math.Min(amount, node.Value.CurrentLoad);
+            node.Value.CurrentLoad -= removed;
+            if (removed > 0 && !node.Value.HasPayload)
+            {
+                ResetPayloadTimers(node);
+            }
+
+            return removed;
+        }
+
+        private static void ValidatePayloadTarget(DLNode<ShipModuleState> node, int amount)
+        {
+            if (node == null)
+            {
+                throw new ArgumentNullException(nameof(node));
+            }
+
+            if (amount < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(amount), amount, "Yük miktarı negatif olamaz.");
+            }
+
+            if (!node.IsLinked || node.Value.Kind == ModuleKind.Hull)
+            {
+                throw new InvalidOperationException("Yalnızca bir zincire bağlı, kokpit olmayan vagonlar yüklenebilir.");
+            }
+        }
+
+        private static void ResetPayloadTimers(DLNode<ShipModuleState> node)
+        {
+            node.Value.RemainingDecaySeconds = node.Value.BaseDecaySeconds;
+            node.Value.RemainingCriticalSeconds = node.Value.BaseCriticalSeconds;
+            node.Value.IsCriticalLost = false;
+        }
+
         /// <summary>Bağlı zincirdeki toplam kütleyi hesaplar. O(n), 0 GC.</summary>
         public float CalculateTotalMass()
         {
@@ -906,6 +972,14 @@ namespace Game.Simulation
                 DerelictRevealOutcome outcome = n.Value.HiddenDerelictOutcome;
                 n.Value.IsUninspectedDerelict = false;
                 n.Value.RevealedDerelictOutcome = outcome;
+
+                // Dolu içerikli enkaz: vagon yüklü sayılır, sayaçlar işlemeye başlar.
+                if (outcome == DerelictRevealOutcome.IntactBioCargo
+                    || outcome == DerelictRevealOutcome.SpoiledBioCargo
+                    || outcome == DerelictRevealOutcome.SurvivingPassengers)
+                {
+                    n.Value.CurrentLoad = n.Value.CargoCapacity;
+                }
 
                 switch (outcome)
                 {
@@ -1148,7 +1222,7 @@ namespace Game.Simulation
             int spoiled = 0;
             for (DLNode<ShipModuleState> n = startNode; n != null; n = n.Next)
             {
-                if (n.Value.IsUninspectedDerelict)
+                if (n.Value.IsUninspectedDerelict || !n.Value.HasPayload)
                 {
                     continue;
                 }

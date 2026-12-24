@@ -19,4 +19,8 @@ Boş vagonun bozulduğunu varsayan mevcut testler kırılabilir; testler yeni ku
 - [ ] Boş vagonda sayaç ilerlemiyor, dolu vagonda ilerliyor (test)
 
 ## Rapor
-(İşi yapan model doldurur: değişen dosyalar, alınan kararlar, bilinen sorunlar. En fazla 10 satır.)
+- Değişen: ShipModuleData, ShipChain, ShipChainController, StarMapAndHudController, ShipChainTests.
+- `HasPayload`, `LoadPayload`, `UnloadPayload` eklendi; boş vagonda bozulma ve kritik sayaç işlemiyor.
+- Açığa çıkan dolu enkaz yüklü sayılıyor. Başlangıç vagonları Play Mode'da dolu (`loadInitialModules`).
+- Satın alınan/araya eklenen vagon boş gelir.
+- Unity EditMode testi bekleniyor.
