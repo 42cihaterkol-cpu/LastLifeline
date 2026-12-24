@@ -37,6 +37,17 @@ namespace Game.Simulation
         Destroyed = 2,
     }
 
+    /// <summary>İstasyonda vagon satma/hurdaya ayırma denemesinin sonucu. Katman: <c>Game.Simulation</c>.</summary>
+    public enum ModuleTradeResult
+    {
+        Success = 0,
+        NotDocked = 1,
+        HullNotTradable = 2,
+        NotAttached = 3,
+        NotIntact = 4,
+        PassengersAboard = 5,
+    }
+
     /// <summary>Enkaz avcılığı (<c>Salvage</c>) ile çekilen sahipsiz vagonun istasyonda açığa çıkan içeriği. Katman: <c>Game.Simulation</c>.</summary>
     public enum DerelictRevealOutcome
     {

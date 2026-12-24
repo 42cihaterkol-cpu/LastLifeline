@@ -32,6 +32,7 @@ namespace Game.Runtime
 
         private Transform _shipTransform;
         private ShipChain _chain;
+        private bool _wasRecoupleBlocked;
         private ModuleView[] _viewsById = new ModuleView[16];
         private ModuleDefinition[] _definitionsById = new ModuleDefinition[16];
         private ModuleDefinition[] _knownDefinitions = new ModuleDefinition[8];
@@ -82,6 +83,8 @@ namespace Game.Runtime
             _chain.BioCargoSpoiled += HandleBioCargoSpoiled;
             _chain.ModuleMalfunctioned += HandleModuleMalfunctioned;
             _chain.ModuleDestroyed += HandleModuleDestroyed;
+            _chain.ModuleRemoved += HandleModuleRemoved;
+            _chain.AttachBlocked += HandleAttachBlocked;
             _chain.ModuleRepaired += HandleModuleRepaired;
             _chain.DerelictInspected += HandleDerelictInspected;
         }
@@ -95,7 +98,7 @@ namespace Game.Runtime
                     if (initialModules[i] != null)
                     {
                         DLNode<ShipModuleState> node = AttachModuleLast(initialModules[i]);
-                        if (loadInitialModules)
+                        if (loadInitialModules && node != null)
                         {
                             _chain.LoadPayload(node, node.Value.CargoCapacity);
                         }
@@ -173,6 +176,14 @@ namespace Game.Runtime
             {
                 _chain.TryRecouple();
             }
+
+            bool recoupleBlocked = _chain.IsRecoupleBlockedByLength;
+            if (recoupleBlocked && !_wasRecoupleBlocked)
+            {
+                HandleAttachBlocked();
+            }
+
+            _wasRecoupleBlocked = recoupleBlocked;
         }
 
         private void LateUpdate()
@@ -219,6 +230,8 @@ namespace Game.Runtime
             _chain.BioCargoSpoiled -= HandleBioCargoSpoiled;
             _chain.ModuleMalfunctioned -= HandleModuleMalfunctioned;
             _chain.ModuleDestroyed -= HandleModuleDestroyed;
+            _chain.ModuleRemoved -= HandleModuleRemoved;
+            _chain.AttachBlocked -= HandleAttachBlocked;
             _chain.ModuleRepaired -= HandleModuleRepaired;
             _chain.DerelictInspected -= HandleDerelictInspected;
         }
@@ -274,6 +287,11 @@ namespace Game.Runtime
 
             int definitionId = ResolveDefinitionId(definition);
             DLNode<ShipModuleState> node = _chain.AddModuleLast(definition.ToSpec(definitionId));
+            if (node == null)
+            {
+                return null;
+            }
+
             RegisterModuleVisual(node, definition);
             if (shipController != null)
             {
@@ -293,6 +311,11 @@ namespace Game.Runtime
 
             int definitionId = ResolveDefinitionId(definition);
             DLNode<ShipModuleState> node = _chain.InsertModuleAfter(_chain.Hull, definition.ToSpec(definitionId));
+            if (node == null)
+            {
+                return null;
+            }
+
             RegisterModuleVisual(node, definition);
             if (shipController != null)
             {
@@ -478,6 +501,28 @@ namespace Game.Runtime
             if (logEvents)
             {
                 Debug.LogError($"[ShipChainController] Vagon patladı (%0): #{id} ({destroyedNode.Value.Kind})!");
+            }
+        }
+
+        private void HandleModuleRemoved(DLNode<ShipModuleState> removedNode)
+        {
+            int id = removedNode.Value.ModuleId;
+            if ((uint)id < (uint)_viewsById.Length && _viewsById[id] != null)
+            {
+                _viewsById[id].gameObject.SetActive(false);
+            }
+
+            if (shipController != null)
+            {
+                shipController.SyncFuelCapacity();
+            }
+        }
+
+        private void HandleAttachBlocked()
+        {
+            if (logEvents)
+            {
+                Debug.LogWarning("[ShipChainController] Tren dolu (en fazla 12 vagon, kokpit dahil): vagon eklenemedi.");
             }
         }
 

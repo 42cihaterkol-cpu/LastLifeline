@@ -251,6 +251,171 @@ namespace Game.Tests.EditMode
             Assert.Throws<ArgumentOutOfRangeException>(() => chain.LoadPayload(bio, -1));
         }
 
+        // ------------------------------------------------------------------ Taktiksel Diz
+
+        /// <summary>H=Hull, B=BioCargo, P=Passenger, F=Freight, T=Turret, C=FuelCryo, M=Thruster.</summary>
+        private static ShipChain ChainFrom(string wagons)
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            foreach (char c in wagons)
+            {
+                switch (c)
+                {
+                    case 'B': chain.LoadPayload(chain.AddModuleLast(BioCargoSpec()), 1); break;
+                    case 'P': chain.AddModuleLast(PassengerSpec()); break;
+                    case 'F': chain.AddModuleLast(FreightSpec()); break;
+                    case 'T': chain.AddModuleLast(TurretSpec()); break;
+                    case 'C': chain.AddModuleLast(FuelCryoSpec()); break;
+                    case 'M': chain.AddModuleLast(ThrusterSpec()); break;
+                }
+            }
+
+            return chain;
+        }
+
+        private static string Layout(ShipChain chain)
+        {
+            string result = string.Empty;
+            for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
+            {
+                result += "HBPFTCM"[(int)n.Value.Kind];
+            }
+
+            return result;
+        }
+
+        [TestCase("", "H")]
+        [TestCase("MPTF", "HFTPM")]
+        [TestCase("PTMFCBFTB", "HFTBCBPMTF")]
+        [TestCase("FBBBBCC", "HFBCBBCB")]
+        [TestCase("BCCC", "HCBCC")]
+        [TestCase("BBCCC", "HCBCBC")]
+        [TestCase("CPC", "HCCP")]
+        [TestCase("FFFTTT", "HFFTTTF")]
+        [TestCase("MPFTCBFTCBB", "HFTBCBBCPMTF")]
+        public void ApplyTacticalOrder_ProducesExpectedLayout_AndIsRepeatable(string input, string expected)
+        {
+            ShipChain chain = ChainFrom(input);
+
+            chain.ApplyTacticalOrder();
+            Assert.That(Layout(chain), Is.EqualTo(expected));
+            Assert.That(chain.AttachedCount, Is.EqualTo(input.Length + 1));
+
+            int[] ids = new int[chain.AttachedCount];
+            int i = 0;
+            for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
+            {
+                ids[i++] = n.Value.ModuleId;
+            }
+
+            chain.ApplyTacticalOrder();
+            i = 0;
+            for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
+            {
+                Assert.That(n.Value.ModuleId, Is.EqualTo(ids[i++]), "İkinci uygulama vagonları yer değiştirmemeli.");
+            }
+        }
+
+        [Test]
+        public void ApplyTacticalOrder_CoolsLoadedBioFirst_AndIgnoresBrokenCryo()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> empty = chain.AddModuleLast(BioCargoSpec());
+            chain.AddModuleLast(BioCargoSpec());
+            DLNode<ShipModuleState> loaded = chain.AddModuleLast(BioCargoSpec());
+            DLNode<ShipModuleState> broken = chain.AddModuleLast(FuelCryoSpec());
+            DLNode<ShipModuleState> cryo = chain.AddModuleLast(FuelCryoSpec());
+            chain.LoadPayload(loaded, 1);
+            chain.ApplyDamage(broken, 70f);
+
+            chain.ApplyTacticalOrder();
+
+            Assert.That(chain.Hull.Next, Is.SameAs(loaded));
+            Assert.That(loaded.Next, Is.SameAs(cryo));
+            Assert.That(cryo.Next, Is.SameAs(empty));
+            Assert.That(chain.Attached.Tail, Is.SameAs(broken));
+        }
+
+        [Test]
+        public void ApplyTacticalOrder_DoesNotAllocate()
+        {
+            ShipChain chain = ChainFrom("MPFTCBFTCBB"); // kokpitle 12 vagon
+            TestDelegate cycle = () =>
+            {
+                chain.ReverseModules();
+                chain.ApplyTacticalOrder();
+            };
+            cycle(); // JIT ısınması
+
+            Assert.That(cycle, Is.Not.AllocatingGCMemory());
+        }
+
+        // ------------------------------------------------------------------ MaxChainLength ve Sell / Scrap
+
+        [Test]
+        public void MaxChainLength_AllowsTwelfth_RejectsThirteenth()
+        {
+            ShipChain chain = ChainFrom("FFFFFFFFFF"); // kokpit + 10
+            int blocked = 0;
+            chain.AttachBlocked += () => blocked++;
+
+            Assert.That(chain.AddModuleLast(FreightSpec()), Is.Not.Null);
+            Assert.That(chain.AttachedCount, Is.EqualTo(ShipChain.MaxChainLength));
+            Assert.That(chain.AddModuleLast(FreightSpec()), Is.Null);
+            Assert.That(chain.InsertModuleAfter(chain.Hull, FreightSpec()), Is.Null);
+            Assert.That(chain.AttachedCount, Is.EqualTo(ShipChain.MaxChainLength));
+            Assert.That(blocked, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void MaxChainLength_BlocksRecouple_AndKeepsSegment()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull(), recoupleDistance: 100f, recoupleCooldown: 0f);
+            for (int i = 0; i < 11; i++)
+            {
+                chain.AddModuleLast(FreightSpec());
+            }
+
+            Assert.That(chain.TryBreakAfter(chain.Attached.Tail.Prev.Prev), Is.True); // 2 vagon kopar
+            chain.AddModuleLast(FreightSpec());
+            chain.AddModuleLast(FreightSpec());
+
+            Assert.That(chain.IsRecoupleBlockedByLength, Is.True);
+            Assert.That(chain.TryRecouple(), Is.False);
+            Assert.That(chain.HasDetachedSegment, Is.True);
+
+            chain.RemoveModule(chain.Attached.Tail);
+            chain.RemoveModule(chain.Attached.Tail);
+            Assert.That(chain.TryRecouple(), Is.True);
+            Assert.That(chain.AttachedCount, Is.EqualTo(ShipChain.MaxChainLength));
+        }
+
+        [Test]
+        public void SellAndScrap_EnforceDockHullAndCondition()
+        {
+            ShipChain chain = ChainFrom("FTP");
+            DLNode<ShipModuleState> freight = chain.Hull.Next;
+            DLNode<ShipModuleState> turret = freight.Next;
+            DLNode<ShipModuleState> passenger = turret.Next;
+
+            Assert.That(chain.TrySellModule(freight, false, 200, out int credits), Is.EqualTo(ModuleTradeResult.NotDocked));
+            Assert.That(chain.TrySellModule(chain.Hull, true, 200, out credits), Is.EqualTo(ModuleTradeResult.HullNotTradable));
+
+            chain.LoadPayload(passenger, 1);
+            Assert.That(chain.TryScrapModule(passenger, true, 200, out credits), Is.EqualTo(ModuleTradeResult.PassengersAboard));
+
+            Assert.That(chain.TrySellModule(freight, true, 200, out credits), Is.EqualTo(ModuleTradeResult.Success));
+            Assert.That(credits, Is.EqualTo(120));
+            Assert.That(chain.Hull.Next, Is.SameAs(turret));
+            Assert.That(chain.TrySellModule(freight, true, 200, out credits), Is.EqualTo(ModuleTradeResult.NotAttached));
+
+            chain.ApplyDamage(turret, turret.Value.MaxIntegrity * 0.8f);
+            Assert.That(chain.TrySellModule(turret, true, 200, out credits), Is.EqualTo(ModuleTradeResult.NotIntact));
+            Assert.That(chain.TryScrapModule(turret, true, 200, out credits), Is.EqualTo(ModuleTradeResult.Success));
+            Assert.That(credits, Is.EqualTo(30));
+            Assert.That(chain.AttachedCount, Is.EqualTo(2));
+        }
+
         // ------------------------------------------------------------------ Takip (Prev)
 
         [Test]
