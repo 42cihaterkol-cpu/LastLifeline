@@ -1,0 +1,22 @@
+# S5-01: Boş vagonlarda bozulma sayacı çalışmamalı
+Model: Claude
+
+## Sorun
+`ShipModuleState.HasDecayTimer` ve `HasCriticalCountdown` yalnızca vagon tipine ve süreye bakıyor.
+`CurrentLoad` yalnızca 0 atanıyor, yükleme yapan kod yok. Sonuç: boş `BioCargo` bozuluyor,
+boş `Passenger` kritik geri sayıma giriyor. GDD ise `HasPayload == true` şartını istiyor.
+
+## Yapılacak
+- `HasPayload => CurrentLoad > 0` ekle; bozulma ve kritik sayaç bu şarta bağlansın.
+- `ShipChain` içinde yükleme/boşaltma API'si (kapasite sınırlı). Yüklemede sayaçlar sıfırdan başlar.
+- Enkazdan açığa çıkan dolu içerikler için `CurrentLoad` ayarlanmalı.
+- Sahnede test edilebilsin diye Runtime tarafında başlangıç yükü verilsin.
+
+## Not
+Boş vagonun bozulduğunu varsayan mevcut testler kırılabilir; testler yeni kurala göre güncellenir.
+
+## Kabul
+- [ ] Boş vagonda sayaç ilerlemiyor, dolu vagonda ilerliyor (test)
+
+## Rapor
+(İşi yapan model doldurur: değişen dosyalar, alınan kararlar, bilinen sorunlar. En fazla 10 satır.)

@@ -5,7 +5,8 @@
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner",
         "Game.Collections",
-        "Game.Simulation"
+        "Game.Simulation",
+        "Game.Runtime"
     ],
     "includePlatforms": [
         "Editor"

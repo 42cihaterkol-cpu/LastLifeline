@@ -9,10 +9,12 @@ namespace Game.Tests.EditMode
 {
     /// <summary>
     /// Katman: <c>Game.Tests.EditMode</c>.
-    /// <c>Game.Collections</c> ve <c>Game.Simulation</c> assembly'lerini Reflection + IL taraması ile denetler:
-    /// hazır koleksiyonlar (<c>Stack&lt;&gt;</c>, <c>Queue&lt;&gt;</c>, <c>LinkedList&lt;&gt;</c>, <c>PriorityQueue&lt;,&gt;</c>),
-    /// hazır sıralamalar (<c>List&lt;T&gt;.Sort</c>, <c>Array.Sort</c>), <c>System.Linq</c> ve
-    /// <c>UnityEngine</c>/<c>UnityEditor</c> kullanımı yasaktır.
+    /// <c>Game.Collections</c>, <c>Game.Simulation</c> ve <c>Game.Runtime</c> assembly'lerini Reflection + IL
+    /// taraması ile denetler: hazır koleksiyonlar (<c>Stack&lt;&gt;</c>, <c>Queue&lt;&gt;</c>,
+    /// <c>LinkedList&lt;&gt;</c>, <c>PriorityQueue&lt;,&gt;</c>), hazır sıralamalar
+    /// (<c>List&lt;T&gt;.Sort</c>, <c>Array.Sort</c>), <c>System.Linq</c> ve <c>UnityEditor</c>
+    /// kullanımı tümünde; <c>UnityEngine</c> kullanımı ise <c>Game.Collections</c> ve
+    /// <c>Game.Simulation</c> içinde yasaktır (<c>Game.Runtime</c> içinde <c>UnityEngine</c> serbesttir).
     /// <para>
     /// Denetlenen yerler: referans verilen assembly'ler, taban tip/arayüzler, alan tipleri, metot imzaları,
     /// yerel değişken tipleri ve metot gövdelerindeki her <c>call</c>/<c>newobj</c>/<c>ldtoken</c>/<c>ldfld</c> vb.
@@ -84,9 +86,10 @@ namespace Game.Tests.EditMode
             Assert.That(FindLoadedAssembly("Game.Collections"), Is.Not.Null);
         }
 
-        [TestCase("Game.Collections")]
-        [TestCase("Game.Simulation")]
-        public void Assembly_DoesNotUseBannedApis(string assemblyName)
+        [TestCase("Game.Collections", false)]
+        [TestCase("Game.Simulation", false)]
+        [TestCase("Game.Runtime", true)]
+        public void Assembly_DoesNotUseBannedApis(string assemblyName, bool allowUnityEngine)
         {
             Assembly assembly = FindLoadedAssembly(assemblyName);
             if (assembly == null)
@@ -95,7 +98,7 @@ namespace Game.Tests.EditMode
                 Assert.Pass($"'{assemblyName}' henüz derlenmiş kod içermiyor; denetlenecek tip yok.");
             }
 
-            List<string> violations = ScanAssembly(assembly);
+            List<string> violations = ScanAssembly(assembly, allowUnityEngine);
             Assert.That(violations, Is.Empty,
                 $"{assemblyName} içinde yasaklı API kullanımı:\n  " + string.Join("\n  ", violations));
         }
@@ -140,6 +143,32 @@ namespace Game.Tests.EditMode
             Assert.That(violations, Is.Empty, string.Join("\n", violations));
         }
 
+        [Test]
+        public void Scanner_AllowsUnityEngine_WhenPermitted()
+        {
+            var violations = new List<string>();
+            MethodInfo method = typeof(BannedUsageSamples).GetMethod(nameof(BannedUsageSamples.UsesUnityEngine), AllDeclared);
+            Assert.That(method, Is.Not.Null);
+
+            ScanMethod(method, violations, allowUnityEngine: true);
+            Assert.That(violations, Is.Empty, string.Join("\n", violations));
+        }
+
+        [TestCase(nameof(BannedUsageSamples.UsesStack), "System.Collections.Generic.Stack`1")]
+        [TestCase(nameof(BannedUsageSamples.UsesArraySort), "System.Array.Sort")]
+        [TestCase(nameof(BannedUsageSamples.UsesLinq), "System.Linq")]
+        public void Scanner_StillDetectsBannedApis_WhenUnityEnginePermitted(string methodName, string expectedFragment)
+        {
+            MethodInfo method = typeof(BannedUsageSamples).GetMethod(methodName, AllDeclared);
+            Assert.That(method, Is.Not.Null);
+
+            var violations = new List<string>();
+            ScanMethod(method, violations, allowUnityEngine: true);
+
+            Assert.That(violations.Exists(v => v.Contains(expectedFragment)), Is.True,
+                $"'{expectedFragment}' bekleniyordu. Bulunanlar:\n  " + string.Join("\n  ", violations));
+        }
+
         // ------------------------------------------------------------------ Tarayıcı
 
         private static Assembly FindLoadedAssembly(string name)
@@ -155,7 +184,7 @@ namespace Game.Tests.EditMode
             }
         }
 
-        private static List<string> ScanAssembly(Assembly assembly)
+        private static List<string> ScanAssembly(Assembly assembly, bool allowUnityEngine = false)
         {
             var violations = new List<string>();
 
@@ -163,6 +192,11 @@ namespace Game.Tests.EditMode
             {
                 foreach (string prefix in BannedAssemblyPrefixes)
                 {
+                    if (allowUnityEngine && prefix == "UnityEngine")
+                    {
+                        continue;
+                    }
+
                     if (reference.Name.StartsWith(prefix, StringComparison.Ordinal))
                     {
                         violations.Add($"[assembly referansı] {reference.Name}");
@@ -185,56 +219,56 @@ namespace Game.Tests.EditMode
             {
                 if (type != null)
                 {
-                    ScanType(type, violations);
+                    ScanType(type, violations, allowUnityEngine);
                 }
             }
 
             return violations;
         }
 
-        private static void ScanType(Type type, List<string> violations)
+        private static void ScanType(Type type, List<string> violations, bool allowUnityEngine = false)
         {
             string where = type.FullName;
 
-            CheckType(type.BaseType, where + " (taban tip)", violations);
+            CheckType(type.BaseType, where + " (taban tip)", violations, allowUnityEngine);
             foreach (Type iface in type.GetInterfaces())
             {
-                CheckType(iface, where + " (arayüz)", violations);
+                CheckType(iface, where + " (arayüz)", violations, allowUnityEngine);
             }
 
             foreach (FieldInfo field in type.GetFields(AllDeclared))
             {
-                CheckType(field.FieldType, $"{where}.{field.Name} (alan)", violations);
+                CheckType(field.FieldType, $"{where}.{field.Name} (alan)", violations, allowUnityEngine);
             }
 
             foreach (MethodInfo method in type.GetMethods(AllDeclared))
             {
-                ScanMethod(method, violations);
+                ScanMethod(method, violations, allowUnityEngine);
             }
 
             foreach (ConstructorInfo ctor in type.GetConstructors(AllDeclared))
             {
-                ScanMethod(ctor, violations);
+                ScanMethod(ctor, violations, allowUnityEngine);
             }
 
             foreach (Type nested in type.GetNestedTypes(AllDeclared))
             {
-                ScanType(nested, violations);
+                ScanType(nested, violations, allowUnityEngine);
             }
         }
 
-        private static void ScanMethod(MethodBase method, List<string> violations)
+        private static void ScanMethod(MethodBase method, List<string> violations, bool allowUnityEngine = false)
         {
             string where = $"{method.DeclaringType?.FullName}.{method.Name}";
 
             if (method is MethodInfo info)
             {
-                CheckType(info.ReturnType, where + " (dönüş tipi)", violations);
+                CheckType(info.ReturnType, where + " (dönüş tipi)", violations, allowUnityEngine);
             }
 
             foreach (ParameterInfo parameter in method.GetParameters())
             {
-                CheckType(parameter.ParameterType, $"{where} (parametre '{parameter.Name}')", violations);
+                CheckType(parameter.ParameterType, $"{where} (parametre '{parameter.Name}')", violations, allowUnityEngine);
             }
 
             MethodBody body = method.GetMethodBody();
@@ -245,7 +279,7 @@ namespace Game.Tests.EditMode
 
             foreach (LocalVariableInfo local in body.LocalVariables)
             {
-                CheckType(local.LocalType, where + " (yerel değişken)", violations);
+                CheckType(local.LocalType, where + " (yerel değişken)", violations, allowUnityEngine);
             }
 
             byte[] il = body.GetILAsByteArray();
@@ -306,7 +340,7 @@ namespace Game.Tests.EditMode
                     case OperandType.InlineType:
                         int token = BitConverter.ToInt32(il, pos);
                         pos += 4;
-                        CheckToken(method.Module, token, typeArgs, methodArgs, where, violations);
+                        CheckToken(method.Module, token, typeArgs, methodArgs, where, violations, allowUnityEngine);
                         break;
                     default:
                         violations.Add($"[IL] {where}: bilinmeyen operand tipi {op.OperandType} (0x{code:X2})");
@@ -316,7 +350,7 @@ namespace Game.Tests.EditMode
         }
 
         private static void CheckToken(Module module, int token, Type[] typeArgs, Type[] methodArgs,
-            string where, List<string> violations)
+            string where, List<string> violations, bool allowUnityEngine)
         {
             MemberInfo member;
             try
@@ -332,22 +366,22 @@ namespace Game.Tests.EditMode
             switch (member)
             {
                 case Type type:
-                    CheckType(type, where + " (IL tip)", violations);
+                    CheckType(type, where + " (IL tip)", violations, allowUnityEngine);
                     break;
                 case FieldInfo field:
-                    CheckType(field.DeclaringType, $"{where} (IL alan {field.Name})", violations);
-                    CheckType(field.FieldType, $"{where} (IL alan {field.Name})", violations);
+                    CheckType(field.DeclaringType, $"{where} (IL alan {field.Name})", violations, allowUnityEngine);
+                    CheckType(field.FieldType, $"{where} (IL alan {field.Name})", violations, allowUnityEngine);
                     break;
                 case MethodBase called:
-                    CheckCalledMethod(called, where, violations);
+                    CheckCalledMethod(called, where, violations, allowUnityEngine);
                     break;
             }
         }
 
-        private static void CheckCalledMethod(MethodBase called, string where, List<string> violations)
+        private static void CheckCalledMethod(MethodBase called, string where, List<string> violations, bool allowUnityEngine)
         {
             Type declaring = called.DeclaringType;
-            CheckType(declaring, $"{where} → {declaring?.Name}.{called.Name}", violations);
+            CheckType(declaring, $"{where} → {declaring?.Name}.{called.Name}", violations, allowUnityEngine);
 
             if (declaring != null)
             {
@@ -365,12 +399,12 @@ namespace Game.Tests.EditMode
             {
                 foreach (Type arg in called.GetGenericArguments())
                 {
-                    CheckType(arg, $"{where} → {called.Name}<> (generic argüman)", violations);
+                    CheckType(arg, $"{where} → {called.Name}<> (generic argüman)", violations, allowUnityEngine);
                 }
             }
         }
 
-        private static void CheckType(Type type, string where, List<string> violations)
+        private static void CheckType(Type type, string where, List<string> violations, bool allowUnityEngine = false)
         {
             if (type == null || type.IsGenericParameter)
             {
@@ -379,7 +413,7 @@ namespace Game.Tests.EditMode
 
             if (type.HasElementType)
             {
-                CheckType(type.GetElementType(), where, violations);
+                CheckType(type.GetElementType(), where, violations, allowUnityEngine);
                 return;
             }
 
@@ -387,7 +421,7 @@ namespace Game.Tests.EditMode
             {
                 foreach (Type arg in type.GetGenericArguments())
                 {
-                    CheckType(arg, where, violations);
+                    CheckType(arg, where, violations, allowUnityEngine);
                 }
             }
 
@@ -405,6 +439,11 @@ namespace Game.Tests.EditMode
             {
                 foreach (string banned in BannedNamespaces)
                 {
+                    if (allowUnityEngine && banned == "UnityEngine")
+                    {
+                        continue;
+                    }
+
                     if (ns == banned || ns.StartsWith(banned + ".", StringComparison.Ordinal))
                     {
                         violations.Add($"[yasaklı namespace] {where}: {ns}.{type.Name}");
