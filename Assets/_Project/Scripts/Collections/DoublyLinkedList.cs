@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Game.Collections
 {
@@ -44,6 +45,7 @@ namespace Game.Collections
     /// <item><c>Concat</c>: O(1) bağlantı yeniden düzenleme.</item>
     /// <item><c>Reverse</c>: O(n) (her düğümün <c>Next</c>/<c>Prev</c> işaretçisi takas edilir).</item>
     /// <item><c>Clear</c> / <c>CopyTo</c>: O(n).</item>
+    /// <item><c>SortInPlace</c>: O(n log n) zaman, O(1) ek alan (düğümler yeniden bağlanır).</item>
     /// <item><c>Count</c>: O(1); yalnızca <c>SplitAfter</c> (veya sayısı bilinmeyen bir listeyle <c>Concat</c>) sonrasındaki
     /// ilk erişimde O(n) yeniden sayım yapılır ve sonuç önbelleklenir (lazy count).</item>
     /// <item>Alan: O(n) (düğüm başına 1 nesne).</item>
@@ -426,6 +428,100 @@ namespace Game.Collections
             DLNode<T> oldHead = _head;
             _head = _tail;
             _tail = oldHead;
+        }
+
+        // ------------------------------------------------------------------ Sıralama
+
+        /// <summary>
+        /// Listeyi <paramref name="comparer"/> sırasına göre, düğümlerin <c>Next</c>/<c>Prev</c> bağlantılarını
+        /// yeniden kurarak sıralar (aşağıdan yukarı, özyinelemesiz Merge Sort). Değerler kopyalanarak yer
+        /// değiştirmez, düğüm tahsis edilmez; düğüm referansları geçerli kalır. Kararlıdır (stable).
+        /// O(n log n) zaman, O(1) ek alan, 0 GC.
+        /// <para>
+        /// <paramref name="comparer"/> sıralama sırasında exception fırlatmamalıdır; fırlatırsa liste tutarsız kalır.
+        /// Sıcak döngülerde 0 GC için karşılaştırıcıyı bir kez oluşturup yeniden kullanın.
+        /// </para>
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="comparer"/> null ise.</exception>
+        public void SortInPlace(IComparer<T> comparer)
+        {
+            if (comparer == null)
+            {
+                throw new ArgumentNullException(nameof(comparer));
+            }
+
+            if (_head == _tail)
+            {
+                return;
+            }
+
+            // Her geçişte 'width' uzunluklu ardışık sıralı parçalar ikişer ikişer birleştirilir.
+            int width = 1;
+            while (true)
+            {
+                DLNode<T> left = _head;
+                DLNode<T> mergedHead = null;
+                DLNode<T> mergedTail = null;
+                int merges = 0;
+
+                while (left != null)
+                {
+                    merges++;
+
+                    DLNode<T> right = left;
+                    int leftSize = 0;
+                    while (leftSize < width && right != null)
+                    {
+                        leftSize++;
+                        right = right._next;
+                    }
+
+                    int rightSize = width;
+                    while (leftSize > 0 || (rightSize > 0 && right != null))
+                    {
+                        DLNode<T> picked;
+
+                        // Eşitlikte sol parça önce gelir: kararlılık buradan gelir.
+                        if (leftSize > 0 && (rightSize == 0 || right == null || comparer.Compare(left.Value, right.Value) <= 0))
+                        {
+                            picked = left;
+                            left = left._next;
+                            leftSize--;
+                        }
+                        else
+                        {
+                            picked = right;
+                            right = right._next;
+                            rightSize--;
+                        }
+
+                        picked._prev = mergedTail;
+                        if (mergedTail == null)
+                        {
+                            mergedHead = picked;
+                        }
+                        else
+                        {
+                            mergedTail._next = picked;
+                        }
+
+                        mergedTail = picked;
+                    }
+
+                    left = right;
+                }
+
+                mergedTail._next = null;
+                _head = mergedHead;
+                _tail = mergedTail;
+
+                if (merges <= 1)
+                {
+                    return;
+                }
+
+                width *= 2;
+            }
         }
 
         /// <summary>Değerleri baştan sona <paramref name="array"/> içine kopyalar. O(n), 0 GC.</summary>

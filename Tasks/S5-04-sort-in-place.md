@@ -10,4 +10,7 @@ merge sort. Değer kopyalanmaz, düğüm tahsis edilmez, kararlıdır. O(n log n
 - [ ] Düğüm kimlikleri korunuyor (aynı nesneler), 0 GC testi
 
 ## Rapor
-(İşi yapan model doldurur: değişen dosyalar, alınan kararlar, bilinen sorunlar. En fazla 10 satır.)
+- Değişen: DoublyLinkedList.cs (`SortInPlace`), DoublyLinkedListTests.cs (6 test).
+- Aşağıdan yukarı, kararlı merge sort; düğümler yeniden bağlanır, tahsis yok.
+- Karşılaştırıcı exception fırlatmamalı (XML notunda).
+- Unity EditMode testi bekleniyor.

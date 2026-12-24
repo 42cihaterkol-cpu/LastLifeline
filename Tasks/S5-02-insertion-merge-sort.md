@@ -16,4 +16,9 @@ Model: Gemini
 - [ ] Geçersiz argümanlarda exception
 
 ## Rapor
-(İşi yapan model doldurur: değişen dosyalar, alınan kararlar, bilinen sorunlar. En fazla 10 satır.)
+- **Değişen / eklenen dosyalar:** `Assets/_Project/Scripts/Collections/InsertionSort.cs`, `Assets/_Project/Scripts/Collections/StableMergeSort.cs`, `Assets/_Project/Tests/EditMode/SortTests.cs`.
+- **Alınan kararlar:**
+  - `InsertionSort` (`Game.Collections`): yerinde, kararlı (`Compare > 0`), Big-O XML dokümantasyonlu; `HybridQuickSort` gibi sonraki kullanıcılar için ek `SortRange` metodu sağlandı.
+  - `StableMergeSort` (`Game.Collections`): özyinelemesiz bottom-up iterative ping-pong birleştirme (`O(n log n)` zaman, `O(1)` yığın, harici `buffer` ile 0 GC, `Compare <= 0` ile kararlı; zaten sıralı alt dizilerde doğrudan `Array.Copy` hızlı yolu; `count > 1` iken `items == buffer` koruması).
+  - `SortTests` (`Game.Tests.EditMode`): boş, `count == 0`, tek eleman, sıralı, ters, 2'nin kuvveti olmayan boyutlar dahil tekrarlı anahtarlarda kararlılık, `count < items.Length` kısmi sıralama, geçersiz argüman exception'ları ve `Is.Not.AllocatingGCMemory()` testleri eklendi.
+- **Bilinen sorunlar / Notlar:** Unity Editor projede açık olduğundan CLI Test Runner çalıştırılmadı; Unity EditMode Test Runner'da `SortTests` ve `BannedApiTests` yeşil onayı bekleniyor. (Unity yeni `.cs` dosyaları için `.meta` dosyalarını otomatik oluşturacaktır.)
