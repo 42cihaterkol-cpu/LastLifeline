@@ -39,6 +39,15 @@ namespace Game.Simulation
         private readonly int[] _telemetrySlotOrderBuffer;
         private readonly float[] _telemetrySlotProjBuffer;
 
+        /// <summary>Ana trende izin verilen en fazla vagon sayısı (kokpit dahil).</summary>
+        public const int MaxChainLength = 12;
+
+        /// <summary>Sağlam vagon satış bedeli, taban değerin yüzdesi.</summary>
+        public const int SellRatePercent = 60;
+
+        /// <summary>Hurdaya ayırma bedeli, taban değerin yüzdesi.</summary>
+        public const int ScrapRatePercent = 15;
+
         private readonly float _recoupleDistance;
         private readonly float _recoupleCooldown;
         private int _nextModuleId = 1;
@@ -60,6 +69,9 @@ namespace Game.Simulation
 
         /// <summary>Taktiksel Diz sonrasında tetiklenir.</summary>
         public event Action ModulesReordered;
+
+        /// <summary><see cref="MaxChainLength"/> dolu olduğu için vagon ekleme reddedildiğinde tetiklenir.</summary>
+        public event Action AttachBlocked;
 
         /// <summary>Bir <see cref="ModuleKind.BioCargo"/> vagonunun bozulma sayacı 0'a indiğinde tetiklenir.</summary>
         public event Action<DLNode<ShipModuleState>> BioCargoSpoiled;
@@ -238,7 +250,16 @@ namespace Game.Simulation
         /// Bekleme süresi dolmuş ve bağlı son vagonun kenetlenme menziline girmiş en az bir kopuk/enkaz parça
         /// varsa <c>true</c>. O(S), 0 GC.
         /// </summary>
-        public bool CanRecouple => FindBestRecoupleSlotIndex() >= 0;
+        public bool CanRecouple => FindBestRecoupleSlotIndex(onlyFitting: true) >= 0;
+
+        /// <summary>
+        /// Menzilde kopuk/enkaz parça var ama hiçbiri <see cref="MaxChainLength"/> sınırına sığmıyorsa <c>true</c>.
+        /// O(S), 0 GC (parça uzunluğu ilk okumada O(k)).
+        /// </summary>
+        public bool IsRecoupleBlockedByLength => !CanRecouple && FindBestRecoupleSlotIndex(onlyFitting: false) >= 0;
+
+        /// <summary>Ana trende en az bir vagonluk yer varsa <c>true</c>. O(1).</summary>
+        public bool HasRoomForModule => _attached.Count < MaxChainLength;
 
         /// <summary>Belirtilen slot indeksindeki kopuk/enkaz listesini döndürür. O(1).</summary>
         public DoublyLinkedList<ShipModuleState> GetDetachedSegment(int slotIndex) => _detachedSlots[slotIndex].List;
@@ -252,6 +273,12 @@ namespace Game.Simulation
         /// <summary>Zincirin sonuna yeni bir vagon ekler. O(1).</summary>
         public DLNode<ShipModuleState> AddModuleLast(in ModuleSpec spec)
         {
+            if (!HasRoomForModule)
+            {
+                AttachBlocked?.Invoke();
+                return null;
+            }
+
             DLNode<ShipModuleState> tail = _attached.Tail;
             ShipModuleState state = CreateTrailingState(_nextModuleId, in spec, in tail.Value);
             DLNode<ShipModuleState> node = _attached.AddLast(state);
@@ -272,6 +299,12 @@ namespace Game.Simulation
             if (afterNode == null)
             {
                 throw new ArgumentNullException(nameof(afterNode));
+            }
+
+            if (!HasRoomForModule)
+            {
+                AttachBlocked?.Invoke();
+                return null;
             }
 
             ShipModuleState state = CreateTrailingState(_nextModuleId, in spec, in afterNode.Value);
@@ -301,6 +334,78 @@ namespace Game.Simulation
 
             _attached.Remove(node);
             ModuleRemoved?.Invoke(node);
+        }
+
+        /// <summary>
+        /// İstasyondayken sağlam bir vagonu taban değerinin <see cref="SellRatePercent"/> yüzdesine satar.
+        /// Bağlılık denetimi O(n), çıkarma O(1), arkadakileri hizalama O(n); 0 GC.
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="node"/> null ise.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="baseValue"/> negatifse.</exception>
+        public ModuleTradeResult TrySellModule(DLNode<ShipModuleState> node, bool isDocked, int baseValue, out int credits)
+        {
+            return TryTradeModule(node, isDocked, baseValue, SellRatePercent, requireIntact: true, out credits);
+        }
+
+        /// <summary>
+        /// İstasyondayken herhangi bir (hasarlı/bozulmuş dahil) vagonu <see cref="ScrapRatePercent"/> hurda bedeliyle
+        /// zincirden çıkarır. Bağlılık denetimi O(n), çıkarma O(1), hizalama O(n); 0 GC.
+        /// </summary>
+        public ModuleTradeResult TryScrapModule(DLNode<ShipModuleState> node, bool isDocked, int baseValue, out int credits)
+        {
+            return TryTradeModule(node, isDocked, baseValue, ScrapRatePercent, requireIntact: false, out credits);
+        }
+
+        private ModuleTradeResult TryTradeModule(
+            DLNode<ShipModuleState> node, bool isDocked, int baseValue, int ratePercent, bool requireIntact, out int credits)
+        {
+            if (node == null)
+            {
+                throw new ArgumentNullException(nameof(node));
+            }
+
+            if (baseValue < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(baseValue), baseValue, "Taban değer negatif olamaz.");
+            }
+
+            credits = 0;
+            if (!isDocked)
+            {
+                return ModuleTradeResult.NotDocked;
+            }
+
+            if (ReferenceEquals(node, _attached.Head))
+            {
+                return ModuleTradeResult.HullNotTradable;
+            }
+
+            DLNode<ShipModuleState> current = _attached.Head;
+            while (current != null && !ReferenceEquals(current, node))
+            {
+                current = current.Next;
+            }
+
+            if (current == null)
+            {
+                return ModuleTradeResult.NotAttached;
+            }
+
+            if (node.Value.Kind == ModuleKind.Passenger && node.Value.HasPayload && !node.Value.IsCriticalLost)
+            {
+                return ModuleTradeResult.PassengersAboard;
+            }
+
+            if (requireIntact
+                && (node.Value.HealthStage != ModuleHealthStage.Active || node.Value.IsSpoiled || node.Value.IsCriticalLost))
+            {
+                return ModuleTradeResult.NotIntact;
+            }
+
+            credits = (int)((long)baseValue * ratePercent / 100L);
+            RemoveModule(node);
+            SnapFollowingPositions(_attached.Head);
+            return ModuleTradeResult.Success;
         }
 
         /// <summary>
@@ -516,7 +621,7 @@ namespace Game.Simulation
         /// </summary>
         public bool TryRecouple()
         {
-            int slotIndex = FindBestRecoupleSlotIndex();
+            int slotIndex = FindBestRecoupleSlotIndex(onlyFitting: true);
             if (slotIndex < 0)
             {
                 return false;
@@ -1326,7 +1431,7 @@ namespace Game.Simulation
             return -1;
         }
 
-        private int FindBestRecoupleSlotIndex()
+        private int FindBestRecoupleSlotIndex(bool onlyFitting)
         {
             FlightVector2 tailPos = _attached.Tail.Value.Position;
             float maxDistSq = _recoupleDistance * _recoupleDistance;
@@ -1337,6 +1442,11 @@ namespace Game.Simulation
             {
                 ref readonly DetachedSegmentSlot slot = ref _detachedSlots[i];
                 if (slot.List.IsEmpty || slot.CooldownRemaining > 0f)
+                {
+                    continue;
+                }
+
+                if (onlyFitting && _attached.Count + slot.List.Count > MaxChainLength)
                 {
                     continue;
                 }
