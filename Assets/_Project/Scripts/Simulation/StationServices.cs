@@ -441,5 +441,69 @@ namespace Game.Simulation
             wallet.Earn(creditsEarned);
             return StationServiceStatus.Success;
         }
+
+        /// <summary>
+        /// Oyuncunun onayladığı satış. Sağlam yolcu vagonunda yolcular ücretsiz indirilir, sonra vagon satılır; diğer
+        /// yükler vagonla birlikte gider. Satış reddedilirse yolcular yerinde kalır. O(n), 0 GC.
+        /// </summary>
+        public static StationServiceStatus SellConfirmed(
+            bool isDocked,
+            CreditWallet wallet,
+            ShipChain chain,
+            DLNode<ShipModuleState> node,
+            out int creditsEarned,
+            out ModuleTradeResult tradeResult,
+            StationPrices prices = null)
+        {
+            StationServiceStatus status = SellModule(isDocked, wallet, chain, node, out creditsEarned, out tradeResult, prices);
+            if (tradeResult != ModuleTradeResult.PassengersAboard || !IsIntact(in node.Value))
+            {
+                return status;
+            }
+
+            chain.UnloadPayload(node, node.Value.CurrentLoad);
+            return SellModule(isDocked, wallet, chain, node, out creditsEarned, out tradeResult, prices);
+        }
+
+        /// <summary>
+        /// Oyuncunun onayladığı hurdaya ayırma. Hasarlı da olsa yolcular ücretsiz indirilir, sonra vagon ayrılır; diğer
+        /// yükler vagonla birlikte gider. İşlem reddedilirse yolcular yerinde kalır. O(n), 0 GC.
+        /// </summary>
+        public static StationServiceStatus ScrapConfirmed(
+            bool isDocked,
+            CreditWallet wallet,
+            ShipChain chain,
+            DLNode<ShipModuleState> node,
+            out int creditsEarned,
+            out ModuleTradeResult tradeResult,
+            StationPrices prices = null)
+        {
+            StationServiceStatus status = ScrapModule(isDocked, wallet, chain, node, out creditsEarned, out tradeResult, prices);
+            if (tradeResult != ModuleTradeResult.PassengersAboard)
+            {
+                return status;
+            }
+
+            chain.UnloadPayload(node, node.Value.CurrentLoad);
+            return ScrapModule(isDocked, wallet, chain, node, out creditsEarned, out tradeResult, prices);
+        }
+
+        /// <summary>Vagon satılabilecek kadar sağlam mı: arızasız, yükü bozulmamış, yolcusu kaybedilmemiş. O(1), 0 GC.</summary>
+        public static bool IsIntact(in ShipModuleState wagon)
+            => wagon.HealthStage == ModuleHealthStage.Active && !wagon.IsSpoiled && !wagon.IsCriticalLost;
+
+        /// <summary>Vagon türünün satış bedeli; alınıp satılmıyorsa 0. O(1), 0 GC.</summary>
+        public static int GetSellValue(ModuleKind kind, StationPrices prices = null)
+            => GetTradeValue(kind, ShipChain.SellRatePercent, prices);
+
+        /// <summary>Vagon türünün hurda bedeli; alınıp satılmıyorsa 0. O(1), 0 GC.</summary>
+        public static int GetScrapValue(ModuleKind kind, StationPrices prices = null)
+            => GetTradeValue(kind, ShipChain.ScrapRatePercent, prices);
+
+        private static int GetTradeValue(ModuleKind kind, int ratePercent, StationPrices prices)
+        {
+            (prices ?? StationPrices.Default).TryGetBaseValue(kind, out int baseValue);
+            return (int)((long)baseValue * ratePercent / 100L);
+        }
     }
 }

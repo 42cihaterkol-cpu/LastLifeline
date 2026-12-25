@@ -1584,12 +1584,7 @@ namespace Game.Runtime
                 return;
             }
 
-            if (IsIntact(in node.Value))
-            {
-                UnloadPassengers(chain, node);
-            }
-
-            StationServiceStatus status = StationServices.SellModule(
+            StationServiceStatus status = StationServices.SellConfirmed(
                 hudController.Plan.IsDocked,
                 wallet,
                 chain,
@@ -1614,8 +1609,7 @@ namespace Game.Runtime
                 return;
             }
 
-            UnloadPassengers(chain, node);
-            StationServiceStatus status = StationServices.ScrapModule(
+            StationServiceStatus status = StationServices.ScrapConfirmed(
                 hudController.Plan.IsDocked,
                 wallet,
                 chain,
@@ -1631,17 +1625,6 @@ namespace Game.Runtime
 
             _statusMessage = FormatTradeStatus(status, tradeResult, isScrap: true, earned);
             _cacheDirty = true;
-        }
-
-        /// <summary>
-        /// Zincir, içinde yolcu olan vagonu satmaz ve hurdaya ayırmaz; oyuncu soruyu onayladıysa yolcular ücretsiz indirilir. O(1).
-        /// </summary>
-        private void UnloadPassengers(ShipChain chain, DLNode<ShipModuleState> node)
-        {
-            if (node.Value.Kind == ModuleKind.Passenger && node.Value.HasPayload && hudController.Plan.IsDocked)
-            {
-                chain.UnloadPayload(node, node.Value.CurrentLoad);
-            }
         }
 
         private void ClearPlatform()
@@ -2159,12 +2142,11 @@ namespace Game.Runtime
             {
                 int i = _wagonRowCount;
                 ShipModuleState state = n.Value;
-                Prices.TryGetBaseValue(state.Kind, out int baseValue);
-                int sellValue = (int)((long)baseValue * ShipChain.SellRatePercent / 100L);
-                int scrapValue = (int)((long)baseValue * ShipChain.ScrapRatePercent / 100L);
+                int sellValue = StationServices.GetSellValue(state.Kind, Prices);
+                int scrapValue = StationServices.GetScrapValue(state.Kind, Prices);
 
                 bool passengersAboard = state.Kind == ModuleKind.Passenger && state.HasPayload && !state.IsCriticalLost;
-                bool intact = IsIntact(in state);
+                bool intact = StationServices.IsIntact(in state);
 
                 _wagonNodes[i] = n;
                 _wagonNames[i] = (i + 1) + ". " + GetKindLabel(state.Kind);
@@ -2196,9 +2178,6 @@ namespace Game.Runtime
                 _wagonRowCount++;
             }
         }
-
-        private static bool IsIntact(in ShipModuleState state) =>
-            state.HealthStage == ModuleHealthStage.Active && !state.IsSpoiled && !state.IsCriticalLost;
 
         /// <summary>Yüklü vagonun hedef satırı ve "burada bırak" düğmesi; yüksüzse satır gizlenir. O(1).</summary>
         private void RefreshCargoTarget(int i, in ShipModuleState state, ReputationModel rep)

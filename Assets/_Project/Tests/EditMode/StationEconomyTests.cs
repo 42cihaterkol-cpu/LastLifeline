@@ -343,6 +343,169 @@ namespace Game.Tests.EditMode
             Assert.That(chain.AttachedCount, Is.EqualTo(1));
         }
 
+        // ------------------------------------------------------------------ Onaylanan satış / hurda
+
+        private static DLNode<ShipModuleState> AddLoaded(ShipChain chain, ModuleKind kind, int load)
+        {
+            DLNode<ShipModuleState> wagon = chain.AddModuleLast(MakeSpec(kind));
+            chain.LoadPayload(wagon, load);
+            return wagon;
+        }
+
+        [Test]
+        public void SellConfirmed_WithPassengers_UnloadsThemForFreeAndSells()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> wagon = AddLoaded(chain, ModuleKind.Passenger, 4); // taban 250 -> satış %60 = 150
+            wagon.Value.CargoValue = 500f;
+            var wallet = new CreditWallet(100);
+
+            // Onaysız satış yolcu varken hâlâ reddedilir
+            StationServices.SellModule(true, wallet, chain, wagon, out _, out ModuleTradeResult unconfirmed);
+            Assert.That(unconfirmed, Is.EqualTo(ModuleTradeResult.PassengersAboard));
+            Assert.That(wagon.Value.CurrentLoad, Is.EqualTo(4));
+
+            StationServiceStatus status = StationServices.SellConfirmed(
+                true, wallet, chain, wagon, out int earned, out ModuleTradeResult result);
+
+            Assert.That(status, Is.EqualTo(StationServiceStatus.Success));
+            Assert.That(result, Is.EqualTo(ModuleTradeResult.Success));
+            Assert.That(earned, Is.EqualTo(150));
+            Assert.That(wallet.Balance, Is.EqualTo(250));
+            Assert.That(chain.AttachedCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void SellConfirmed_DamagedWagon_KeepsPassengersAndWagon()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> wagon = AddLoaded(chain, ModuleKind.Passenger, 4);
+            chain.ApplyDamage(wagon, 80f); // Malfunctioning
+            var wallet = new CreditWallet(100);
+
+            StationServiceStatus status = StationServices.SellConfirmed(true, wallet, chain, wagon, out int earned, out _);
+
+            Assert.That(status, Is.EqualTo(StationServiceStatus.TradeRejected));
+            Assert.That(earned, Is.EqualTo(0));
+            Assert.That(wallet.Balance, Is.EqualTo(100));
+            Assert.That(chain.AttachedCount, Is.EqualTo(2));
+            Assert.That(wagon.Value.CurrentLoad, Is.EqualTo(4));
+        }
+
+        [Test]
+        public void ScrapConfirmed_DamagedWagonWithPassengers_IsScrapped()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> wagon = AddLoaded(chain, ModuleKind.Passenger, 4); // taban 250 -> hurda %15 = 37
+            chain.ApplyDamage(wagon, 80f);
+            var wallet = new CreditWallet(100);
+
+            StationServiceStatus status = StationServices.ScrapConfirmed(true, wallet, chain, wagon, out int earned, out _);
+
+            Assert.That(status, Is.EqualTo(StationServiceStatus.Success));
+            Assert.That(earned, Is.EqualTo(37));
+            Assert.That(wallet.Balance, Is.EqualTo(137));
+            Assert.That(chain.AttachedCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void ConfirmedTrade_OtherCargoGoesWithTheWagon_AndPaysOnlyForTheWagon()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> sold = AddLoaded(chain, ModuleKind.Freight, 4);
+            DLNode<ShipModuleState> scrapped = AddLoaded(chain, ModuleKind.Freight, 4);
+            sold.Value.CargoValue = 900f;
+            var wallet = new CreditWallet(0);
+
+            StationServices.SellConfirmed(true, wallet, chain, sold, out int sellEarned, out _);
+            StationServices.ScrapConfirmed(true, wallet, chain, scrapped, out int scrapEarned, out _);
+
+            Assert.That(sellEarned, Is.EqualTo(120));
+            Assert.That(scrapEarned, Is.EqualTo(30));
+            Assert.That(wallet.Balance, Is.EqualTo(150));
+            Assert.That(chain.AttachedCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void ConfirmedTrade_WhenRejected_LeavesPassengersAboard()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> wagon = AddLoaded(chain, ModuleKind.Passenger, 4);
+            var wallet = new CreditWallet(100);
+            var noPassengerTrade = new StationPrices(new int[StationPrices.KindCount], 2, 40);
+
+            Assert.That(StationServices.SellConfirmed(false, wallet, chain, wagon, out _, out _),
+                Is.EqualTo(StationServiceStatus.NotDocked));
+            Assert.That(StationServices.ScrapConfirmed(false, wallet, chain, wagon, out _, out _),
+                Is.EqualTo(StationServiceStatus.NotDocked));
+            Assert.That(StationServices.SellConfirmed(true, wallet, chain, wagon, out _, out _, noPassengerTrade),
+                Is.EqualTo(StationServiceStatus.InvalidModule));
+
+            Assert.That(wagon.Value.CurrentLoad, Is.EqualTo(4));
+            Assert.That(wallet.Balance, Is.EqualTo(100));
+            Assert.That(chain.AttachedCount, Is.EqualTo(2));
+        }
+
+        [TestCase(ModuleKind.BioCargo)]
+        [TestCase(ModuleKind.Passenger)]
+        [TestCase(ModuleKind.Freight)]
+        [TestCase(ModuleKind.Turret)]
+        [TestCase(ModuleKind.FuelCryo)]
+        [TestCase(ModuleKind.Thruster)]
+        public void SellAndScrapValue_ShownOnTheButton_IsWhatThePlayerGets(ModuleKind kind)
+        {
+            var prices = new StationPrices(new[] { 0, 333, 257, 201, 351, 299, 403 }, 2, 40);
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> sold = chain.AddModuleLast(MakeSpec(kind));
+            DLNode<ShipModuleState> scrapped = chain.AddModuleLast(MakeSpec(kind));
+            var wallet = new CreditWallet(0);
+
+            StationServices.SellConfirmed(true, wallet, chain, sold, out int sellEarned, out _, prices);
+            StationServices.ScrapConfirmed(true, wallet, chain, scrapped, out int scrapEarned, out _, prices);
+
+            Assert.That(sellEarned, Is.GreaterThan(scrapEarned));
+            Assert.That(StationServices.GetSellValue(kind, prices), Is.EqualTo(sellEarned));
+            Assert.That(StationServices.GetScrapValue(kind, prices), Is.EqualTo(scrapEarned));
+        }
+
+        [Test]
+        public void IsIntact_IsFalse_WhenDamagedSpoiledOrPassengersLost()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> bio = AddLoaded(chain, ModuleKind.BioCargo, 4);
+            DLNode<ShipModuleState> freight = AddLoaded(chain, ModuleKind.Freight, 4);
+            DLNode<ShipModuleState> passengers = AddLoaded(chain, ModuleKind.Passenger, 4);
+            Assert.That(StationServices.IsIntact(in bio.Value), Is.True);
+            Assert.That(StationServices.IsIntact(in freight.Value), Is.True);
+            Assert.That(StationServices.IsIntact(in passengers.Value), Is.True);
+
+            chain.TickCargoDecay(61f);
+            chain.ApplyDamage(freight, 80f);
+            passengers.Value.IsCriticalLost = true;
+
+            Assert.That(bio.Value.IsSpoiled, Is.True);
+            Assert.That(StationServices.IsIntact(in bio.Value), Is.False);
+            Assert.That(StationServices.IsIntact(in freight.Value), Is.False);
+            Assert.That(StationServices.IsIntact(in passengers.Value), Is.False);
+        }
+
+        [Test]
+        public void ConfirmedTrade_ZeroGC_RejectedSellDoesNotAllocate()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> wagon = AddLoaded(chain, ModuleKind.Passenger, 4);
+            chain.ApplyDamage(wagon, 80f);
+            var wallet = new CreditWallet(100);
+            StationServices.SellConfirmed(true, wallet, chain, wagon, out _, out _); // Warm-up (JIT)
+
+            Assert.That(() =>
+            {
+                StationServices.SellConfirmed(true, wallet, chain, wagon, out _, out _);
+                StationServices.GetSellValue(ModuleKind.Passenger);
+                StationServices.GetScrapValue(ModuleKind.Passenger);
+            }, Is.Not.AllocatingGCMemory());
+        }
+
         // ------------------------------------------------------------------ Zero-GC
 
         [Test]
