@@ -20,9 +20,8 @@ namespace Game.Runtime
         private const int BuyCardColumns = 3;
         private const float BuyCardHeight = 100f;
         private const float BuyCardGap = 8f;
-        private const int MaxMarketOffers = 16;
-        // Son teklif yuvası VIP yolcuya ayrılmıştır
-        private const int VipOfferId = MaxMarketOffers;
+        private const int MaxMarketOffers = StationMarket.MaxOffers;
+        private const int VipOfferId = StationMarket.VipOfferId;
         private const string VipName = "VIP Vali";
         private const string VipCargoKey = "Cargo_PassengerDiplomats";
 
@@ -182,7 +181,8 @@ namespace Game.Runtime
         private int _buyButtonCount;
 
         private StationContractBook _contractBook;
-        private MarketBoard _marketBoard;
+        private StationMarket _market;
+        private CargoOffer _vipCargo;
         private StationPrices[] _pricesByStation;
         private GreedyCargoLoader _greedyLoader;
         private readonly string[,] _marketCells = new string[MaxMarketOffers, ColumnCount];
@@ -192,8 +192,6 @@ namespace Game.Runtime
         private readonly CargoDefinition[] _offerSources = new CargoDefinition[MaxMarketOffers];
         private readonly Texture2D[] _offerIcons = new Texture2D[MaxMarketOffers];
         private readonly Texture2D[] _marketIcons = new Texture2D[MaxMarketOffers];
-        // Peronda bekleyen yolcu grupları; dizin OfferId - 1
-        private readonly PassengerTicket[] _offerTickets = new PassengerTicket[MaxMarketOffers];
         private readonly CargoOffer[] _loadedOffers = new CargoOffer[MaxMarketOffers];
 
         // Vagon şeridi: -1 = TÜMÜ, diğerleri vagonun ModuleId'si
@@ -217,8 +215,6 @@ namespace Game.Runtime
 
         private string _marketHint = string.Empty;
         private int _marketRowCount;
-        private MarketSortColumn _sortColumn = MarketSortColumn.ValuePerMass;
-        private bool _sortDescending = true;
         private bool _marketDirty = true;
         private bool _wasDockedForMarket;
         private int _activePanel;
@@ -297,7 +293,9 @@ namespace Game.Runtime
                 }
             }
 
-            _marketBoard = new MarketBoard(MaxMarketOffers);
+            _market = dockController != null
+                ? new StationMarket(dockController.Queue, dockController.EnqueueGroup, dockController.EnqueueVip)
+                : new StationMarket();
             _greedyLoader = new GreedyCargoLoader(MaxMarketOffers);
 
             for (int i = 0; i < _silhouettes.Length; i++)
@@ -340,18 +338,16 @@ namespace Game.Runtime
 
         private void HandlePassengerBoarded(PassengerTicket ticket)
         {
-            _offerTickets[ticket.Id - 1] = null;
+            _market.HandleBoarded(ticket.Id);
             _marketDirty = true;
         }
 
         /// <summary>Sabrı dolan grubu pazardan çıkarır; sıra arkasındakine geçer. O(k).</summary>
         private void HandlePassengerCanceled(PassengerTicket ticket)
         {
-            _offerTickets[ticket.Id - 1] = null;
-            if (_marketBoard.TryGetOffer(ticket.Id, out CargoOffer offer))
+            if (_market.HandleCanceled(ticket.Id, out CargoOffer offer))
             {
                 _statusMessage = GetOfferLabel(in offer) + " beklemekten vazgeçti.";
-                _marketBoard.TryRemoveOffer(ticket.Id);
             }
 
             _marketDirty = true;
@@ -361,6 +357,7 @@ namespace Game.Runtime
         {
             CargoDefinition vip = FindCargo(VipCargoKey);
             _offerSources[VipOfferId - 1] = vip;
+            _vipCargo = vip != null ? vip.ToOffer(VipOfferId) : default;
             _offerIcons[VipOfferId - 1] = vip != null ? Resources.Load<Texture2D>("Icons/" + vip.name) : null;
             bool isDocked = hudController != null && hudController.Plan != null && hudController.Plan.IsDocked;
             _wasDockedForMarket = isDocked;
@@ -393,37 +390,16 @@ namespace Game.Runtime
         private void SyncVipOffer()
         {
             WorldEvents events = hudController.WorldEvents;
-            CargoDefinition source = _offerSources[VipOfferId - 1];
-            if (events == null || source == null)
+            if (events == null || _offerSources[VipOfferId - 1] == null)
             {
                 return;
             }
 
-            int station = hudController.Plan.StartNodeId;
-            bool shouldShow = events.IsVipWaiting && events.VipStationId == station;
-            if (shouldShow == _marketBoard.TryGetOffer(VipOfferId, out _))
+            if (_market.SyncVip(
+                events.IsVipWaiting, events.VipStationId, events.VipDestinationId, VipName, vipRewardFactor, in _vipCargo))
             {
-                return;
+                _marketDirty = true;
             }
-
-            if (shouldShow)
-            {
-                var offer = new CargoOffer(
-                    VipOfferId, VipName, source.BaseValue * vipRewardFactor, source.Mass, source.Volume,
-                    source.RequiredModuleKind, source.CrisisTag, events.VipDestinationId, station, source.Rarity);
-                _marketBoard.TryAddOffer(in offer);
-                if (dockController != null)
-                {
-                    _offerTickets[VipOfferId - 1] = dockController.EnqueueVip(VipOfferId);
-                }
-            }
-            else
-            {
-                Platform?.CancelPassenger(_offerTickets[VipOfferId - 1]);
-                _marketBoard.TryRemoveOffer(VipOfferId);
-            }
-
-            _marketDirty = true;
         }
 
         private void OnGUI()
@@ -1055,7 +1031,7 @@ namespace Game.Runtime
             {
                 float cw = innerWidth * ColumnWidths[c];
                 bool sortable = c < ColumnCount - 1;
-                bool selected = sortable && _sortColumn == ColumnAt(c);
+                bool selected = sortable && _market.SortColumn == ColumnAt(c);
                 if (Button(new Rect(cx, y, cw - 4f, 42f), ColumnTitles[c], true, selected ? Turquoise : Row) && sortable)
                 {
                     SortMarketBy(ColumnAt(c));
@@ -1103,7 +1079,7 @@ namespace Game.Runtime
                 Icon(new Rect(8f, rowY + 2f, IconSize, IconSize), _marketIcons[i], Color.white);
                 float tx = 0f;
                 bool isVip = _marketOfferIds[i] == VipOfferId;
-                PassengerTicket ticket = isVip ? null : _offerTickets[_marketOfferIds[i] - 1];
+                PassengerTicket ticket = isVip ? null : _market.GetTicket(_marketOfferIds[i]);
                 for (int c = 0; c < ColumnCount; c++)
                 {
                     float cw = innerWidth * ColumnWidths[c];
@@ -1670,7 +1646,7 @@ namespace Game.Runtime
 
         private void ClearPlatform()
         {
-            System.Array.Clear(_offerTickets, 0, _offerTickets.Length);
+            _market.ClearTickets();
             if (dockController != null)
             {
                 dockController.ClearPlatform();
@@ -1679,16 +1655,16 @@ namespace Game.Runtime
 
         private void RefreshMarketForDock()
         {
-            if (_marketBoard == null)
+            if (_market == null)
             {
                 return;
             }
 
             _cacheDirty = true; // fiyatlar istasyona göre değişebilir
-            _marketBoard.Clear();
-            ClearPlatform();
             int station = hudController.Plan.StartNodeId;
-            int count = Mathf.Min(_contractBook.GetCount(station), _marketBoard.Capacity);
+            _market.Open(station);
+            ClearPlatform();
+            int count = Mathf.Min(_contractBook.GetCount(station), VipOfferId - 1);
             for (int i = 0; i < count; i++)
             {
                 StationContract contract = _contractBook.Get(station, i);
@@ -1701,29 +1677,14 @@ namespace Game.Runtime
                     continue;
                 }
 
-                var offer = new CargoOffer(
-                    i + 1,
-                    string.IsNullOrEmpty(source.DisplayName) ? source.name : source.DisplayName,
-                    StationContracts.GetReward(station, source.RequiredModuleKind, source.BaseValue),
-                    source.Mass,
-                    source.Volume,
-                    source.RequiredModuleKind,
-                    source.CrisisTag,
-                    contract.DestinationNodeId,
-                    station,
-                    source.Rarity);
-                _marketBoard.TryAddOfferUnsorted(in offer);
-                if (dockController != null && offer.RequiredModuleKind == ModuleKind.Passenger)
-                {
-                    _offerTickets[i] = dockController.EnqueueGroup(offer.OfferId, StationContracts.GetPassengerRole(contract.CargoKey));
-                }
+                _market.AddContract(in contract, source.ToOffer(i + 1));
             }
 
             _marketHint = station == StationContracts.VegaColony ? "Yük almak bedava. Vega yolcuları +%25 öder; hedef dışı istasyon %40."
                 : station == StationContracts.HeliosBioLab ? "Yük almak bedava. Helios biyo yükü +%25 öder; hedef dışı istasyon %40."
                 : "Yük almak bedava. Hedefte tam ücret, başka istasyonda %40.";
 
-            _marketBoard.SortBy(_sortColumn, _sortDescending);
+            _market.Sort();
             _marketDirty = true;
         }
 
@@ -1750,18 +1711,7 @@ namespace Game.Runtime
                 return;
             }
 
-            if (_sortColumn == column)
-            {
-                _sortDescending = !_sortDescending;
-            }
-            else
-            {
-                _sortColumn = column;
-                _sortDescending = column == MarketSortColumn.Value || column == MarketSortColumn.ValuePerMass
-                    || column == MarketSortColumn.Rarity;
-            }
-
-            _marketBoard.SortBy(_sortColumn, _sortDescending);
+            _market.SelectSortColumn(column);
             _marketDirty = true;
         }
 
@@ -1773,7 +1723,7 @@ namespace Game.Runtime
             }
 
             _manifest.BeginLoading(chain);
-            GreedyLoadResult result = _greedyLoader.AutoLoad(chain, _marketBoard, _loadedOffers, Platform);
+            GreedyLoadResult result = _greedyLoader.AutoLoad(chain, _market.Board, _loadedOffers, Platform);
             int loaded = Mathf.Min(result.LoadedOfferCount, _loadedOffers.Length);
             RecordLoadedOffers(chain, loaded);
             for (int i = 0; i < loaded; i++)
@@ -1800,7 +1750,7 @@ namespace Game.Runtime
         private void ExecuteLoadOffer(int offerId)
         {
             if (!CanExecuteStationAction(out ShipChain chain, out _, out _)
-                || !_marketBoard.TryGetOffer(offerId, out CargoOffer offer))
+                || !_market.Board.TryGetOffer(offerId, out CargoOffer offer))
             {
                 return;
             }
@@ -1808,8 +1758,8 @@ namespace Game.Runtime
             _manifest.BeginLoading(chain);
             DLNode<ShipModuleState> wagon = FindWagon(chain, _selectedModuleId);
             CargoFit fit = wagon != null
-                ? GreedyCargoLoader.LoadOfferInto(chain, wagon, _marketBoard, offerId, Platform)
-                : GreedyCargoLoader.LoadOffer(chain, _marketBoard, offerId, Platform);
+                ? GreedyCargoLoader.LoadOfferInto(chain, wagon, _market.Board, offerId, Platform)
+                : GreedyCargoLoader.LoadOffer(chain, _market.Board, offerId, Platform);
             if (fit == CargoFit.Ok)
             {
                 _loadedOffers[0] = offer;
@@ -1893,7 +1843,7 @@ namespace Game.Runtime
 
         private void RefreshMarketLabelsIfNeeded()
         {
-            if (!_marketDirty || _marketBoard == null)
+            if (!_marketDirty || _market == null)
             {
                 return;
             }
@@ -1905,18 +1855,9 @@ namespace Game.Runtime
 
             bool filtered = _selectedRow >= 0;
             _marketRowCount = 0;
-            int offers = Mathf.Min(_marketBoard.Count, MaxMarketOffers);
-            int vipIndex = 0;
-            while (vipIndex < offers && _marketBoard[vipIndex].OfferId != VipOfferId)
+            for (int row = 0; row < _market.Board.Count; row++)
             {
-                vipIndex++;
-            }
-
-            for (int o = 0; o < offers; o++)
-            {
-                // Sıralama ne olursa olsun VIP en üstte durur
-                int boardIndex = vipIndex == offers || o > vipIndex ? o : o == 0 ? vipIndex : o - 1;
-                CargoOffer offer = _marketBoard[boardIndex];
+                CargoOffer offer = _market.GetRow(row);
                 if (filtered && offer.RequiredModuleKind != _wagonNodes[_selectedRow].Value.Kind)
                 {
                     continue;
@@ -1967,7 +1908,7 @@ namespace Game.Runtime
                 _selectedModuleId = AllWagons;
             }
 
-            _stripAllText = _marketBoard.Count + " yük";
+            _stripAllText = _market.Board.Count + " yük";
         }
 
         /// <summary>Seçili vagondaki yük kalemlerini yazar; adı bilinmeyen kısım tek satırda toplanır. O(k).</summary>
