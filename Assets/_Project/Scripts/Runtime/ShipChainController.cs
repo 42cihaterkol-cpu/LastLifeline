@@ -106,6 +106,9 @@ namespace Game.Runtime
         private void Start()
         {
             BuildClosedWagon();
+
+            // Awake sırası derlenmiş oyunda değişebilir: vagonlar eklenmeden önce kokpitin gerçek yönü alınır
+            SyncChainPositionsForCombat();
             if (initialModules != null)
             {
                 bool startingCargoLoaded = !loadInitialModules;
