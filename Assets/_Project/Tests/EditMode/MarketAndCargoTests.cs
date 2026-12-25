@@ -216,6 +216,150 @@ namespace Game.Tests.EditMode
             Assert.That(board.Count, Is.EqualTo(2));
         }
 
+        // ------------------------------------------------------------------ Seçili vagona yükleme
+
+        private static DLNode<ShipModuleState> AddWagon(ShipChain chain, int id, ModuleKind kind, int capacity = 10)
+            => chain.AddModuleLast(new ModuleSpec(
+                id, kind, mass: 10f, cargoCapacity: capacity, maxIntegrity: 100f, baseDecaySeconds: 1f));
+
+        private static CargoOffer Offer(int id, ModuleKind kind, int volume = 4, int destination = 3, int origin = 1, float value = 100f)
+            => new CargoOffer(id, "Lot", value, 4f, volume, kind, ColonyCrisisTag.None, destination, origin);
+
+        [Test]
+        public void CheckWagonFit_ReportsWhyTheWagonCannotTakeTheOffer()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> bio = AddWagon(chain, 1, ModuleKind.BioCargo);
+            DLNode<ShipModuleState> broken = AddWagon(chain, 2, ModuleKind.BioCargo);
+            chain.ApplyDamage(broken, 75f); // %25 -> Malfunctioning
+            CargoOffer offer = Offer(1, ModuleKind.BioCargo);
+            CargoOffer otherDestination = Offer(2, ModuleKind.BioCargo, destination: 6);
+            CargoOffer tooBig = Offer(3, ModuleKind.BioCargo, volume: 11);
+            CargoOffer exact = Offer(4, ModuleKind.BioCargo, volume: 10);
+            CargoOffer freight = Offer(5, ModuleKind.Freight);
+
+            Assert.That(GreedyCargoLoader.CheckWagonFit(in bio.Value, in offer), Is.EqualTo(CargoFit.Ok));
+            Assert.That(GreedyCargoLoader.CheckWagonFit(in bio.Value, in exact), Is.EqualTo(CargoFit.Ok));
+            Assert.That(GreedyCargoLoader.CheckWagonFit(in bio.Value, in tooBig), Is.EqualTo(CargoFit.NoRoom));
+            Assert.That(GreedyCargoLoader.CheckWagonFit(in bio.Value, in freight), Is.EqualTo(CargoFit.NoWagon));
+            Assert.That(GreedyCargoLoader.CheckWagonFit(in broken.Value, in offer), Is.EqualTo(CargoFit.NoWagon));
+
+            chain.LoadPayload(bio, 4);
+            bio.Value.CargoDestinationId = 3;
+            Assert.That(GreedyCargoLoader.CheckWagonFit(in bio.Value, in offer), Is.EqualTo(CargoFit.Ok));
+            Assert.That(GreedyCargoLoader.CheckWagonFit(in bio.Value, in otherDestination), Is.EqualTo(CargoFit.OtherDestination));
+
+            // Hem dolu hem başka hedefli vagonda önce yer nedeni söylenir
+            chain.LoadPayload(bio, 4);
+            Assert.That(GreedyCargoLoader.CheckWagonFit(in bio.Value, in otherDestination), Is.EqualTo(CargoFit.NoRoom));
+
+            chain.TickCargoDecay(5f);
+            Assert.That(bio.Value.IsSpoiled, Is.True);
+            Assert.That(GreedyCargoLoader.CheckWagonFit(in bio.Value, in offer), Is.EqualTo(CargoFit.NoWagon));
+        }
+
+        [Test]
+        public void LoadOfferInto_UsesOnlyTheChosenWagon_AndRecordsTheLoad()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> first = AddWagon(chain, 1, ModuleKind.Freight);
+            DLNode<ShipModuleState> chosen = AddWagon(chain, 2, ModuleKind.Freight);
+            var board = new MarketBoard(4);
+            board.TryAddOfferUnsorted(Offer(1, ModuleKind.Freight, value: 100f));
+            board.TryAddOfferUnsorted(Offer(2, ModuleKind.Freight, value: 150f));
+
+            Assert.That(GreedyCargoLoader.LoadOfferInto(chain, chosen, board, 1), Is.EqualTo(CargoFit.Ok));
+            Assert.That(GreedyCargoLoader.LoadOfferInto(chain, chosen, board, 2), Is.EqualTo(CargoFit.Ok));
+
+            Assert.That(first.Value.CurrentLoad, Is.EqualTo(0));
+            Assert.That(chosen.Value.CurrentLoad, Is.EqualTo(8));
+            Assert.That(chosen.Value.CargoValue, Is.EqualTo(250f));
+            Assert.That(chosen.Value.CargoOriginValue, Is.EqualTo(250f));
+            Assert.That(chosen.Value.CargoOriginId, Is.EqualTo(1));
+            Assert.That(chosen.Value.CargoDestinationId, Is.EqualTo(3));
+            Assert.That(board.Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void LoadOfferInto_FromAnotherStation_RestartsOnlyTheOriginShare()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> wagon = AddWagon(chain, 1, ModuleKind.Freight);
+            var board = new MarketBoard(4);
+            board.TryAddOfferUnsorted(Offer(1, ModuleKind.Freight, origin: 1, value: 100f));
+            board.TryAddOfferUnsorted(Offer(2, ModuleKind.Freight, origin: 2, value: 150f));
+
+            GreedyCargoLoader.LoadOfferInto(chain, wagon, board, 1);
+            GreedyCargoLoader.LoadOfferInto(chain, wagon, board, 2);
+
+            Assert.That(wagon.Value.CargoValue, Is.EqualTo(250f));
+            Assert.That(wagon.Value.CargoOriginId, Is.EqualTo(2));
+            Assert.That(wagon.Value.CargoOriginValue, Is.EqualTo(150f));
+        }
+
+        [Test]
+        public void LoadOfferInto_WhenRejected_ChangesNothing_EvenIfAnotherWagonFits()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> empty = AddWagon(chain, 1, ModuleKind.Freight);
+            DLNode<ShipModuleState> chosen = AddWagon(chain, 2, ModuleKind.Freight);
+            var board = new MarketBoard(4);
+            board.TryAddOfferUnsorted(Offer(1, ModuleKind.Freight));
+            board.TryAddOfferUnsorted(Offer(2, ModuleKind.Freight, destination: 6));
+            GreedyCargoLoader.LoadOfferInto(chain, chosen, board, 1);
+
+            Assert.That(GreedyCargoLoader.LoadOfferInto(chain, chosen, board, 2), Is.EqualTo(CargoFit.OtherDestination));
+
+            Assert.That(empty.Value.CurrentLoad, Is.EqualTo(0));
+            Assert.That(chosen.Value.CurrentLoad, Is.EqualTo(4));
+            Assert.That(chosen.Value.CargoValue, Is.EqualTo(100f));
+            Assert.That(chosen.Value.CargoDestinationId, Is.EqualTo(3));
+            Assert.That(board.TryGetOffer(2, out _), Is.True);
+        }
+
+        [Test]
+        public void LoadOfferInto_PassengersBoardInPlatformOrder()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> wagon = AddWagon(chain, 1, ModuleKind.Passenger);
+            var board = new MarketBoard(4);
+            board.TryAddOfferUnsorted(Offer(1, ModuleKind.Passenger));
+            board.TryAddOfferUnsorted(Offer(2, ModuleKind.Passenger));
+            var platform = new DockQueue(4);
+            platform.Enqueue(new PassengerTicket(1, PassengerRole.Colonist, 60f));
+            platform.Enqueue(new PassengerTicket(2, PassengerRole.Colonist, 60f));
+
+            Assert.That(GreedyCargoLoader.LoadOfferInto(chain, wagon, board, 2, platform), Is.EqualTo(CargoFit.Waiting));
+            Assert.That(wagon.Value.CurrentLoad, Is.EqualTo(0));
+            Assert.That(platform.IsNext(1), Is.True);
+
+            Assert.That(GreedyCargoLoader.LoadOfferInto(chain, wagon, board, 1, platform), Is.EqualTo(CargoFit.Ok));
+            Assert.That(platform.IsNext(2), Is.True);
+            Assert.That(GreedyCargoLoader.LoadOfferInto(chain, wagon, board, 2, platform), Is.EqualTo(CargoFit.Ok));
+            Assert.That(board.Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void LoadOfferInto_ZeroGC_DoesNotAllocate()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> wagon = AddWagon(chain, 1, ModuleKind.Freight);
+            var board = new MarketBoard(4);
+            CargoOffer offer = Offer(1, ModuleKind.Freight);
+
+            // Warm-up (JIT)
+            board.TryAddOfferUnsorted(offer);
+            GreedyCargoLoader.LoadOfferInto(chain, wagon, board, 1);
+            chain.UnloadPayload(wagon, wagon.Value.CurrentLoad);
+
+            Assert.That(() =>
+            {
+                board.TryAddOfferUnsorted(offer);
+                GreedyCargoLoader.LoadOfferInto(chain, wagon, board, 1);
+                chain.UnloadPayload(wagon, wagon.Value.CurrentLoad);
+            }, Is.Not.AllocatingGCMemory());
+        }
+
         private static StationContractBook Book => StationAssetTests.LoadBook();
 
         [Test]

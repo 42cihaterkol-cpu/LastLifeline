@@ -276,6 +276,71 @@ namespace Game.Simulation
             return fit;
         }
 
+        /// <summary>
+        /// Teklifin yalnızca verilen vagona sığıp sığmadığını, sığmıyorsa nedenini döndürür;
+        /// <see cref="CheckFit"/> kurallarının tek vagonluk hâli. O(1), 0 GC.
+        /// </summary>
+        public static CargoFit CheckWagonFit(in ShipModuleState wagon, in CargoOffer offer)
+        {
+            if (wagon.Kind != offer.RequiredModuleKind || !wagon.IsOperational || wagon.IsUninspectedDerelict
+                || wagon.IsSpoiled || wagon.IsCriticalLost)
+            {
+                return CargoFit.NoWagon;
+            }
+
+            if (wagon.CargoCapacity - wagon.CurrentLoad < offer.Volume)
+            {
+                return CargoFit.NoRoom;
+            }
+
+            return wagon.HasPayload && wagon.CargoDestinationId != offer.DestinationNodeId
+                ? CargoFit.OtherDestination
+                : CargoFit.Ok;
+        }
+
+        /// <summary>
+        /// Tek bir teklifi oyuncunun seçtiği vagona yükler ve tahtadan (yolcuysa perondan da) çıkarır; başka vagon denenmez.
+        /// Yüklenemezse hiçbir şey değişmez. O(k), 0 GC.
+        /// </summary>
+        public static CargoFit LoadOfferInto(
+            ShipChain chain, DLNode<ShipModuleState> wagon, MarketBoard board, int offerId, DockQueue platform = null)
+        {
+            if (chain == null)
+            {
+                throw new ArgumentNullException(nameof(chain));
+            }
+
+            if (wagon == null)
+            {
+                throw new ArgumentNullException(nameof(wagon));
+            }
+
+            if (board == null)
+            {
+                throw new ArgumentNullException(nameof(board));
+            }
+
+            if (!board.TryGetOffer(offerId, out CargoOffer offer))
+            {
+                return CargoFit.NoWagon;
+            }
+
+            CargoFit fit = IsAtFront(in offer, platform) ? CheckWagonFit(in wagon.Value, in offer) : CargoFit.Waiting;
+            if (fit != CargoFit.Ok)
+            {
+                return fit;
+            }
+
+            if (LoadInto(chain, wagon, in offer) <= 0)
+            {
+                return CargoFit.NoRoom;
+            }
+
+            board.TryRemoveOffer(offerId);
+            BoardFront(in offer, platform);
+            return CargoFit.Ok;
+        }
+
         private static int LoadInto(ShipChain chain, DLNode<ShipModuleState> target, in CargoOffer offer)
         {
             int loaded = chain.LoadPayload(target, offer.Volume);

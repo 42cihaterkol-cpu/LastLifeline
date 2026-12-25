@@ -1815,7 +1815,7 @@ namespace Game.Runtime
             SnapshotLoads(chain);
             DLNode<ShipModuleState> wagon = FindWagon(chain, _selectedModuleId);
             CargoFit fit = wagon != null
-                ? LoadIntoWagon(chain, wagon, in offer)
+                ? GreedyCargoLoader.LoadOfferInto(chain, wagon, _marketBoard, offerId, Platform)
                 : GreedyCargoLoader.LoadOffer(chain, _marketBoard, offerId, Platform);
             if (fit == CargoFit.Ok)
             {
@@ -1854,55 +1854,6 @@ namespace Game.Runtime
             }
 
             return null;
-        }
-
-        /// <summary>Teklif bu vagona sığar mı; <see cref="GreedyCargoLoader.CheckFit"/> kurallarının tek vagonluk hâli. O(1), 0 GC.</summary>
-        private static CargoFit CheckWagonFit(in ShipModuleState state, in CargoOffer offer)
-        {
-            if (state.Kind != offer.RequiredModuleKind || !state.IsOperational || state.IsUninspectedDerelict
-                || state.IsSpoiled || state.IsCriticalLost)
-            {
-                return CargoFit.NoWagon;
-            }
-
-            if (state.CargoCapacity - state.CurrentLoad < offer.Volume)
-            {
-                return CargoFit.NoRoom;
-            }
-
-            return state.HasPayload && state.CargoDestinationId != offer.DestinationNodeId
-                ? CargoFit.OtherDestination
-                : CargoFit.Ok;
-        }
-
-        /// <summary>Teklifi oyuncunun seçtiği vagona yükler; kayıt kuralları <see cref="GreedyCargoLoader"/> ile aynıdır. O(k), 0 GC.</summary>
-        private CargoFit LoadIntoWagon(ShipChain chain, DLNode<ShipModuleState> wagon, in CargoOffer offer)
-        {
-            CargoFit fit = GreedyCargoLoader.IsAtFront(in offer, Platform)
-                ? CheckWagonFit(in wagon.Value, in offer)
-                : CargoFit.Waiting;
-            if (fit != CargoFit.Ok)
-            {
-                return fit;
-            }
-
-            if (chain.LoadPayload(wagon, offer.Volume) <= 0)
-            {
-                return CargoFit.NoRoom;
-            }
-
-            if (wagon.Value.CargoOriginId != offer.OriginNodeId)
-            {
-                wagon.Value.CargoOriginId = offer.OriginNodeId;
-                wagon.Value.CargoOriginValue = 0f;
-            }
-
-            wagon.Value.CargoValue += offer.Value;
-            wagon.Value.CargoOriginValue += offer.Value;
-            wagon.Value.CargoDestinationId = offer.DestinationNodeId;
-            _marketBoard.TryRemoveOffer(offer.OfferId);
-            GreedyCargoLoader.BoardFront(in offer, Platform);
-            return CargoFit.Ok;
         }
 
         private void SnapshotLoads(ShipChain chain)
@@ -2063,7 +2014,7 @@ namespace Game.Runtime
                 _marketCells[i, 7] = GetKindLabel(offer.RequiredModuleKind) + " x" + offer.Volume;
 
                 CargoFit fit = !GreedyCargoLoader.IsAtFront(in offer, Platform) ? CargoFit.Waiting
-                    : filtered ? CheckWagonFit(in _wagonNodes[_selectedRow].Value, in offer)
+                    : filtered ? GreedyCargoLoader.CheckWagonFit(in _wagonNodes[_selectedRow].Value, in offer)
                     : chain != null ? GreedyCargoLoader.CheckFit(chain, in offer)
                     : CargoFit.NoWagon;
                 _marketOfferIds[i] = offer.OfferId;
