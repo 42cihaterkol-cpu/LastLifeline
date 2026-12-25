@@ -506,6 +506,181 @@ namespace Game.Tests.EditMode
             }, Is.Not.AllocatingGCMemory());
         }
 
+        // ------------------------------------------------------------------ Düğme koşulları
+
+        private static ShipFlightSimulation MakeFlight(float fuel) => new ShipFlightSimulation(
+            ShipFlightSpec.Default,
+            new ShipFlightState(FlightVector2.Zero, FlightVector2.Zero, 0f, 0f, fuel, maxFuel: 100f));
+
+        private static void AssertQuote(in ServiceQuote quote, bool needed, bool canBuy, bool partial, int cost)
+        {
+            Assert.That(quote.IsNeeded, Is.EqualTo(needed), "gerekli");
+            Assert.That(quote.CanBuy, Is.EqualTo(canBuy), "alınabilir");
+            Assert.That(quote.IsPartial, Is.EqualTo(partial), "kısmi");
+            Assert.That(quote.Cost, Is.EqualTo(cost), "bedel");
+        }
+
+        // 50 eksik yakıt × 2 kr = 100 kr
+        [TestCase(0, false, false, 100)]
+        [TestCase(1, true, true, 1)]
+        [TestCase(99, true, true, 99)]
+        [TestCase(100, true, false, 100)]
+        public void QuoteRefuel_ShowsWhatPressingTheButtonPays(int credits, bool canBuy, bool partial, int cost)
+        {
+            var rep = new ReputationModel(80f);
+            ShipFlightSimulation flight = MakeFlight(50f);
+            ServiceQuote quote = StationServices.QuoteRefuel(flight, credits, rep);
+            AssertQuote(in quote, true, canBuy, partial, cost);
+
+            var wallet = new CreditWallet(credits);
+            StationServices.RefuelShip(true, wallet, flight, rep, out _, out int spent);
+            Assert.That(spent, Is.EqualTo(canBuy ? cost : 0));
+        }
+
+        [Test]
+        public void QuoteRefuel_FullTankOrNoFlight_IsNotNeeded()
+        {
+            var rep = new ReputationModel(80f);
+            ServiceQuote full = StationServices.QuoteRefuel(MakeFlight(100f), 500, rep);
+            ServiceQuote none = StationServices.QuoteRefuel(null, 500, rep);
+            AssertQuote(in full, false, false, false, 0);
+            AssertQuote(in none, false, false, false, 0);
+        }
+
+        // 10 eksik mermi × 1 kr
+        [TestCase(0, false, false, 10)]
+        [TestCase(1, true, true, 1)]
+        [TestCase(9, true, true, 9)]
+        [TestCase(10, true, false, 10)]
+        public void QuoteAmmo_ShowsWhatPressingTheButtonPays(int credits, bool canBuy, bool partial, int cost)
+        {
+            var rep = new ReputationModel(80f);
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> turret = chain.AddModuleLast(MakeSpec(ModuleKind.Turret));
+            ServiceQuote loaded = StationServices.QuoteAmmo(chain, credits, rep);
+            AssertQuote(in loaded, false, false, false, 0);
+
+            turret.Value.ShotsFired = 10;
+            ServiceQuote quote = StationServices.QuoteAmmo(chain, credits, rep);
+            AssertQuote(in quote, true, canBuy, partial, cost);
+
+            var wallet = new CreditWallet(credits);
+            StationServices.RefillAmmo(true, wallet, chain, rep, out _, out int spent);
+            Assert.That(spent, Is.EqualTo(canBuy ? cost : 0));
+        }
+
+        // 3 arızalı vagon × 40 kr
+        [TestCase(39, 0, false, false, 120)]
+        [TestCase(40, 1, true, true, 40)]
+        [TestCase(119, 2, true, true, 80)]
+        [TestCase(120, 3, true, false, 120)]
+        public void QuoteRepair_ShowsWhatPressingTheButtonPays(int credits, int expected, bool canBuy, bool partial, int cost)
+        {
+            var rep = new ReputationModel(80f);
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            for (int i = 0; i < 3; i++)
+            {
+                chain.ApplyDamage(chain.AddModuleLast(MakeSpec(ModuleKind.Freight)), 80f);
+            }
+
+            ServiceQuote quote = StationServices.QuoteRepair(chain, credits, rep, out int broken, out int affordable);
+            AssertQuote(in quote, true, canBuy, partial, cost);
+            Assert.That(broken, Is.EqualTo(3));
+            Assert.That(affordable, Is.EqualTo(expected));
+
+            var wallet = new CreditWallet(credits);
+            StationServices.RepairAllMalfunctioning(true, wallet, chain, rep, out int repaired, out int spent);
+            Assert.That(repaired, Is.EqualTo(expected));
+            Assert.That(spent, Is.EqualTo(canBuy ? cost : 0));
+        }
+
+        [Test]
+        public void QuoteRepair_HealthyTrain_IsNotNeeded()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            chain.AddModuleLast(MakeSpec(ModuleKind.Freight));
+            ServiceQuote quote = StationServices.QuoteRepair(chain, 500, new ReputationModel(80f), out int broken, out _);
+            AssertQuote(in quote, false, false, false, 0);
+            Assert.That(broken, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void CheckBuyModule_SaysWhyTheCardIsClosed_AndAgreesWithBuying()
+        {
+            var rep = new ReputationModel(80f);
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            ModuleSpec spec = MakeSpec(ModuleKind.Freight); // 200 kr
+
+            Assert.That(StationServices.CheckBuyModule(chain, 199, rep, ModuleKind.Freight, out int price),
+                Is.EqualTo(StationServiceStatus.InsufficientCredits));
+            Assert.That(price, Is.EqualTo(200));
+            Assert.That(StationServices.CheckBuyModule(chain, 200, rep, ModuleKind.Freight, out _),
+                Is.EqualTo(StationServiceStatus.Success));
+            Assert.That(StationServices.CheckBuyModule(chain, 9999, rep, ModuleKind.Hull, out _),
+                Is.EqualTo(StationServiceStatus.InvalidModule));
+
+            var wallet = new CreditWallet(200);
+            StationServices.BuyModule(true, wallet, chain, rep, in spec, out _, out int spent);
+            Assert.That(spent, Is.EqualTo(price));
+
+            while (chain.HasRoomForModule)
+            {
+                chain.AddModuleLast(in spec);
+            }
+
+            // Tren doluyken kredi de yetmese "tren dolu" yazılır; fiyat yine görünür
+            Assert.That(StationServices.CheckBuyModule(chain, 0, rep, ModuleKind.Freight, out int fullPrice),
+                Is.EqualTo(StationServiceStatus.ChainFull));
+            Assert.That(fullPrice, Is.EqualTo(200));
+        }
+
+        [Test]
+        public void CheckBuyRepairKit_AgreesWithBuying_UntilTheStockIsFull()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            var wallet = new CreditWallet((ShipChain.MaxRepairKits + 1) * ShipChain.RepairKitPrice);
+            Assert.That(StationServices.CheckBuyRepairKit(0, ShipChain.RepairKitPrice - 1),
+                Is.EqualTo(StationServiceStatus.InsufficientCredits));
+            Assert.That(StationServices.CheckBuyRepairKit(ShipChain.MaxRepairKits, 0),
+                Is.EqualTo(StationServiceStatus.NothingToDo));
+
+            for (int i = 0; i <= ShipChain.MaxRepairKits; i++)
+            {
+                StationServiceStatus shown = StationServices.CheckBuyRepairKit(chain.RepairKits, wallet.Balance);
+                Assert.That(chain.TryBuyRepairKit(true, wallet), Is.EqualTo(shown));
+            }
+
+            Assert.That(chain.RepairKits, Is.EqualTo(ShipChain.MaxRepairKits));
+        }
+
+        [Test]
+        public void ButtonChecks_ZeroGC_DoNotAllocateOrChangeAnything()
+        {
+            var rep = new ReputationModel(80f);
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> turret = chain.AddModuleLast(MakeSpec(ModuleKind.Turret));
+            turret.Value.ShotsFired = 10;
+            chain.ApplyDamage(turret, 80f);
+            ShipFlightSimulation flight = MakeFlight(50f);
+
+            void CheckAll()
+            {
+                StationServices.QuoteRefuel(flight, 30, rep);
+                StationServices.QuoteAmmo(chain, 5, rep);
+                StationServices.QuoteRepair(chain, 500, rep, out _, out _);
+                StationServices.CheckBuyModule(chain, 500, rep, ModuleKind.Freight, out _);
+                StationServices.CheckBuyRepairKit(chain.RepairKits, 500);
+            }
+
+            CheckAll(); // Warm-up (JIT)
+            Assert.That(() => { CheckAll(); }, Is.Not.AllocatingGCMemory());
+
+            Assert.That(flight.State.Fuel, Is.EqualTo(50f));
+            Assert.That(turret.Value.ShotsFired, Is.EqualTo(10));
+            Assert.That(turret.Value.HealthStage, Is.EqualTo(ModuleHealthStage.Malfunctioning));
+            Assert.That(chain.AttachedCount, Is.EqualTo(2));
+        }
+
         // ------------------------------------------------------------------ Zero-GC
 
         [Test]

@@ -17,6 +17,33 @@ namespace Game.Simulation
     }
 
     /// <summary>
+    /// Yakıt, cephane veya onarım düğmesinin durumu: gerekli mi, alınabilir mi, kaça. Hiçbir şey satın almaz.
+    /// Katman: <c>Game.Simulation</c> (saf C#). O(1), 0 GC.
+    /// </summary>
+    public readonly struct ServiceQuote
+    {
+        /// <summary>Eksik yakıt, eksik mermi veya arızalı vagon var mı.</summary>
+        public readonly bool IsNeeded;
+
+        /// <summary>Kredi en az bir birime yetiyor mu.</summary>
+        public readonly bool CanBuy;
+
+        /// <summary>Kredi yalnızca bir kısmına yetiyor mu.</summary>
+        public readonly bool IsPartial;
+
+        /// <summary>Basınca ödenecek kredi; hiç alınamıyorsa tamamının bedeli.</summary>
+        public readonly int Cost;
+
+        public ServiceQuote(bool isNeeded, bool canBuy, bool isPartial, int cost)
+        {
+            IsNeeded = isNeeded;
+            CanBuy = canBuy;
+            IsPartial = isPartial;
+            Cost = cost;
+        }
+    }
+
+    /// <summary>
     /// Güvenli istasyonlarda (<c>isDocked == true</c>) gerçekleştirilen vagon alımı, yakıt ikmali,
     /// toplu onarım ve vagon sat/hurda işlemlerini yöneten saf C# servis katmanı.
     /// Katman: <c>Game.Simulation</c> (saf C#).
@@ -504,6 +531,85 @@ namespace Game.Simulation
         {
             (prices ?? StationPrices.Default).TryGetBaseValue(kind, out int baseValue);
             return (int)((long)baseValue * ratePercent / 100L);
+        }
+
+        /// <summary>
+        /// Vagon şu an alınabilir mi ve kaça; nedenlerin sırası <see cref="BuyModule"/> ile aynıdır, para alınmaz.
+        /// Zincir yoksa tren dolu sayılır. O(1), 0 GC.
+        /// </summary>
+        public static StationServiceStatus CheckBuyModule(
+            ShipChain chain, int credits, ReputationModel reputation, ModuleKind kind, out int price, StationPrices prices = null)
+        {
+            price = 0;
+            if (!(prices ?? StationPrices.Default).TryGetBaseValue(kind, out int baseValue))
+            {
+                return StationServiceStatus.InvalidModule;
+            }
+
+            price = StationPriceList.ScalePrice(baseValue, reputation != null ? reputation.PriceMultiplier : 1f);
+            if (chain == null || !chain.HasRoomForModule)
+            {
+                return StationServiceStatus.ChainFull;
+            }
+
+            return credits >= price ? StationServiceStatus.Success : StationServiceStatus.InsufficientCredits;
+        }
+
+        /// <summary>
+        /// Tamir kiti şu an alınabilir mi; nedenlerin sırası <see cref="ShipChain.TryBuyRepairKit"/> ile aynıdır,
+        /// para alınmaz. O(1), 0 GC.
+        /// </summary>
+        public static StationServiceStatus CheckBuyRepairKit(int repairKits, int credits)
+        {
+            if (repairKits >= ShipChain.MaxRepairKits)
+            {
+                return StationServiceStatus.NothingToDo;
+            }
+
+            return credits >= ShipChain.RepairKitPrice ? StationServiceStatus.Success : StationServiceStatus.InsufficientCredits;
+        }
+
+        /// <summary>Yakıt düğmesi: 1 kredi bile kısmi dolum alır. Uçuş yoksa depo dolu sayılır. O(1), 0 GC.</summary>
+        public static ServiceQuote QuoteRefuel(
+            ShipFlightSimulation flight, int credits, ReputationModel reputation, StationPrices prices = null)
+        {
+            int fullCost = flight != null ? GetRefuelCost(flight, reputation, prices) : 0;
+            return QuotePartial(fullCost, credits, credits > 0);
+        }
+
+        /// <summary>Cephane düğmesi: kredi en az bir mermiye yetiyorsa kısmi alım yapılır. O(n), 0 GC.</summary>
+        public static ServiceQuote QuoteAmmo(ShipChain chain, int credits, ReputationModel reputation)
+        {
+            return QuotePartial(
+                GetAmmoRefillCost(chain, reputation), credits, credits >= (int)Math.Ceiling(reputation.PriceMultiplier));
+        }
+
+        /// <summary>Onarım düğmesi: vagonlar tek tek onarılır, kredi kaçına yetiyorsa o kadarı ödenir. O(n), 0 GC.</summary>
+        /// <param name="broken">Arızalı vagon sayısı.</param>
+        /// <param name="affordable">Kredinin yettiği arızalı vagon sayısı.</param>
+        public static ServiceQuote QuoteRepair(
+            ShipChain chain, int credits, ReputationModel reputation, out int broken, out int affordable, StationPrices prices = null)
+        {
+            broken = 0;
+            for (DLNode<ShipModuleState> node = chain.Attached.Head; node != null; node = node.Next)
+            {
+                if (node.Value.HealthStage == ModuleHealthStage.Malfunctioning)
+                {
+                    broken++;
+                }
+            }
+
+            int each = StationPriceList.ScalePrice((prices ?? StationPrices.Default).RepairPricePerModule, reputation.PriceMultiplier);
+            affordable = each > 0 ? Math.Min(broken, credits / each) : broken;
+            bool partial = affordable > 0 && affordable < broken;
+            return new ServiceQuote(broken > 0, affordable > 0, partial, (partial ? affordable : broken) * each);
+        }
+
+        private static ServiceQuote QuotePartial(int fullCost, int credits, bool affordsAny)
+        {
+            bool needed = fullCost > 0;
+            bool partial = needed && affordsAny && credits < fullCost;
+            return new ServiceQuote(needed, needed && affordsAny, partial, partial ? credits : fullCost);
         }
     }
 }

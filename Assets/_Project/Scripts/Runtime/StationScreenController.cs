@@ -2047,7 +2047,6 @@ namespace Game.Runtime
             _lastWagonStateHash = wagonHash;
 
             ReputationModel rep = hudController.ReputationModel;
-            float priceMult = rep != null ? rep.PriceMultiplier : 1f;
 
             _creditText = credits + " kr";
             _fuelText = fuelInt + " / " + maxFuelInt;
@@ -2055,10 +2054,11 @@ namespace Game.Runtime
             int clampedKits = Mathf.Clamp(repairKits, 0, ShipChain.MaxRepairKits);
             _repairKitCardText = _repairKitCardTexts[clampedKits];
             _repairKitStockText = _repairKitStockTexts[clampedKits];
-            _canBuyRepairKit = chain != null && repairKits < ShipChain.MaxRepairKits && credits >= ShipChain.RepairKitPrice;
-            _repairKitBuyLabel = repairKits >= ShipChain.MaxRepairKits
-                ? LabelRepairKitFull
-                : credits < ShipChain.RepairKitPrice ? LabelRepairKitNoCredit : LabelRepairKitBuy;
+            StationServiceStatus kit = StationServices.CheckBuyRepairKit(repairKits, credits);
+            _canBuyRepairKit = chain != null && kit == StationServiceStatus.Success;
+            _repairKitBuyLabel = kit == StationServiceStatus.NothingToDo ? LabelRepairKitFull
+                : kit == StationServiceStatus.InsufficientCredits ? LabelRepairKitNoCredit
+                : LabelRepairKitBuy;
 
             RefreshServiceLabels(chain, rep, credits);
             RefreshWagonRows(chain, rep);
@@ -2070,17 +2070,21 @@ namespace Game.Runtime
                 for (int i = 0; i < limit; i++)
                 {
                     ModuleDefinition def = purchasableModules[i];
-                    if (def == null || !Prices.TryGetBaseValue(def.Kind, out int baseVal))
+                    if (def == null)
                     {
                         continue;
                     }
 
-                    int price = StationPriceList.ScalePrice(baseVal, priceMult);
-                    bool hasRoom = chain != null && chain.HasRoomForModule;
+                    StationServiceStatus buy = StationServices.CheckBuyModule(chain, credits, rep, def.Kind, out int price, Prices);
+                    if (buy == StationServiceStatus.InvalidModule)
+                    {
+                        continue;
+                    }
+
                     _buyButtonDefs[_buyButtonCount] = def;
-                    _canBuy[_buyButtonCount] = hasRoom && credits >= price;
+                    _canBuy[_buyButtonCount] = buy == StationServiceStatus.Success;
                     _buyNames[_buyButtonCount] = GetKindLabel(def.Kind);
-                    _buyPrices[_buyButtonCount] = hasRoom ? price + " kr" : price + " kr  (tren dolu)";
+                    _buyPrices[_buyButtonCount] = buy == StationServiceStatus.ChainFull ? price + " kr  (tren dolu)" : price + " kr";
                     _buyCapacities[_buyButtonCount] = GetCapacityText(def);
                     _buyDescriptions[_buyButtonCount] = GetDescription(def.Kind);
                     _buyButtonCount++;
@@ -2099,35 +2103,22 @@ namespace Game.Runtime
                 return;
             }
 
-            int fuelCost = shipController != null && shipController.Simulation != null
-                ? StationServices.GetRefuelCost(shipController.Simulation, rep, Prices)
-                : 0;
-            _canRefuel = fuelCost > 0 && credits > 0;
-            _refuelLabel = fuelCost <= 0 ? "Yakıt Dolu"
-                : credits <= 0 || credits >= fuelCost ? "Yakıt Doldur  " + fuelCost + " kr"
-                : "Kısmi Yakıt  " + credits + " kr";
+            ServiceQuote fuel = StationServices.QuoteRefuel(
+                shipController != null ? shipController.Simulation : null, credits, rep, Prices);
+            _canRefuel = fuel.CanBuy;
+            _refuelLabel = !fuel.IsNeeded ? "Yakıt Dolu"
+                : (fuel.IsPartial ? "Kısmi Yakıt  " : "Yakıt Doldur  ") + fuel.Cost + " kr";
 
-            int ammoCost = StationServices.GetAmmoRefillCost(chain, rep);
-            _canRefillAmmo = ammoCost > 0 && credits >= Mathf.CeilToInt(rep.PriceMultiplier);
-            _ammoLabel = ammoCost <= 0 ? "Cephane Dolu"
-                : !_canRefillAmmo || credits >= ammoCost ? "Cephane Doldur  " + ammoCost + " kr"
-                : "Kısmi Cephane  " + credits + " kr";
+            ServiceQuote ammo = StationServices.QuoteAmmo(chain, credits, rep);
+            _canRefillAmmo = ammo.CanBuy;
+            _ammoLabel = !ammo.IsNeeded ? "Cephane Dolu"
+                : (ammo.IsPartial ? "Kısmi Cephane  " : "Cephane Doldur  ") + ammo.Cost + " kr";
 
-            int broken = 0;
-            for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
-            {
-                if (n.Value.HealthStage == ModuleHealthStage.Malfunctioning)
-                {
-                    broken++;
-                }
-            }
-
-            int each = StationPriceList.ScalePrice(Prices.RepairPricePerModule, rep.PriceMultiplier);
-            _canRepair = broken > 0 && credits >= each;
-            int affordable = each > 0 ? Mathf.Min(broken, credits / each) : broken;
-            _repairLabel = broken == 0 ? "Onarım Gerekmiyor"
-                : affordable == 0 || affordable == broken ? "Tümünü Onar  " + (broken * each) + " kr"
-                : "Onar " + affordable + "/" + broken + "  " + (affordable * each) + " kr";
+            ServiceQuote repair = StationServices.QuoteRepair(chain, credits, rep, out int broken, out int affordable, Prices);
+            _canRepair = repair.CanBuy;
+            _repairLabel = !repair.IsNeeded ? "Onarım Gerekmiyor"
+                : repair.IsPartial ? "Onar " + affordable + "/" + broken + "  " + repair.Cost + " kr"
+                : "Tümünü Onar  " + repair.Cost + " kr";
         }
 
         private void RefreshWagonRows(ShipChain chain, ReputationModel rep)
