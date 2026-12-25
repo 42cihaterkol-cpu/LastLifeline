@@ -141,18 +141,13 @@ namespace Game.Runtime
         private string[][] _voyageTexts;
 
         private RouteMapView _mapView;
-        private readonly int[] _waypoints = new int[12];
-        private readonly int[] _clearedWaypoints = new int[12];
-        private readonly int[] _tourBuffer = new int[64];
+        private RouteDraft _draft;
+        private readonly int[] _tourBuffer = new int[RouteDraft.MaxTourEdges];
         private readonly string[] _mapOrder = { "", "", "", "", "", "" };
-        private int _waypointCount;
-        private int _clearedWaypointCount;
         private bool _mapDirty = true;
         private string _mapRouteText = string.Empty;
         private string _mapFuelText = string.Empty;
         private string _mapPreviewText = string.Empty;
-        private SafePathFinder _pathFinder;
-        private readonly int[] _pathBuffer = new int[RouteMapView.StationCount];
         private RoutePlanner _planner;
         private WorldEvents _worldEvents;
         // Yazılar Awake içinde bir kez kurulur; olay çıkınca bellek ayrılmaz
@@ -356,12 +351,12 @@ namespace Game.Runtime
             _stationScreen = GetComponent<StationScreenController>();
             _starMap = StarMap.CreateRing(_stationScreen.BuildMapNodes(), unitsPerMapUnit, shortcutHazard);
             BuildVoyageTexts();
-            _pathFinder = new SafePathFinder(_starMap);
             _planner = new RoutePlanner(_starMap);
             CreateWorldEvents();
             _routePlan = new RoutePlan(_starMap, startNodeId: 1, initialCapacity: 32, isDocked: true);
             _voyage = new Voyage(_routePlan);
             _history = new RouteEditHistory(initialCapacity: 64);
+            _draft = new RouteDraft(_routePlan, _history);
             _screenStack = new UIScreenStack<GameScreen>(8);
             _screenStack.Push(GameScreen.FlightHud);
 
@@ -2048,8 +2043,7 @@ namespace Game.Runtime
 
             if (!open)
             {
-                _waypointCount = 0;
-                _clearedWaypointCount = 0;
+                _draft.Reset();
                 _mapDirty = true;
                 return;
             }
@@ -2097,18 +2091,9 @@ namespace Game.Runtime
         /// <summary>Tıklanan istasyonu uğranacaklar sırasına ekler; sıradaki son istasyona tekrar tıklamak çıkarır.</summary>
         private void ToggleWaypoint(int nodeId)
         {
-            _clearedWaypointCount = 0;
-            if (_waypointCount > 0 && _waypoints[_waypointCount - 1] == nodeId)
-            {
-                _waypointCount--;
-            }
-            else if (_waypointCount == 0 && nodeId == _routePlan.CurrentEndNodeId)
+            if (_draft.Toggle(nodeId) == RouteDraftResult.AlreadyThere)
             {
                 Warn("Rota zaten burada bitiyor; önce başka bir istasyon seç.");
-            }
-            else if (_waypointCount < _waypoints.Length)
-            {
-                _waypoints[_waypointCount++] = nodeId;
             }
 
             _mapDirty = true;
@@ -2117,19 +2102,9 @@ namespace Game.Runtime
         /// <summary>Seçilen istasyonları tıklama sırasıyla gezen rotayı tek Undo adımında ekler.</summary>
         private void PlanWaypoints(RouteEdgeKind kind)
         {
-            if (_waypointCount == 0)
+            if (_draft.Plan(kind) == RouteDraftResult.NothingSelected)
             {
                 Warn("Önce haritadan istasyonları sırayla seç.");
-                return;
-            }
-
-            int count = BuildTour(_routePlan.CurrentEndNodeId, kind);
-            if (count > 0)
-            {
-                _waypointCount = 0;
-                _clearedWaypointCount = 0;
-                _history.Do(new AddPathCommand(_routePlan, _tourBuffer, count));
-                _mapDirty = true;
             }
         }
 
@@ -2138,7 +2113,7 @@ namespace Game.Runtime
         /// </summary>
         private void ClearRoute()
         {
-            if (!_routePlan.IsDocked || (_routePlan.EdgeCount == 0 && _waypointCount == 0))
+            if (!_draft.CanClear)
             {
                 return;
             }
@@ -2154,77 +2129,16 @@ namespace Game.Runtime
             _suggestionButtonText = SuggestLabel;
             _topWarningTimer = 0f;
 
-            if (_routePlan.EdgeCount > 0)
-            {
-                _clearedWaypointCount = 0;
-                _waypointCount = 0;
-                _history.Do(new ClearRouteCommand(_routePlan));
-            }
-            else
-            {
-                System.Array.Copy(_waypoints, _clearedWaypoints, _waypointCount);
-                _clearedWaypointCount = _waypointCount;
-                _waypointCount = 0;
-            }
-
+            _draft.Clear();
             _mapDirty = true;
         }
 
         private void UndoRouteEdit()
         {
-            if (_waypointCount > 0)
+            if (_draft.Undo())
             {
-                _waypointCount--;
-                _clearedWaypointCount = 0;
                 _mapDirty = true;
             }
-            else if (_clearedWaypointCount > 0)
-            {
-                System.Array.Copy(_clearedWaypoints, _waypoints, _clearedWaypointCount);
-                _waypointCount = _clearedWaypointCount;
-                _clearedWaypointCount = 0;
-                _mapDirty = true;
-            }
-            else
-            {
-                _history.Undo();
-            }
-        }
-
-        /// <summary><see cref="_tourBuffer"/> içine seçili istasyonları gezen hatları yazar. O(W·(V² + V·E)).</summary>
-        private int BuildTour(int from, RouteEdgeKind kind)
-        {
-            int total = 0;
-            for (int i = 0; i < _waypointCount; i++)
-            {
-                int length = BuildSegment(from, _waypoints[i], kind);
-                if (length == 0 || total + length > _tourBuffer.Length)
-                {
-                    return 0;
-                }
-
-                for (int j = 0; j < length; j++)
-                {
-                    _tourBuffer[total++] = _pathBuffer[j];
-                }
-
-                from = _waypoints[i];
-            }
-
-            return total;
-        }
-
-        /// <summary>Kestirmede doğrudan hat; komşularda (ve güvenli rotada) güvenli yol.</summary>
-        private int BuildSegment(int from, int to, RouteEdgeKind kind)
-        {
-            if (kind == RouteEdgeKind.Shortcut
-                && _starMap.TryFindEdge(from, to, RouteEdgeKind.Shortcut, out RouteEdge direct))
-            {
-                _pathBuffer[0] = direct.EdgeId;
-                return 1;
-            }
-
-            return _pathFinder.Find(from, to, _pathBuffer);
         }
 
         /// <summary>
@@ -2262,7 +2176,7 @@ namespace Game.Runtime
                 return;
             }
 
-            bool showingSuggestion = _waypointCount == 0 && _suggestionHash != 0 && RouteHash() == _suggestionHash;
+            bool showingSuggestion = _draft.Count == 0 && _suggestionHash != 0 && RouteHash() == _suggestionHash;
             _suggestionRank = showingSuggestion ? (_suggestionRank + 1) % count : 0;
             int edges = _planner.CopySuggestionEdges(_suggestionRank, _tourBuffer);
             if (edges == 0)
@@ -2270,8 +2184,7 @@ namespace Game.Runtime
                 return;
             }
 
-            _waypointCount = 0;
-            _clearedWaypointCount = 0;
+            _draft.Reset();
             if (!showingSuggestion || count > 1)
             {
                 _history.Do(new ReplaceRouteCommand(_routePlan, _tourBuffer, edges));
@@ -2317,28 +2230,14 @@ namespace Game.Runtime
 
         private void ChangeLastStation()
         {
-            if (_routePlan.EdgeCount == 0)
+            switch (_draft.ChangeLastStop())
             {
-                Warn("Değiştirilecek durak yok.");
-                return;
-            }
-
-            int leg = _routePlan.EdgeCount - 1;
-            int from = _routePlan.GetStopAt(leg);
-            int target = _waypointCount > 0 ? _waypoints[_waypointCount - 1] : 0;
-            if (target == 0 || target == from || target == _routePlan.CurrentEndNodeId)
-            {
-                Warn("Önce yeni hedef istasyonu seç.");
-                return;
-            }
-
-            _starMap.TryGetEdge(_routePlan.GetEdgeIdAt(leg), out RouteEdge current);
-            int count = BuildSegment(from, target, current.Kind);
-            if (count > 0)
-            {
-                _waypointCount = 0;
-                _history.Do(new AddPathCommand(_routePlan, _pathBuffer, count, replaceLast: true));
-                _mapDirty = true;
+                case RouteDraftResult.NoStopToChange:
+                    Warn("Değiştirilecek durak yok.");
+                    break;
+                case RouteDraftResult.NothingSelected:
+                    Warn("Önce yeni hedef istasyonu seç.");
+                    break;
             }
         }
 
@@ -2382,7 +2281,7 @@ namespace Game.Runtime
             {
                 int stop = _routePlan.GetStopAt(i);
                 _hudBuilder.Append(GetStationName(stop));
-                if (i > 0 && _waypointCount == 0)
+                if (i > 0 && _draft.Count == 0)
                 {
                     AddOrderNumber(stop, i);
                 }
@@ -2440,7 +2339,7 @@ namespace Game.Runtime
             _mapInfo[1] = _mapInfo[2] = _mapInfo[3] = "-";
             _mapPreviewText = string.Empty;
 
-            if (_waypointCount == 0)
+            if (_draft.Count == 0)
             {
                 if (_routePlan.EdgeCount > 0)
                 {
@@ -2467,28 +2366,27 @@ namespace Game.Runtime
             }
 
             _suggestionButtonText = SuggestLabel;
-            for (int i = 0; i < _waypointCount; i++)
+            for (int i = 0; i < _draft.Count; i++)
             {
-                AddOrderNumber(_waypoints[i], i + 1);
-                _mapView.SetStationRing(_waypoints[i] - 1, true);
+                AddOrderNumber(_draft[i], i + 1);
+                _mapView.SetStationRing(_draft[i] - 1, true);
             }
 
-            int end = _routePlan.CurrentEndNodeId;
-            PreviewTour(end, RouteEdgeKind.Safe, out float safeDistance, out float safeFuel, out float safeSeconds, out _, out bool safeStorm);
-            PreviewTour(end, RouteEdgeKind.Shortcut, out float quickDistance, out float quickFuel, out float quickSeconds, out int showers, out bool quickStorm);
+            PreviewTour(RouteEdgeKind.Safe, out float safeDistance, out float safeFuel, out float safeSeconds, out _, out bool safeStorm);
+            PreviewTour(RouteEdgeKind.Shortcut, out float quickDistance, out float quickFuel, out float quickSeconds, out int showers, out bool quickStorm);
 
-            _mapInfo[0] = _waypointCount == 1
-                ? GetStationName(_waypoints[0])
-                : $"{_waypointCount} durak";
+            _mapInfo[0] = _draft.Count == 1
+                ? GetStationName(_draft[0])
+                : $"{_draft.Count} durak";
             _mapInfo[1] = $"<color=#40F0C0>{safeDistance:F0}</color> / <color=#FF6060>{quickDistance:F0}</color>";
             _mapInfo[2] = $"<color=#40F0C0>Risk %{ShowerPercent(false, safeStorm)}</color> / <color=#FF6060>%{ShowerPercent(showers > 0, quickStorm)}</color>";
             _mapInfo[3] = $"<color=#40F0C0>{safeSeconds:F0}s</color> / <color=#FF6060>{quickSeconds:F0}s</color>";
 
             _hudBuilder.Clear();
             _hudBuilder.Append("Seçim: ");
-            for (int i = 0; i < _waypointCount; i++)
+            for (int i = 0; i < _draft.Count; i++)
             {
-                _hudBuilder.Append(i + 1).Append(". ").Append(GetStationName(_waypoints[i])).Append("  ");
+                _hudBuilder.Append(i + 1).Append(". ").Append(GetStationName(_draft[i])).Append("  ");
             }
 
             _hudBuilder.Append("| Yakıt: Güvenli ~").Append(safeFuel.ToString("F0"))
@@ -2581,7 +2479,7 @@ namespace Game.Runtime
             _statusNotice = DepartHint;
         }
 
-        private void PreviewTour(int from, RouteEdgeKind kind, out float distance, out float fuel, out float seconds, out int showers, out bool storm)
+        private void PreviewTour(RouteEdgeKind kind, out float distance, out float fuel, out float seconds, out int showers, out bool storm)
         {
             distance = 0f;
             fuel = 0f;
@@ -2589,7 +2487,7 @@ namespace Game.Runtime
             showers = 0;
             storm = false;
 
-            int count = BuildTour(from, kind);
+            int count = _draft.BuildTour(kind, _tourBuffer);
             for (int i = 0; i < count; i++)
             {
                 if (_starMap.TryGetEdge(_tourBuffer[i], out RouteEdge step))
@@ -2849,7 +2747,7 @@ namespace Game.Runtime
             float y = panel.y + 24f;
             MapText(new Rect(x, y, w, 34f), "ROTA BİLGİSİ", _mapTitleStyle, MapTurquoise);
             y += 40f;
-            MapText(new Rect(x, y, w, 56f), _waypointCount > 0
+            MapText(new Rect(x, y, w, 56f), _draft.Count > 0
                 ? "Yeşil değer: güvenli rota. Kırmızı değer: kestirme rota."
                 : _routePlan.EdgeCount > 0
                     ? "Planlı rotanın toplamı."
@@ -2958,7 +2856,7 @@ namespace Game.Runtime
                 _history.Do(new RemoveLastStopCommand(_routePlan));
             }
 
-            bool canClear = _routePlan.IsDocked && (_routePlan.EdgeCount > 0 || _waypointCount > 0);
+            bool canClear = _draft.CanClear;
             if (MapButton(new Rect(right - 708f, panel.y + 9f, 176f, 36f), "Rotayı Temizle", canClear, MapSlate))
             {
                 ClearRoute();
