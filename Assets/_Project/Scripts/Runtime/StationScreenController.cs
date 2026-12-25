@@ -204,11 +204,9 @@ namespace Game.Runtime
         private int _selectedRow = -1;
         private string _stripAllText = string.Empty;
 
-        // Vagonlardaki yüklerin kalemleri: simülasyon yalnızca toplamı tutar, ad ve ikon burada izlenir
-        private readonly HeldCargo[] _held = new HeldCargo[MaxHeldCargo];
-        private int _heldCount;
-        private readonly int[] _loadsBefore = new int[ShipChain.MaxChainLength];
-        private readonly int[] _loadsLeft = new int[ShipChain.MaxChainLength];
+        // Vagonlardaki yük kalemleri; ad ve ikon yalnızca ekranda göstermek için iliştirilir
+        private readonly CargoManifest<CargoLabel> _manifest = new CargoManifest<CargoLabel>(MaxHeldCargo);
+        private readonly CargoLabel[] _loadedLabels = new CargoLabel[MaxMarketOffers];
 
         private readonly string[] _itemNames = new string[MaxHeldCargo + 1];
         private readonly string[] _itemRewards = new string[MaxHeldCargo + 1];
@@ -239,14 +237,11 @@ namespace Game.Runtime
         private int _lastRepairKits = -1;
         private int _lastWagonStateHash;
 
-        /// <summary>Bir vagona yüklenmiş tek yük kalemi (yalnızca ekranda göstermek için).</summary>
-        private struct HeldCargo
+        /// <summary>Yük kaleminin ekrandaki adı ve ikonu.</summary>
+        private struct CargoLabel
         {
-            public int ModuleId;
             public string Name;
             public Texture2D Icon;
-            public float Value;
-            public int Volume;
         }
 
         /// <summary>Haritanın istasyonlarını bağlı asset'lerden kurar. HUD, <c>Awake</c> içinde bir kez çağırır. O(istasyon).</summary>
@@ -583,23 +578,23 @@ namespace Game.Runtime
             const int MaxNames = 2;
             int names = 0;
             int restUnits = state.CurrentLoad;
-            for (int i = 0; i < _heldCount; i++)
+            for (int i = 0; i < _manifest.Count; i++)
             {
-                if (_held[i].ModuleId != state.ModuleId)
+                if (_manifest[i].ModuleId != state.ModuleId)
                 {
                     continue;
                 }
 
-                restUnits -= _held[i].Volume;
+                restUnits -= _manifest[i].Volume;
                 bool repeated = false;
                 for (int j = 0; j < i && !repeated; j++)
                 {
-                    repeated = _held[j].ModuleId == state.ModuleId && _held[j].Name == _held[i].Name;
+                    repeated = _manifest[j].ModuleId == state.ModuleId && _manifest[j].Label.Name == _manifest[i].Label.Name;
                 }
 
                 if (!repeated && ++names <= MaxNames)
                 {
-                    _sb.Append(names > 1 ? ", " : string.Empty).Append(_held[i].Name);
+                    _sb.Append(names > 1 ? ", " : string.Empty).Append(_manifest[i].Label.Name);
                 }
             }
 
@@ -1777,8 +1772,7 @@ namespace Game.Runtime
                 return;
             }
 
-            PruneHeldCargo(chain);
-            SnapshotLoads(chain);
+            _manifest.BeginLoading(chain);
             GreedyLoadResult result = _greedyLoader.AutoLoad(chain, _marketBoard, _loadedOffers, Platform);
             int loaded = Mathf.Min(result.LoadedOfferCount, _loadedOffers.Length);
             RecordLoadedOffers(chain, loaded);
@@ -1811,8 +1805,7 @@ namespace Game.Runtime
                 return;
             }
 
-            PruneHeldCargo(chain);
-            SnapshotLoads(chain);
+            _manifest.BeginLoading(chain);
             DLNode<ShipModuleState> wagon = FindWagon(chain, _selectedModuleId);
             CargoFit fit = wagon != null
                 ? GreedyCargoLoader.LoadOfferInto(chain, wagon, _marketBoard, offerId, Platform)
@@ -1856,92 +1849,20 @@ namespace Game.Runtime
             return null;
         }
 
-        private void SnapshotLoads(ShipChain chain)
-        {
-            int i = 0;
-            for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null && i < _loadsBefore.Length; n = n.Next)
-            {
-                _loadsBefore[i++] = n.Value.CurrentLoad;
-            }
-        }
-
-        /// <summary>
-        /// <see cref="_loadedOffers"/> içindeki yeni yüklerin hangi vagona girdiğini, yükleyicinin seçim sırasını
-        /// (önce aynı hedefli dolu vagon, sonra boş vagon) yük farklarına uygulayarak kaydeder. O(k × n), 0 GC.
-        /// </summary>
+        /// <summary>Yüklenen tekliflerin adını ve ikonunu ekleyip kayda geçirir. O(k × n), 0 GC.</summary>
         private void RecordLoadedOffers(ShipChain chain, int count)
         {
-            int slot = 0;
-            for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null && slot < _loadsLeft.Length; n = n.Next)
+            for (int i = 0; i < count; i++)
             {
-                _loadsLeft[slot] = n.Value.CurrentLoad - _loadsBefore[slot];
-                slot++;
-            }
-
-            for (int i = 0; i < count && _heldCount < _held.Length; i++)
-            {
-                ref readonly CargoOffer offer = ref _loadedOffers[i];
-                DLNode<ShipModuleState> target = null;
-                int targetSlot = -1;
-                slot = 0;
-                for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null && slot < _loadsLeft.Length; n = n.Next, slot++)
+                int source = _loadedOffers[i].OfferId - 1;
+                _loadedLabels[i] = new CargoLabel
                 {
-                    if (n.Value.Kind != offer.RequiredModuleKind || n.Value.CargoDestinationId != offer.DestinationNodeId
-                        || _loadsLeft[slot] < offer.Volume)
-                    {
-                        continue;
-                    }
-
-                    bool alreadyLoaded = n.Value.CurrentLoad > _loadsLeft[slot];
-                    if (target == null || alreadyLoaded)
-                    {
-                        target = n;
-                        targetSlot = slot;
-                    }
-
-                    if (alreadyLoaded)
-                    {
-                        break;
-                    }
-                }
-
-                if (target == null)
-                {
-                    continue;
-                }
-
-                _loadsLeft[targetSlot] -= offer.Volume;
-                int source = offer.OfferId - 1;
-                _held[_heldCount++] = new HeldCargo
-                {
-                    ModuleId = target.Value.ModuleId,
-                    Name = GetOfferLabel(in offer),
+                    Name = GetOfferLabel(in _loadedOffers[i]),
                     Icon = source >= 0 && source < _offerIcons.Length ? _offerIcons[source] : null,
-                    Value = offer.Value,
-                    Volume = offer.Volume,
                 };
             }
-        }
 
-        /// <summary>Boşalan, satılan veya kopan vagonların yük kalemlerini listeden atar. O(k × n), 0 GC.</summary>
-        private void PruneHeldCargo(ShipChain chain)
-        {
-            int kept = 0;
-            for (int i = 0; i < _heldCount; i++)
-            {
-                DLNode<ShipModuleState> wagon = FindWagon(chain, _held[i].ModuleId);
-                if (wagon != null && wagon.Value.HasPayload)
-                {
-                    _held[kept++] = _held[i];
-                }
-            }
-
-            for (int i = kept; i < _heldCount; i++)
-            {
-                _held[i] = default;
-            }
-
-            _heldCount = kept;
+            _manifest.EndLoading(chain, _loadedOffers, _loadedLabels, count);
         }
 
         private void ExecuteDrop(DLNode<ShipModuleState> node)
@@ -2053,7 +1974,7 @@ namespace Game.Runtime
         private void RefreshItems(ShipChain chain)
         {
             _itemCount = 0;
-            PruneHeldCargo(chain);
+            _manifest.Prune(chain);
             if (_selectedRow < 0)
             {
                 return;
@@ -2073,16 +1994,16 @@ namespace Game.Runtime
 
             float restValue = full;
             int restUnits = state.CurrentLoad;
-            for (int i = 0; i < _heldCount; i++)
+            for (int i = 0; i < _manifest.Count; i++)
             {
-                if (_held[i].ModuleId != state.ModuleId)
+                if (_manifest[i].ModuleId != state.ModuleId)
                 {
                     continue;
                 }
 
-                AddItem(_held[i].Name, _held[i].Icon, _held[i].Value * rate, _held[i].Volume);
-                restValue -= _held[i].Value;
-                restUnits -= _held[i].Volume;
+                AddItem(_manifest[i].Label.Name, _manifest[i].Label.Icon, _manifest[i].Value * rate, _manifest[i].Volume);
+                restValue -= _manifest[i].Value;
+                restUnits -= _manifest[i].Volume;
             }
 
             if (restUnits > 0)
