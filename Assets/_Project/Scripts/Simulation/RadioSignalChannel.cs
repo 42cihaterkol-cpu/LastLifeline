@@ -171,6 +171,31 @@ namespace Game.Simulation
             return dispatched;
         }
 
+        /// <summary>
+        /// Zamanı <paramref name="oldest"/> ile <paramref name="newest"/> dışında kalan bekleyen sinyalleri siler;
+        /// kalanların sırası korunur. O(n), 0 GC.
+        /// </summary>
+        /// <returns>Silinen sinyal sayısı.</returns>
+        public int RemoveOutside(float oldest, float newest)
+        {
+            int removed = 0;
+            for (int i = _queue.Count; i > 0; i--)
+            {
+                // Kuyruk bir tur döner: kalacak sinyal sona geri eklenir
+                RadioSignal signal = _queue.Dequeue();
+                if (signal.Timestamp >= oldest && signal.Timestamp <= newest)
+                {
+                    _queue.Enqueue(signal);
+                }
+                else
+                {
+                    removed++;
+                }
+            }
+
+            return removed;
+        }
+
         /// <summary>Bekleyen tüm sinyalleri temizler ve yayın zamanlayıcısını sıfırlar. O(n), 0 GC.</summary>
         public void Clear()
         {

@@ -21,6 +21,24 @@ namespace Game.Simulation
         }
     }
 
+    /// <summary>Bir teklifin trene alınıp alınamayacağı. Katman: <c>Game.Simulation</c>.</summary>
+    public enum CargoFit
+    {
+        Ok = 0,
+
+        /// <summary>Trende bu yükü taşıyan sağlam vagon yok.</summary>
+        NoWagon = 1,
+
+        /// <summary>Uygun vagonlarda yeterli boş yer yok.</summary>
+        NoRoom = 2,
+
+        /// <summary>Yer var ama vagonlar başka hedefe yük taşıyor.</summary>
+        OtherDestination = 3,
+
+        /// <summary>Yolcu grubu peron kuyruğunda başta değil.</summary>
+        Waiting = 4,
+    }
+
     /// <summary>
     /// Galaktik Pazar tekliflerini azalan <c>Value / Mass</c> oranıyla, bağlı vagonların tipine
     /// (<see cref="CargoOffer.RequiredModuleKind"/>) ve kalan kapasitesine uyarak <see cref="ShipChain.LoadPayload"/>
@@ -38,6 +56,7 @@ namespace Game.Simulation
     {
         private readonly CargoOffer[] _workOffers;
         private readonly CargoOffer[] _mergeBuffer;
+        private readonly bool[] _taken;
         private readonly ValuePerMassDescComparer _ratioComparer = new ValuePerMassDescComparer();
 
         /// <summary>Tek seferde işlenebilecek azami teklif kapasitesi. O(1).</summary>
@@ -54,6 +73,7 @@ namespace Game.Simulation
 
             _workOffers = maxOffers == 0 ? Array.Empty<CargoOffer>() : new CargoOffer[maxOffers];
             _mergeBuffer = maxOffers == 0 ? Array.Empty<CargoOffer>() : new CargoOffer[maxOffers];
+            _taken = maxOffers == 0 ? Array.Empty<bool>() : new bool[maxOffers];
         }
 
         /// <summary>
@@ -65,7 +85,12 @@ namespace Game.Simulation
         /// <param name="chain">Yükleme yapılacak tren zinciri.</param>
         /// <param name="board">Teklif kaynağı pazar tahtası (yüklenen teklifler silinir).</param>
         /// <param name="loadedOffersOut">İsteğe bağlı: yüklenen tekliflerin sırayla yazılacağı önceden ayrılmış dizi.</param>
-        public GreedyLoadResult AutoLoad(ShipChain chain, MarketBoard board, CargoOffer[] loadedOffersOut = null)
+        /// <param name="platform">
+        /// Verilirse yolcular oranına göre değil peron sırasıyla biner; baştaki grup sığmıyorsa arkadakiler de bekler.
+        /// Biyo ve ağır yük etkilenmez.
+        /// </param>
+        public GreedyLoadResult AutoLoad(
+            ShipChain chain, MarketBoard board, CargoOffer[] loadedOffersOut = null, DockQueue platform = null)
         {
             if (chain == null)
             {
@@ -91,7 +116,7 @@ namespace Game.Simulation
             }
 
             board.CopyOffersTo(_workOffers);
-            return ExecuteGreedyLoad(chain, offerCount, loadedOffersOut, board);
+            return ExecuteGreedyLoad(chain, offerCount, loadedOffersOut, board, platform);
         }
 
         /// <summary>
@@ -131,11 +156,11 @@ namespace Game.Simulation
             }
 
             Array.Copy(offers, 0, _workOffers, 0, offerCount);
-            return ExecuteGreedyLoad(chain, offerCount, loadedOffersOut, board: null);
+            return ExecuteGreedyLoad(chain, offerCount, loadedOffersOut, board: null, platform: null);
         }
 
         private GreedyLoadResult ExecuteGreedyLoad(
-            ShipChain chain, int offerCount, CargoOffer[] loadedOffersOut, MarketBoard board)
+            ShipChain chain, int offerCount, CargoOffer[] loadedOffersOut, MarketBoard board, DockQueue platform)
         {
             if (offerCount > 1)
             {
@@ -149,16 +174,27 @@ namespace Game.Simulation
 
             DLNode<ShipModuleState> firstWagon = chain.Attached.Head != null ? chain.Attached.Head.Next : null;
 
+            Array.Clear(_taken, 0, offerCount);
             for (int i = 0; i < offerCount; i++)
             {
+                if (_taken[i])
+                {
+                    continue;
+                }
+
                 CargoOffer offer = _workOffers[i];
-                DLNode<ShipModuleState> target = FindEligibleWagon(firstWagon, offer.RequiredModuleKind, offer.Volume);
+                if (!IsAtFront(in offer, platform))
+                {
+                    continue;
+                }
+
+                DLNode<ShipModuleState> target = FindEligibleWagon(firstWagon, in offer, out _);
                 if (target == null)
                 {
                     continue;
                 }
 
-                int loaded = chain.LoadPayload(target, offer.Volume);
+                int loaded = LoadInto(chain, target, in offer);
                 if (loaded <= 0)
                 {
                     continue;
@@ -169,42 +205,144 @@ namespace Game.Simulation
                     loadedOffersOut[loadedOfferCount] = offer;
                 }
 
+                _taken[i] = true;
                 board?.TryRemoveOffer(offer.OfferId);
                 loadedOfferCount++;
                 totalLoadedUnits += loaded;
                 totalLoadedValue += offer.Value;
                 totalLoadedMass += offer.Mass;
+
+                if (BoardFront(in offer, platform))
+                {
+                    // Yeni baştaki grup listede daha önce atlanmış olabilir
+                    i = -1;
+                }
             }
 
             return new GreedyLoadResult(loadedOfferCount, totalLoadedUnits, totalLoadedValue, totalLoadedMass);
         }
 
-        private static DLNode<ShipModuleState> FindEligibleWagon(
-            DLNode<ShipModuleState> firstWagon,
-            ModuleKind requiredKind,
-            int requiredVolume)
+        /// <summary>Yolcu değilse, peron yoksa veya peronda sıra bu gruptaysa <c>true</c>. Amortize O(1), 0 GC.</summary>
+        public static bool IsAtFront(in CargoOffer offer, DockQueue platform)
+            => platform == null || offer.RequiredModuleKind != ModuleKind.Passenger || platform.IsNext(offer.OfferId);
+
+        /// <summary>Yüklenen teklif baştaki yolcu grubuysa onu perondan düşürür. Amortize O(1), 0 GC.</summary>
+        public static bool BoardFront(in CargoOffer offer, DockQueue platform)
+            => platform != null && offer.RequiredModuleKind == ModuleKind.Passenger && platform.TryBoardNext(out _);
+
+        /// <summary>Teklifin şu an alınıp alınamayacağını, alınamıyorsa nedenini döndürür. O(m), 0 GC.</summary>
+        public static CargoFit CheckFit(ShipChain chain, in CargoOffer offer)
         {
+            if (chain == null)
+            {
+                throw new ArgumentNullException(nameof(chain));
+            }
+
+            FindEligibleWagon(chain.Attached.Head != null ? chain.Attached.Head.Next : null, in offer, out CargoFit fit);
+            return fit;
+        }
+
+        /// <summary>Tek bir teklifi uygun vagona yükler ve tahtadan (yolcuysa perondan da) çıkarır. O(m + k), 0 GC.</summary>
+        public static CargoFit LoadOffer(ShipChain chain, MarketBoard board, int offerId, DockQueue platform = null)
+        {
+            if (chain == null)
+            {
+                throw new ArgumentNullException(nameof(chain));
+            }
+
+            if (board == null)
+            {
+                throw new ArgumentNullException(nameof(board));
+            }
+
+            if (!board.TryGetOffer(offerId, out CargoOffer offer))
+            {
+                return CargoFit.NoWagon;
+            }
+
+            if (!IsAtFront(in offer, platform))
+            {
+                return CargoFit.Waiting;
+            }
+
+            DLNode<ShipModuleState> target = FindEligibleWagon(
+                chain.Attached.Head != null ? chain.Attached.Head.Next : null, in offer, out CargoFit fit);
+            if (target != null && LoadInto(chain, target, in offer) > 0)
+            {
+                board.TryRemoveOffer(offerId);
+                BoardFront(in offer, platform);
+            }
+
+            return fit;
+        }
+
+        private static int LoadInto(ShipChain chain, DLNode<ShipModuleState> target, in CargoOffer offer)
+        {
+            int loaded = chain.LoadPayload(target, offer.Volume);
+            if (loaded <= 0)
+            {
+                return 0;
+            }
+
+            float value = offer.Value * loaded / offer.Volume;
+            if (target.Value.CargoOriginId != offer.OriginNodeId)
+            {
+                target.Value.CargoOriginId = offer.OriginNodeId;
+                target.Value.CargoOriginValue = 0f;
+            }
+
+            target.Value.CargoValue += value;
+            target.Value.CargoOriginValue += value;
+            target.Value.CargoDestinationId = offer.DestinationNodeId;
+            return loaded;
+        }
+
+        /// <summary>Önce aynı hedefe yük taşıyan, yoksa boş olan ilk uygun vagonu bulur. O(m), 0 GC.</summary>
+        private static DLNode<ShipModuleState> FindEligibleWagon(
+            DLNode<ShipModuleState> firstWagon, in CargoOffer offer, out CargoFit fit)
+        {
+            fit = CargoFit.NoWagon;
+            DLNode<ShipModuleState> empty = null;
             for (DLNode<ShipModuleState> node = firstWagon; node != null; node = node.Next)
             {
-                if (node.Value.Kind != requiredKind)
-                {
-                    continue;
-                }
-
-                if (!node.Value.IsOperational || node.Value.IsUninspectedDerelict
+                if (node.Value.Kind != offer.RequiredModuleKind
+                    || !node.Value.IsOperational || node.Value.IsUninspectedDerelict
                     || node.Value.IsSpoiled || node.Value.IsCriticalLost)
                 {
                     continue;
                 }
 
-                int remainingCapacity = node.Value.CargoCapacity - node.Value.CurrentLoad;
-                if (remainingCapacity >= requiredVolume)
+                if (node.Value.CargoCapacity - node.Value.CurrentLoad < offer.Volume)
                 {
+                    if (fit == CargoFit.NoWagon)
+                    {
+                        fit = CargoFit.NoRoom;
+                    }
+
+                    continue;
+                }
+
+                if (!node.Value.HasPayload)
+                {
+                    empty = empty ?? node;
+                }
+                else if (node.Value.CargoDestinationId == offer.DestinationNodeId)
+                {
+                    fit = CargoFit.Ok;
                     return node;
+                }
+                else
+                {
+                    fit = CargoFit.OtherDestination;
                 }
             }
 
-            return null;
+            if (empty != null)
+            {
+                fit = CargoFit.Ok;
+            }
+
+            return empty;
         }
 
         private sealed class ValuePerMassDescComparer : IComparer<CargoOffer>

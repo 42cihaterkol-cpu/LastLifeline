@@ -24,8 +24,9 @@
 | S5-07 | MarketBoard + GreedyCargoLoader | Orta | Gemini | S5-01, S5-02 | Tamam |
 | S5-08 | Reputation + yakıt 0 Game Over | Orta | Gemini | S5-07 | Tamam |
 | S5-09a | İstasyon ekonomisi (kredi, ikmal, onarım, alım) | Orta | Gemini | S5-05, S5-08 | Tamam |
-| S5-09b | İstasyon arayüzü ve görsel bağlar | Orta | Gemini | S5-09a, S5-10 | Bekliyor |
-| S5-10 | Shield kalıntıları + eksik veri/prefab | Düşük | Gemini | - | Test bekliyor |
+| S5-09b | İstasyon arayüzü ve görsel bağlar | Orta | Gemini | S5-09a, S5-10 | Tamam |
+| S5-10 | Shield kalıntıları + eksik veri/prefab | Düşük | Gemini | - | Tamam |
+| S5-11 | İstasyona varış, sefere çıkış, `K` acil dönüş, istasyon görseli | Orta | Claude | S5-09b | Unity testi bekliyor |
 
 ## Her görev için ortak kabul şartları
 - EditMode testlerinin tamamı yeşil.

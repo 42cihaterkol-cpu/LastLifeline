@@ -56,6 +56,15 @@ namespace Game.Simulation
             WaiterIndex = -1;
         }
 
+        /// <summary>Rolün bekleme süresi katsayısı: sağlıkçı en az, kolonist en çok bekler. O(1).</summary>
+        public static float PatienceFactor(PassengerRole role) => role switch
+        {
+            PassengerRole.Medic => 0.75f,
+            PassengerRole.Scientist => 1.25f,
+            PassengerRole.Colonist => 1.5f,
+            _ => 1f,
+        };
+
         internal bool AdvancePatience(float deltaTime)
         {
             RemainingPatience = MathF.Max(0f, RemainingPatience - deltaTime);
@@ -80,6 +89,10 @@ namespace Game.Simulation
     /// <see cref="TryBoardNext"/> / <see cref="TryPeekNext"/> çağrılarında amortize O(1) ile atlanır.
     /// </para>
     /// <para>
+    /// Öncelikli yolcular (VIP) ayrı bir <see cref="RingQueue{T}"/> içinde bekler ve her zaman önce biner; iki kuyruk da
+    /// kendi içinde geliş sırasını korur.
+    /// </para>
+    /// <para>
     /// Karmaşıklık:
     /// <list type="bullet">
     /// <item><c>Enqueue</c>: amortize O(1).</item>
@@ -95,6 +108,7 @@ namespace Game.Simulation
         private static readonly Func<PassengerTicket, bool> IsTicketCanceled = t => t == null || t.IsCanceled;
 
         private readonly RingQueue<PassengerTicket> _queue;
+        private readonly RingQueue<PassengerTicket> _priorityQueue;
         private PassengerTicket[] _activeWaiters;
         private int _activeWaiterCount;
         private int _nextTicketId = 1;
@@ -118,6 +132,7 @@ namespace Game.Simulation
             }
 
             _queue = new RingQueue<PassengerTicket>(initialCapacity, IsTicketCanceled);
+            _priorityQueue = new RingQueue<PassengerTicket>(4, IsTicketCanceled);
             _activeWaiters = initialCapacity == 0 ? Array.Empty<PassengerTicket>() : new PassengerTicket[initialCapacity];
         }
 
@@ -125,7 +140,7 @@ namespace Game.Simulation
         public int WaitingCount => _activeWaiterCount;
 
         /// <summary>Henüz <c>Dequeue</c> sırasında atlanmamış iptalli biletler dahil tampondaki kayıt sayısı. O(1).</summary>
-        public int BufferedCount => _queue.Count;
+        public int BufferedCount => _queue.Count + _priorityQueue.Count;
 
         /// <summary>Aktif bekleyen yolcu yoksa <c>true</c>. O(1).</summary>
         public bool IsEmpty => _activeWaiterCount == 0;
@@ -139,9 +154,11 @@ namespace Game.Simulation
         }
 
         /// <summary>Hazır (ör. havuzlanmış) bir yolcu biletini kuyruğa ekler. Kapasite içinde O(1), 0 GC.</summary>
+        /// <param name="ticket">Sıraya girecek bilet.</param>
+        /// <param name="priority"><c>true</c> ise normal sıradakilerin önüne geçer (VIP).</param>
         /// <exception cref="ArgumentNullException"><paramref name="ticket"/> null ise.</exception>
         /// <exception cref="InvalidOperationException"><paramref name="ticket"/> zaten kuyrukta, iptal edilmiş veya binmişse.</exception>
-        public void Enqueue(PassengerTicket ticket)
+        public void Enqueue(PassengerTicket ticket, bool priority = false)
         {
             if (ticket == null)
             {
@@ -163,7 +180,7 @@ namespace Game.Simulation
             _activeWaiters[_activeWaiterCount] = ticket;
             _activeWaiterCount++;
 
-            _queue.Enqueue(ticket);
+            (priority ? _priorityQueue : _queue).Enqueue(ticket);
             PassengerArrived?.Invoke(ticket);
         }
 
@@ -173,7 +190,7 @@ namespace Game.Simulation
         /// </summary>
         public bool TryBoardNext(out PassengerTicket ticket)
         {
-            if (!_queue.TryDequeue(out ticket))
+            if (!_priorityQueue.TryDequeue(out ticket) && !_queue.TryDequeue(out ticket))
             {
                 return false;
             }
@@ -188,7 +205,11 @@ namespace Game.Simulation
         /// Kuyruk başındaki iptal edilmiş biletleri atlar ve sıradaki geçerli yolcuyu çıkarmadan döndürür.
         /// Amortize O(1), 0 GC.
         /// </summary>
-        public bool TryPeekNext(out PassengerTicket ticket) => _queue.TryPeek(out ticket);
+        public bool TryPeekNext(out PassengerTicket ticket)
+            => _priorityQueue.TryPeek(out ticket) || _queue.TryPeek(out ticket);
+
+        /// <summary>Sıradaki geçerli yolcu <paramref name="ticketId"/> kimlikli olan mı. Amortize O(1), 0 GC.</summary>
+        public bool IsNext(int ticketId) => TryPeekNext(out PassengerTicket next) && next.Id == ticketId;
 
         /// <summary>Bekleyen bir yolcuyu O(1) sürede iptal bayrağıyla işaretler (0 GC).</summary>
         public bool CancelPassenger(PassengerTicket ticket)
@@ -249,6 +270,7 @@ namespace Game.Simulation
 
             _activeWaiterCount = 0;
             _queue.Clear();
+            _priorityQueue.Clear();
         }
 
         private void RemoveFromActiveWaiters(PassengerTicket ticket)

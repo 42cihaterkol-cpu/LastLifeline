@@ -30,6 +30,7 @@ namespace Game.Simulation
         Mass = 2,
         ValuePerMass = 3,
         CrisisTag = 4,
+        Destination = 5,
     }
 
     /// <summary>
@@ -46,6 +47,12 @@ namespace Game.Simulation
         public readonly ModuleKind RequiredModuleKind;
         public readonly ColonyCrisisTag CrisisTag;
 
+        /// <summary>Tam ücretin ödendiği istasyon; 0 = hedefsiz (her yerde tam ücret).</summary>
+        public readonly int DestinationNodeId;
+
+        /// <summary>Teklifin alındığı istasyon; 0 = bilinmiyor.</summary>
+        public readonly int OriginNodeId;
+
         /// <summary>Birim kütle başına kredi değeri (açgözlü yükleme önceliği). O(1).</summary>
         public float ValuePerMass => Mass > 0f ? Value / Mass : 0f;
 
@@ -56,7 +63,9 @@ namespace Game.Simulation
             float mass,
             int volume = 1,
             ModuleKind requiredModuleKind = ModuleKind.Freight,
-            ColonyCrisisTag crisisTag = ColonyCrisisTag.None)
+            ColonyCrisisTag crisisTag = ColonyCrisisTag.None,
+            int destinationNodeId = 0,
+            int originNodeId = 0)
         {
             if (name == null)
             {
@@ -85,6 +94,8 @@ namespace Game.Simulation
             Volume = volume;
             RequiredModuleKind = requiredModuleKind;
             CrisisTag = crisisTag;
+            DestinationNodeId = destinationNodeId;
+            OriginNodeId = originNodeId;
         }
     }
 
@@ -198,6 +209,22 @@ namespace Game.Simulation
                 return true;
             }
 
+            return false;
+        }
+
+        /// <summary>Verilen kimlikli teklifi arar. O(n), 0 GC.</summary>
+        public bool TryGetOffer(int offerId, out CargoOffer offer)
+        {
+            for (int i = 0; i < _count; i++)
+            {
+                if (_offers[i].OfferId == offerId)
+                {
+                    offer = _offers[i];
+                    return true;
+                }
+            }
+
+            offer = default;
             return false;
         }
 
@@ -323,6 +350,8 @@ namespace Game.Simulation
                         return x.ValuePerMass.CompareTo(y.ValuePerMass);
                     case MarketSortColumn.CrisisTag:
                         return ((int)x.CrisisTag).CompareTo((int)y.CrisisTag);
+                    case MarketSortColumn.Destination:
+                        return x.DestinationNodeId.CompareTo(y.DestinationNodeId);
                     default:
                         return 0;
                 }

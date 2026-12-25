@@ -237,6 +237,28 @@ namespace Game.Simulation
         public float Integrity;
         public float MaxIntegrity;
         public float FuelCapacity;
+
+        /// <summary>Vagondaki yükün teslimat değeri (kredi); vagon boşalınca sıfırlanır.</summary>
+        public float CargoValue;
+
+        /// <summary>Yükün hedef istasyonu; 0 = hedefsiz. Bir vagon aynı anda tek hedefe yük taşır.</summary>
+        public int CargoDestinationId;
+
+        /// <summary>Son yüklemenin yapıldığı istasyon; 0 = yok.</summary>
+        public int CargoOriginId;
+
+        /// <summary><see cref="CargoValue"/> içinde <see cref="CargoOriginId"/> istasyonundan alınan pay (orada bırakılırsa ödenmez).</summary>
+        public float CargoOriginValue;
+
+        /// <summary>Taretin ikmalden beri attığı mermi; 0 = dolu şarjör.</summary>
+        public int ShotsFired;
+
+        /// <summary>Bir taret vagonunun şarjör kapasitesi.</summary>
+        public const int TurretAmmoCapacity = 60;
+
+        /// <summary>Tarette kalan mermi. O(1).</summary>
+        public int AmmoLeft => ShotsFired >= TurretAmmoCapacity ? 0 : TurretAmmoCapacity - ShotsFired;
+
         public float BaseDecaySeconds;
         public float RemainingDecaySeconds;
         public float CryoCoolingFactor;
@@ -252,6 +274,9 @@ namespace Game.Simulation
         public DerelictHintKind DerelictHint;
         public DerelictRevealOutcome HiddenDerelictOutcome;
         public DerelictRevealOutcome RevealedDerelictOutcome;
+
+        /// <summary>Enkazın trene çekilmesine kalan süre (sn); 0 = çekilmiyor.</summary>
+        public float SalvageRemaining;
         public float Spacing;
         public float CorridorDistance;
         public FlightVector2 Position;

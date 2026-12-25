@@ -176,48 +176,18 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void RouteEditing_LockedInFlight_AndEmergencyEscapeReturnsToSafeStationWithPenalties()
+        public void RouteEditing_LockedInFlight()
         {
             StarMap map = CreateSampleMap();
             var plan = new RoutePlan(map, startNodeId: 1, isDocked: true);
             plan.AddStop(101); // 1 -> 2
             plan.AddStop(202); // 2 -> 3 (Kestirme)
 
-            // İstasyondayken acil kaçış tetiklenmez
-            EmergencyEscapeResult dockedAttempt = EmergencyEscapeProtocol.TriggerEmergencyEscape(plan, currentFuel: 80f, pendingMissionReward: 500f);
-            Assert.That(dockedAttempt.Succeeded, Is.False);
-
             // Sefere çık -> rota düzenleme kilitlenmeli
             plan.SetDocked(false);
             Assert.Throws<InvalidOperationException>(() => plan.AddStop(301));
             Assert.Throws<InvalidOperationException>(() => plan.RemoveLastStop(out _, out _));
             Assert.Throws<InvalidOperationException>(() => plan.SetLegEdge(0, 102, out _));
-
-            // Sefer sırasında Tek Seçenekli Acil Durum Kaçışı -> en yakın güvenli istasyona döner, ödülü yakar, itibar/yakıt keser
-            EmergencyEscapeResult escape = EmergencyEscapeProtocol.TriggerEmergencyEscape(
-                plan,
-                currentFuel: 80f,
-                pendingMissionReward: 500f,
-                fuelCostPerDistanceUnit: 0.25f,
-                reputationPenalty: 25f);
-
-            Assert.That(escape.Succeeded, Is.True);
-            Assert.That(escape.ForfeitedReward, Is.EqualTo(500f));
-            Assert.That(escape.ReputationPenalty, Is.EqualTo(25f));
-            Assert.That(escape.FuelCost, Is.GreaterThan(0f).And.LessThanOrEqualTo(80f));
-            Assert.That(plan.IsDocked, Is.True);
-            Assert.That(plan.StopCount, Is.EqualTo(1));
-            Assert.That(plan.EdgeCount, Is.EqualTo(0));
-            Assert.That(plan.StartNodeId, Is.EqualTo(escape.SafeDestinationNodeId));
-
-            // Zero-GC doğrulaması
-            TestDelegate escapeCycle = () =>
-            {
-                plan.SetDocked(false);
-                _ = EmergencyEscapeProtocol.TriggerEmergencyEscape(plan, 60f, 300f);
-            };
-            escapeCycle(); // JIT ısınması
-            Assert.That(escapeCycle, Is.Not.AllocatingGCMemory());
         }
 
         [Test]
@@ -247,6 +217,51 @@ namespace Game.Tests.EditMode
             cycle(); // JIT ısınması
 
             Assert.That(cycle, Is.Not.AllocatingGCMemory());
+        }
+
+        [Test]
+        public void ClearRouteCommand_ClearsAllStops_RestoresOnUndo_AndRejectsInFlight()
+        {
+            StarMap map = CreateSampleMap();
+            var plan = new RoutePlan(map, startNodeId: 1, initialCapacity: 16, isDocked: true);
+            var history = new RouteEditHistory(initialCapacity: 16);
+
+            history.Do(new AddStopCommand(plan, 101));
+            history.Do(new AddStopCommand(plan, 202));
+            history.Do(new AddStopCommand(plan, 301));
+            Assert.That(plan.EdgeCount, Is.EqualTo(3));
+
+            history.Do(new ClearRouteCommand(plan));
+            Assert.That(plan.EdgeCount, Is.EqualTo(0));
+            Assert.That(plan.StopCount, Is.EqualTo(1));
+            Assert.That(plan.CurrentEndNodeId, Is.EqualTo(1));
+
+            // Geri Al: tüm duraklar ve hatlar birebir geri gelmeli
+            Assert.That(history.Undo(), Is.True);
+            Assert.That(plan.EdgeCount, Is.EqualTo(3));
+            Assert.That(plan.GetEdgeIdAt(0), Is.EqualTo(101));
+            Assert.That(plan.GetEdgeIdAt(1), Is.EqualTo(202));
+            Assert.That(plan.GetEdgeIdAt(2), Is.EqualTo(301));
+
+            // İleri Al: tekrar temizlemeli
+            Assert.That(history.Redo(), Is.True);
+            Assert.That(plan.EdgeCount, Is.EqualTo(0));
+
+            // Undo/Redo döngüsü 0 GC olmalı
+            TestDelegate undoRedoCycle = () =>
+            {
+                history.Undo();
+                history.Redo();
+            };
+            undoRedoCycle();
+            Assert.That(undoRedoCycle, Is.Not.AllocatingGCMemory());
+
+            // Seferde (istasyon dışında) rota temizlenememeli
+            history.Undo();
+            plan.SetDocked(false);
+            var inFlightClear = new ClearRouteCommand(plan);
+            Assert.Throws<InvalidOperationException>(() => inFlightClear.Execute());
+            Assert.That(plan.EdgeCount, Is.EqualTo(3));
         }
     }
 }

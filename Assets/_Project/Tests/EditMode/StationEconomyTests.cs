@@ -28,14 +28,13 @@ namespace Game.Tests.EditMode
 
         // ------------------------------------------------------------------ CreditWallet & StationPriceList
 
-        [TestCase(60f, 300, 360)]
-        [TestCase(80f, 250, 275)]
-        [TestCase(90f, 200, 210)]
-        [TestCase(75f, 250, 282)]
-        public void ScalePrice_IgnoresFloatErrorButStillRoundsUp(float reputation, int basePrice, int expected)
+        [TestCase(1.20f, 300, 360)]
+        [TestCase(1.10f, 250, 275)]
+        [TestCase(1.05f, 200, 210)]
+        [TestCase(1.125f, 250, 282)]
+        public void ScalePrice_IgnoresFloatErrorButStillRoundsUp(float multiplier, int basePrice, int expected)
         {
-            var rep = new ReputationModel(reputation);
-            Assert.That(StationPriceList.ScalePrice(basePrice, rep.PriceMultiplier), Is.EqualTo(expected));
+            Assert.That(StationPriceList.ScalePrice(basePrice, multiplier), Is.EqualTo(expected));
         }
 
         [Test]
@@ -131,11 +130,11 @@ namespace Game.Tests.EditMode
         // ------------------------------------------------------------------ Vagon Alımı (BuyModule)
 
         [Test]
-        public void BuyModule_AppliesReputationPriceMultiplierAndRejectsInsufficientCredits()
+        public void BuyModule_UsesBasePriceRegardlessOfReputation_AndRejectsInsufficientCredits()
         {
             var chain = new ShipChain(ModuleSpec.CreateHull());
-            var lowRep = new ReputationModel(0f); // PriceMultiplier = 1.5 -> BioCargo: ceil(300 * 1.5) = 450
-            var wallet = new CreditWallet(449);
+            var lowRep = new ReputationModel(0f); // İtibar etkisiz: PriceMultiplier = 1.0 -> BioCargo: 300
+            var wallet = new CreditWallet(299);
 
             StationServiceStatus fail = StationServices.BuyModule(
                 true, wallet, chain, lowRep, MakeSpec(ModuleKind.BioCargo), out DLNode<ShipModuleState> failNode, out int failCost);
@@ -143,16 +142,16 @@ namespace Game.Tests.EditMode
             Assert.That(fail, Is.EqualTo(StationServiceStatus.InsufficientCredits));
             Assert.That(failNode, Is.Null);
             Assert.That(failCost, Is.EqualTo(0));
-            Assert.That(wallet.Balance, Is.EqualTo(449));
+            Assert.That(wallet.Balance, Is.EqualTo(299));
             Assert.That(chain.AttachedCount, Is.EqualTo(1));
 
-            wallet.Earn(1); // 450
+            wallet.Earn(1); // 300
             StationServiceStatus ok = StationServices.BuyModule(
                 true, wallet, chain, lowRep, MakeSpec(ModuleKind.BioCargo), out DLNode<ShipModuleState> bought, out int spent);
 
             Assert.That(ok, Is.EqualTo(StationServiceStatus.Success));
             Assert.That(bought, Is.Not.Null);
-            Assert.That(spent, Is.EqualTo(450));
+            Assert.That(spent, Is.EqualTo(300));
             Assert.That(wallet.Balance, Is.EqualTo(0));
             Assert.That(chain.AttachedCount, Is.EqualTo(2));
         }
@@ -210,15 +209,15 @@ namespace Game.Tests.EditMode
             Assert.That(partialWallet.Balance, Is.EqualTo(0));
             Assert.That(flight.State.Fuel, Is.EqualTo(70f).Within(0.001f));
 
-            // Kalan 30 birim (düşük itibar 0 -> unitCost = 3 -> 90 kredi) -> tam dolum (Success)
+            // Kalan 30 birim (itibar etkisiz -> unitCost = 2 -> 60 kredi) -> tam dolum (Success)
             var lowRep = new ReputationModel(0f);
             var fullWallet = new CreditWallet(200);
             Assert.That(
                 StationServices.RefuelShip(true, fullWallet, flight, lowRep, out float addedFull, out int spentFull),
                 Is.EqualTo(StationServiceStatus.Success));
             Assert.That(addedFull, Is.EqualTo(30f).Within(0.001f));
-            Assert.That(spentFull, Is.EqualTo(90));
-            Assert.That(fullWallet.Balance, Is.EqualTo(110));
+            Assert.That(spentFull, Is.EqualTo(60));
+            Assert.That(fullWallet.Balance, Is.EqualTo(140));
             Assert.That(flight.State.Fuel, Is.EqualTo(100f).Within(0.001f));
 
             // Dolu depo -> NothingToDo
@@ -262,15 +261,15 @@ namespace Game.Tests.EditMode
             Assert.That(rep0, Is.EqualTo(0));
             Assert.That(spent0, Is.EqualTo(0));
 
-            // Kalan ikinci vagonu düşük itibarla (0 -> 60 kredi) onar -> Success
+            // Kalan ikinci vagonu onar (itibar etkisiz -> taban 40 kredi) -> Success
             wallet.Earn(100); // 115
             var lowRep = new ReputationModel(0f);
             StationServiceStatus full = StationServices.RepairAllMalfunctioning(
                 true, wallet, chain, lowRep, out int rep1, out int spent1);
             Assert.That(full, Is.EqualTo(StationServiceStatus.Success));
             Assert.That(rep1, Is.EqualTo(1));
-            Assert.That(spent1, Is.EqualTo(60));
-            Assert.That(wallet.Balance, Is.EqualTo(55));
+            Assert.That(spent1, Is.EqualTo(40));
+            Assert.That(wallet.Balance, Is.EqualTo(75));
             Assert.That(second.Value.HealthStage, Is.EqualTo(ModuleHealthStage.Active));
         }
 

@@ -18,9 +18,13 @@ namespace Game.Simulation
         public const int DefaultStartingCredits = 1000;
 
         private int _balance;
+        private int _cargoEarnings;
 
         /// <summary>Mevcut tam sayı kredi bakiyesi (<c>&gt;= 0</c>). O(1).</summary>
         public int Balance => _balance;
+
+        /// <summary>Bu oyunda yük ve yolcudan kazanılan toplam kredi; harcama düşürmez, vagon satışı sayılmaz. O(1).</summary>
+        public int CargoEarnings => _cargoEarnings;
 
         /// <summary>Verilen başlangıç bakiyesiyle cüzdan oluşturur (varsayılan 1000). O(1).</summary>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="initialBalance"/> negatifse.</exception>
@@ -77,6 +81,14 @@ namespace Game.Simulation
             }
 
             _balance += amount;
+        }
+
+        /// <summary>Yük ücretini cüzdana ekler ve <see cref="CargoEarnings"/> toplamına yazar. O(1), 0 GC.</summary>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="amount"/> negatifse.</exception>
+        public void EarnFromCargo(int amount)
+        {
+            Earn(amount);
+            _cargoEarnings += amount;
         }
     }
 }

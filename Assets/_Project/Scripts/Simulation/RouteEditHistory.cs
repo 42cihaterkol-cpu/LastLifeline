@@ -73,6 +73,55 @@ namespace Game.Simulation
     }
 
     /// <summary>
+    /// Rotadaki son durağı tek hamlede başka bir hatla değiştiren komut (tek Undo adımı).
+    /// Katman: <c>Game.Simulation</c>. <c>Execute</c> / <c>Undo</c> O(E), 0 GC.
+    /// </summary>
+    public sealed class ReplaceLastStopCommand : INavigationCommand
+    {
+        private readonly RoutePlan _plan;
+        private readonly int _newEdgeId;
+        private int _previousEdgeId;
+        private bool _hasExecuted;
+
+        public ReplaceLastStopCommand(RoutePlan plan, int newEdgeId)
+        {
+            _plan = plan ?? throw new ArgumentNullException(nameof(plan));
+            _newEdgeId = newEdgeId;
+        }
+
+        public void Execute()
+        {
+            if (!_plan.RemoveLastStop(out _previousEdgeId, out _))
+            {
+                throw new InvalidOperationException("Değiştirilecek durak yok.");
+            }
+
+            try
+            {
+                _plan.AddStop(_newEdgeId);
+            }
+            catch
+            {
+                _plan.AddStop(_previousEdgeId);
+                throw;
+            }
+
+            _hasExecuted = true;
+        }
+
+        public void Undo()
+        {
+            if (!_hasExecuted)
+            {
+                throw new InvalidOperationException("Komut henüz çalıştırılmadı.");
+            }
+
+            _plan.RemoveLastStop(out _, out _);
+            _plan.AddStop(_previousEdgeId);
+        }
+    }
+
+    /// <summary>
     /// Seçili bir etaptaki hattı güvenli/kestirme alternatifiyle değiştiren komut.
     /// Katman: <c>Game.Simulation</c>. <c>Execute</c> / <c>Undo</c> O(E), 0 GC.
     /// </summary>
@@ -105,6 +154,53 @@ namespace Game.Simulation
             }
 
             _plan.SetLegEdge(_legIndex, _previousEdgeId, out _);
+        }
+    }
+
+    /// <summary>
+    /// Rota planındaki tüm durakları tek hamlede temizler; <c>Undo</c> sırasında önceki rotayı birebir geri getirir.
+    /// Yalnızca istasyonda (<see cref="RoutePlan.IsDocked"/>) çalışır. Katman: <c>Game.Simulation</c>.
+    /// <c>Execute</c> O(L), <c>Undo</c> O(L · E), çalıştırma ve geri almada 0 GC.
+    /// </summary>
+    public sealed class ClearRouteCommand : INavigationCommand
+    {
+        private readonly RoutePlan _plan;
+        private readonly int[] _previousEdgeIds;
+
+        public ClearRouteCommand(RoutePlan plan)
+        {
+            _plan = plan ?? throw new ArgumentNullException(nameof(plan));
+            _previousEdgeIds = new int[plan.EdgeCount];
+            plan.CopyEdgesTo(_previousEdgeIds);
+        }
+
+        public void Execute()
+        {
+            if (!_plan.IsDocked)
+            {
+                throw new InvalidOperationException("Sefer sırasında rota temizlenemez; yalnızca istasyonda (IsDocked) değiştirilebilir.");
+            }
+
+            while (_plan.RemoveLastStop(out _, out _))
+            {
+            }
+        }
+
+        public void Undo()
+        {
+            if (!_plan.IsDocked)
+            {
+                throw new InvalidOperationException("Sefer sırasında rota düzenlenemez; yalnızca istasyonda (IsDocked) değiştirilebilir.");
+            }
+
+            while (_plan.RemoveLastStop(out _, out _))
+            {
+            }
+
+            for (int i = 0; i < _previousEdgeIds.Length; i++)
+            {
+                _plan.AddStop(_previousEdgeIds[i]);
+            }
         }
     }
 

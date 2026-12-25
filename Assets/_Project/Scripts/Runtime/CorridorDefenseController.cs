@@ -41,8 +41,46 @@ namespace Game.Runtime
         [SerializeField, Min(1f)] private float threatHitPoints = 60f;
         [SerializeField, Min(1f)] private float threatDamage = 45f;
         [SerializeField, Min(1f)] private float showerHazardFactor = 2.0f;
-        [SerializeField] private bool showerShortcutDensity = true;
+
+        [Header("Rastgele Asteroit Yağmuru (etap başına)")]
+        [SerializeField, Range(0f, 1f)] private float safeShowerChance = 0.2f;
+        [SerializeField, Range(0f, 1f)] private float shortcutShowerChance = 0.7f;
+        [SerializeField, Min(0f)] private float showerGraceSeconds = 10f;
         [SerializeField] private bool showWarningOverlay = true;
+
+        [Header("Güneş Fırtınası (fırtınalı hatta)")]
+        [SerializeField, Range(0f, 1f)] private float stormShowerChance = 0.9f;
+        [Tooltip("Tekil asteroitlerin geliş aralığı bu oranla çarpılır; 0.5 iki kat sık demektir.")]
+        [SerializeField, Range(0.2f, 1f)] private float stormSpawnIntervalScale = 0.5f;
+
+        [Header("Korsan Baskını (etap başına)")]
+        [SerializeField, Range(0f, 1f)] private float safeRaidChance = 0.1f;
+        [SerializeField, Range(0f, 1f)] private float shortcutRaidChance = 0.4f;
+        [Tooltip("Aynı anda en fazla gemi. Baskında 1 ile bu sayı arasında gemi gelir.")]
+        [SerializeField, Range(1, 4)] private int raidMaxShips = 2;
+        [Tooltip("Gelen geminin ağır akıncı olma olasılığı; kalanı hızlı avcıdır.")]
+        [SerializeField, Range(0f, 1f)] private float heavyRaiderShare = 0.7f;
+        [Tooltip("Trenin Shift'siz hızına oranı. Trenin Shift hızı 1.5 kattır; altında kalan gemi geride kalır.")]
+        [SerializeField, Min(1f)] private float heavySpeedFactor = 1.15f;
+        [SerializeField, Min(1f)] private float hunterSpeedFactor = 1.9f;
+        [SerializeField, Min(1f)] private float raiderHitPoints = 60f;
+        [SerializeField, Min(0f)] private float raiderShotDamage = 8f;
+        [SerializeField, Min(0.1f)] private float raiderFireInterval = 2f;
+        [SerializeField, Min(1f)] private float raiderFireRange = 7f;
+        [SerializeField, Min(1f)] private float raiderShotSpeed = 26f;
+        [Tooltip("Gemi bu süre içinde yok edilemezse çekilip gider.")]
+        [SerializeField, Min(1f)] private float raidDurationSeconds = 20f;
+        [SerializeField, Min(2f)] private float raiderSideDistance = 4.5f;
+        [SerializeField, Min(1f)] private float raiderApproachSpeed = 12f;
+        [SerializeField, Min(0.1f)] private float heavyRaiderScale = 1.25f;
+        [SerializeField, Min(0.1f)] private float hunterRaiderScale = 0.85f;
+        [Tooltip("Kalkıştan sonra baskın gelmeyen süre (sn).")]
+        [SerializeField, Min(0f)] private float raidGraceSeconds = 2.5f;
+        [Tooltip("İstasyon bölgesine bu mesafe kala korsanlar çekilir.")]
+        [SerializeField, Min(0f)] private float raidStationMargin = 10f;
+
+        [Header("İstasyon Güvenli Bölgesi")]
+        [SerializeField, Min(0f)] private float stationShatterDistance = 60f;
 
         private CorridorCombatSimulation _combat;
         private PooledEntity[] _threatViews;
@@ -56,12 +94,78 @@ namespace Game.Runtime
         private float _spawnTimer;
         private int _spawnCounter;
         private bool _spawnRequested;
-        private bool _showerRequested;
+        private XorShift32 _showerRng;
+        private bool _showerPending;
+        private bool _showerOnShortcut;
+        private float _showerAtProgress;
+        private bool _legStorm;
+        private bool _showerFromStorm;
+        private XorShift32 _raidRng;
+        private bool _raidPending;
+        private float _raidAtFraction;
+        private float _legSeconds;
         private bool _clickRequested;
         private Vector2 _pendingClickScreenPos;
 
         /// <summary>Arka plandaki saf C# yan tehdit ve taret savunma simülasyonu. O(1).</summary>
         public CorridorCombatSimulation Combat => _combat;
+
+        /// <summary>Güvenli etapta yağmur olasılığı (yüzde). O(1).</summary>
+        public int SafeShowerPercent => Mathf.RoundToInt(safeShowerChance * 100f);
+
+        /// <summary>Kestirme etapta yağmur olasılığı (yüzde). O(1).</summary>
+        public int ShortcutShowerPercent => Mathf.RoundToInt(shortcutShowerChance * 100f);
+
+        /// <summary>Fırtınalı hatta yağmur olasılığı (yüzde); hattın kendi riskinden düşük olamaz. O(1).</summary>
+        public int GetStormShowerPercent(bool shortcut)
+        {
+            return Mathf.RoundToInt(Mathf.Max(stormShowerChance, shortcut ? shortcutShowerChance : safeShowerChance) * 100f);
+        }
+
+        /// <summary>
+        /// Gidilen hatta güneş fırtınası olup olmadığını bildirir; her kare çağrılabilir. Başlayınca tekil asteroitler
+        /// sıklaşır ve yağmur olasılığı fırtına değerine çıkar, bitince bekleyen fırtına yağmuru iptal olur. O(1), 0 GC.
+        /// </summary>
+        public void SetLegStorm(bool active)
+        {
+            if (active == _legStorm)
+            {
+                return;
+            }
+
+            _legStorm = active;
+            if (!active)
+            {
+                _showerPending &= !_showerFromStorm;
+                _showerFromStorm = false;
+                return;
+            }
+
+            _spawnTimer = Mathf.Min(_spawnTimer, spawnIntervalSeconds * stormSpawnIntervalScale);
+            if (_showerPending || _combat == null || _combat.IsAsteroidShowerActive)
+            {
+                return;
+            }
+
+            // Kalkışta yağmur çıkmadıysa yalnızca aradaki fark kadar yeniden şans verilir
+            float baseChance = _showerOnShortcut ? shortcutShowerChance : safeShowerChance;
+            float extra = baseChance >= 1f ? 0f : (stormShowerChance - baseChance) / (1f - baseChance);
+            _showerPending = _showerFromStorm = _showerRng.NextFloat01() < extra;
+        }
+
+        /// <summary>
+        /// Zaman Pusulası sararken fırtına durumunu kayda uydurur; <see cref="SetLegStorm"/> gibi yeni yağmur şansı
+        /// çekmez, fırtına yeniden başlayınca o bir kez çeker. O(1), 0 GC.
+        /// </summary>
+        public void RestoreLegStorm(bool active)
+        {
+            _legStorm = active;
+            if (!active)
+            {
+                _showerPending &= !_showerFromStorm;
+                _showerFromStorm = false;
+            }
+        }
 
         private void Awake()
         {
@@ -74,6 +178,9 @@ namespace Game.Runtime
             _threatViews = new PooledEntity[maxThreats];
             _threatViewIds = new int[maxThreats];
             _spawnTimer = spawnIntervalSeconds;
+            _showerRng = new XorShift32((uint)System.Environment.TickCount);
+            _raidRng = new XorShift32((uint)System.Environment.TickCount * 0x9E3779B9u);
+            ApplyRaiderSettings();
             ComputeCameraOffscreenBounds();
         }
 
@@ -92,17 +199,13 @@ namespace Game.Runtime
             _combat.ThreatWarningStarted += HandleThreatWarningStarted;
             _combat.TurretFired += HandleTurretFired;
             _combat.ThreatImpactedModule += HandleThreatImpactedModule;
+            _combat.AsteroidShowerStarted += HandleAsteroidShowerStartedAudio;
+            _combat.AsteroidDestroyed += HandleAsteroidDestroyed;
+            _combat.RaiderFired += HandleRaiderFired;
         }
 
         private void Update()
         {
-            Keyboard kb = Keyboard.current;
-            if (kb != null)
-            {
-                if (kb.hKey.wasPressedThisFrame) _spawnRequested = true;
-                if (kb.jKey.wasPressedThisFrame) _showerRequested = true;
-            }
-
             Mouse mouse = Mouse.current;
             if (mouse != null && mouse.leftButton.wasPressedThisFrame)
             {
@@ -111,12 +214,322 @@ namespace Game.Runtime
             }
         }
 
+        private bool _safeZone;
+        private bool _nearStation;
+        private bool _rewinding;
+        private bool _sheltered;
+
+        /// <summary>Hedef istasyona bu mesafe kala tehditler parçalanır. O(1).</summary>
+        public float StationShatterDistance => stationShatterDistance;
+
+        /// <summary>
+        /// Trenin istasyon yaklaşma bölgesinde olup olmadığını bildirir. Bölgeye girerken sahadaki tehditler
+        /// parçalanır, içeride yenisi üretilmez. O(n), 0 GC.
+        /// </summary>
+        public void SetStationApproach(bool near)
+        {
+            if (near == _nearStation)
+            {
+                return;
+            }
+
+            _nearStation = near;
+            if (!near || _combat == null)
+            {
+                return;
+            }
+
+            // Mermi havuzu taşmasın diye aynı anda en fazla 12 tehdit için kıvılcım çıkar
+            float planeY = shipController != null ? shipController.FlightPlaneY : 0f;
+            int bursts = 0;
+            for (int i = 0; i < _combat.MaxThreats && bursts < 12 && poolManager != null; i++)
+            {
+                ref readonly SideThreatState t = ref _combat.GetThreatSlot(i);
+                if (t.IsActive && t.Phase == ThreatPhase.Attacking && t.Raider == RaiderType.None)
+                {
+                    SpawnPooledShatterBurst(new Vector3(t.Position.X, planeY, t.Position.Z));
+                    bursts++;
+                }
+            }
+
+            if (bursts > 0)
+            {
+                AudioFeedback.Current?.Play(SfxKind.AsteroidBreak);
+            }
+
+            _showerPending = false;
+            _raidPending = false;
+            _combat.Clear();
+        }
+
+        /// <summary>
+        /// Zaman Pusulası geri sarmaya başlayınca sahadaki asteroit, korsan ve yağmuru temizler; sürerken yenisi
+        /// üretilmez. Bitince ilk asteroit tam aralık sonra gelir. O(n), 0 GC.
+        /// </summary>
+        public void SetRewinding(bool rewinding)
+        {
+            _rewinding = rewinding;
+            if (rewinding)
+            {
+                _combat?.Clear();
+            }
+
+            _clickRequested = false;
+            _spawnRequested = false;
+            _spawnTimer = spawnIntervalSeconds * (_legStorm ? stormSpawnIntervalScale : 1f);
+        }
+
+        /// <summary>
+        /// Yakıt tankeri yanımızdayken sahadaki tehditleri temizler ve yenisini durdurur; bekleyen yağmur ve baskın
+        /// tanker gittikten sonra gelebilir. O(n), 0 GC.
+        /// </summary>
+        public void SetSheltered(bool sheltered)
+        {
+            _sheltered = sheltered;
+            if (sheltered)
+            {
+                _combat?.Clear();
+            }
+
+            _clickRequested = false;
+            _spawnRequested = false;
+            _spawnTimer = spawnIntervalSeconds * (_legStorm ? stormSpawnIntervalScale : 1f);
+        }
+
+        /// <summary>İstasyon güvenli bölgesi: açıkken tehditler temizlenir ve yenisi üretilmez. O(n), 0 GC.</summary>
+        public void SetSafeZone(bool safe)
+        {
+            _safeZone = safe;
+            _nearStation = false;
+            if (safe)
+            {
+                _legStorm = false;
+                _showerFromStorm = false;
+                _showerPending = false;
+                _raidPending = false;
+                _combat?.Clear();
+            }
+        }
+
+        /// <summary>Yeni etap başlarken yağmur ve korsan baskını olup olmayacağını, yolun neresinde başlayacaklarını çeker. O(1), 0 GC.</summary>
+        public void BeginLeg(bool shortcut)
+        {
+            _legSeconds = 0f;
+            _legStorm = false;
+            _showerFromStorm = false;
+            _showerOnShortcut = shortcut;
+            _showerPending = _showerRng.NextFloat01() < (shortcut ? shortcutShowerChance : safeShowerChance);
+            _showerAtProgress = _showerRng.NextRange(0.2f, 0.6f);
+            _raidPending = _raidRng.NextFloat01() < (shortcut ? shortcutRaidChance : safeRaidChance);
+            _raidAtFraction = _raidRng.NextRange(0.1f, 0.45f);
+        }
+
+        /// <summary>
+        /// Bekleyen baskını, yolun çekilen noktası geçildiyse başlatır; yağmur sürüyorsa bitmesini bekler. İstasyon
+        /// bölgesine yaklaşınca sahadaki korsanları çeker. O(C + M), 0 GC.
+        /// </summary>
+        public void UpdateLegRaid(float progress, float legLength)
+        {
+            if (_safeZone || _nearStation || _sheltered || _combat == null)
+            {
+                return;
+            }
+
+            float usable = legLength - stationShatterDistance - raidStationMargin;
+            if (progress >= usable)
+            {
+                _raidPending = false;
+                _combat.WithdrawRaiders();
+                return;
+            }
+
+            if (!_raidPending || _legSeconds < raidGraceSeconds || progress < usable * _raidAtFraction
+                || _combat.IsAsteroidShowerActive || chainController == null || chainController.Chain == null)
+            {
+                return;
+            }
+
+            _raidPending = false;
+            ApplyRaiderSettings();
+            int ships = 1 + Mathf.Min(raidMaxShips - 1, (int)(_raidRng.NextFloat01() * raidMaxShips));
+            bool top = _raidRng.NextBool();
+            for (int i = 0; i < ships; i++)
+            {
+                // İkinci gemi karşı yandan gelir
+                ThreatSide side = top == (i % 2 == 0) ? ThreatSide.Top : ThreatSide.Bottom;
+                RaiderType type = _raidRng.NextFloat01() < heavyRaiderShare ? RaiderType.Heavy : RaiderType.Hunter;
+                _combat.SpawnRaider(chainController.Chain, type, side, warningSeconds + (i * 0.6f));
+            }
+        }
+
+        private void ApplyRaiderSettings()
+        {
+            // Hız sınırları trenin o anki dizilimine göre hesaplanır; ağır trende de Shift aynı işe yarar
+            float cruise = Mathf.Max(1f, shipController != null ? shipController.EstimateCruiseSpeed() : 0f);
+            _combat.ConfigureRaiders(new RaiderSettings
+            {
+                MaxShips = raidMaxShips,
+                HitPoints = raiderHitPoints,
+                ShotDamage = raiderShotDamage,
+                FireInterval = raiderFireInterval,
+                FireRange = raiderFireRange,
+                DurationSeconds = raidDurationSeconds,
+                SideDistance = raiderSideDistance,
+                ApproachSpeed = raiderApproachSpeed,
+                HeavyMaxSpeed = cruise * heavySpeedFactor,
+                HunterMaxSpeed = cruise * hunterSpeedFactor,
+                HeavySizeScale = heavyRaiderScale,
+                HunterSizeScale = hunterRaiderScale,
+            });
+        }
+
+        private const float AsteroidAudioRange = 22f;
+        private const float RaiderAudioRange = 28f;
+
+        /// <summary>
+        /// Yakındaki düşman gemileri için tek motor döngüsünün hedef ses düzeyini (<c>0 .. 0.20</c>) hesaplar.
+        /// O(M), 0 GC.
+        /// </summary>
+        public float CalculateRaiderAudioVolume()
+        {
+            if (_combat == null || _safeZone || _nearStation || _rewinding || _sheltered)
+            {
+                return 0f;
+            }
+
+            ShipChain chain = chainController != null ? chainController.Chain : null;
+            if (chain == null || chain.Hull == null)
+            {
+                return 0f;
+            }
+
+            FlightVector2 headPos = chain.Hull.Value.Position;
+            FlightVector2 tailPos = chain.Attached.Tail != null ? chain.Attached.Tail.Value.Position : headPos;
+            float minX = headPos.X < tailPos.X ? headPos.X : tailPos.X;
+            float maxX = headPos.X > tailPos.X ? headPos.X : tailPos.X;
+            float trainZ = headPos.Z;
+
+            float nearestSq = RaiderAudioRange * RaiderAudioRange;
+            bool found = false;
+            int maxThreats = _combat.MaxThreats;
+            for (int i = 0; i < maxThreats; i++)
+            {
+                ref readonly SideThreatState t = ref _combat.GetThreatSlot(i);
+                if (!t.IsActive || t.Phase != ThreatPhase.Attacking || t.Kind != ThreatKind.Pirate)
+                {
+                    continue;
+                }
+
+                float clampedX = Mathf.Clamp(t.Position.X, minX, maxX);
+                float dx = t.Position.X - clampedX;
+                float dz = t.Position.Z - trainZ;
+                float distSq = (dx * dx) + (dz * dz);
+                if (distSq < nearestSq)
+                {
+                    nearestSq = distSq;
+                    found = true;
+                }
+            }
+
+            if (!found)
+            {
+                return 0f;
+            }
+
+            float proximity = 1f - (Mathf.Sqrt(nearestSq) / RaiderAudioRange);
+            return AudioFeedback.RaiderEngineMaxVolume * proximity;
+        }
+
+        /// <summary>
+        /// Asteroit yağmuru veya yakındaki tekil asteroitler için hedef döngü ses düzeyini (<c>0 .. 0.35</c>) hesaplar.
+        /// Yağmurda <c>0.35</c>; yakındaki asteroitlerde trene en yakın mesafeye göre daha kısık (<c>0 .. 0.22</c>).
+        /// O(M), 0 GC.
+        /// </summary>
+        public float CalculateAsteroidAudioVolume()
+        {
+            if (_combat == null || _safeZone || _nearStation || _rewinding || _sheltered)
+            {
+                return 0f;
+            }
+
+            if (_combat.IsAsteroidShowerActive)
+            {
+                return AudioFeedback.AsteroidShowerVolume;
+            }
+
+            ShipChain chain = chainController != null ? chainController.Chain : null;
+            if (chain == null || chain.Hull == null)
+            {
+                return 0f;
+            }
+
+            FlightVector2 headPos = chain.Hull.Value.Position;
+            FlightVector2 tailPos = chain.Attached.Tail != null ? chain.Attached.Tail.Value.Position : headPos;
+            float minX = headPos.X < tailPos.X ? headPos.X : tailPos.X;
+            float maxX = headPos.X > tailPos.X ? headPos.X : tailPos.X;
+            float trainZ = headPos.Z;
+
+            float nearestSq = AsteroidAudioRange * AsteroidAudioRange;
+            bool found = false;
+            int maxThreats = _combat.MaxThreats;
+            for (int i = 0; i < maxThreats; i++)
+            {
+                ref readonly SideThreatState t = ref _combat.GetThreatSlot(i);
+                if (!t.IsActive || t.Phase != ThreatPhase.Attacking || t.Kind == ThreatKind.Pirate)
+                {
+                    continue;
+                }
+
+                float clampedX = Mathf.Clamp(t.Position.X, minX, maxX);
+                float dx = t.Position.X - clampedX;
+                float dz = t.Position.Z - trainZ;
+                float distSq = (dx * dx) + (dz * dz);
+                if (distSq < nearestSq)
+                {
+                    nearestSq = distSq;
+                    found = true;
+                }
+            }
+
+            if (!found)
+            {
+                return 0f;
+            }
+
+            float proximity = 1f - (Mathf.Sqrt(nearestSq) / AsteroidAudioRange);
+            return AudioFeedback.AsteroidNearbyMaxVolume * proximity;
+        }
+
+        /// <summary>
+        /// Bekleyen yağmuru, yolun çekilen noktası geçildiyse ve kalkıştan beri bekleme süresi dolduysa başlatır.
+        /// <paramref name="travelled"/> etabın tamamlanan oranıdır (0..1). O(W × C), 0 GC.
+        /// </summary>
+        public void TryStartLegShower(float travelled)
+        {
+            if (!_showerPending || _safeZone || _nearStation || _sheltered || _legSeconds < showerGraceSeconds || travelled < _showerAtProgress
+                || _combat.CountRaiders() > 0)
+            {
+                return;
+            }
+
+            _showerPending = false;
+            TriggerAsteroidShowerAhead(_showerOnShortcut);
+        }
+
         private void FixedUpdate()
         {
+            if (_safeZone || _nearStation || _rewinding || _sheltered)
+            {
+                _spawnRequested = false;
+                return;
+            }
+
             if (chainController == null || chainController.Chain == null)
             {
                 return;
             }
+
+            _legSeconds += Time.fixedDeltaTime;
 
             if (_clickRequested)
             {
@@ -129,7 +542,7 @@ namespace Game.Runtime
                 _spawnTimer -= Time.fixedDeltaTime;
                 if (_spawnTimer <= 0f)
                 {
-                    _spawnTimer = spawnIntervalSeconds;
+                    _spawnTimer = spawnIntervalSeconds * (_legStorm ? stormSpawnIntervalScale : 1f);
                     _spawnRequested = true;
                 }
             }
@@ -140,14 +553,9 @@ namespace Game.Runtime
                 SpawnSideThreatWave();
             }
 
-            if (_showerRequested)
-            {
-                _showerRequested = false;
-                TriggerAsteroidShowerAhead();
-            }
-
             chainController.SyncChainPositionsForCombat();
             _combat.SyncDetachedModulePositions(chainController.Chain);
+            ApplyRaiderSettings();
             _combat.Step(chainController.Chain, Time.fixedDeltaTime);
         }
 
@@ -203,12 +611,22 @@ namespace Game.Runtime
                     // Aynı slot aynı karede yeni küçük bir parçayla yeniden kullanıldıysa ölçeği hemen güncelle (0 GC)
                     if (_threatViewIds[i] != state.ThreatId)
                     {
+                        int model = state.Kind == ThreatKind.Pirate ? SectorPoolManager.RaiderModel : state.ThreatId % 3;
+                        poolManager.SetThreatModel(
+                            view, model, new Vector3(state.Velocity.X, 0f, state.Velocity.Z), (state.ThreatId * 67) % 360);
+
                         float sizeScale = state.SizeScale > 0f ? state.SizeScale : 1f;
                         view.transform.localScale = _asteroidBaseScale * sizeScale;
                         _threatViewIds[i] = state.ThreatId;
                     }
 
                     view.transform.position = new Vector3(state.Position.X, planeY, state.Position.Z);
+
+                    if (state.Raider != RaiderType.None)
+                    {
+                        // Burun ileri bakar; yana kayarken hafifçe o yöne döner
+                        poolManager.AimRaiderModel(view, new Vector3(Mathf.Max(8f, state.Velocity.X), 0f, state.Velocity.Z));
+                    }
                 }
             }
         }
@@ -223,7 +641,13 @@ namespace Game.Runtime
             _combat.ThreatWarningStarted -= HandleThreatWarningStarted;
             _combat.TurretFired -= HandleTurretFired;
             _combat.ThreatImpactedModule -= HandleThreatImpactedModule;
+            _combat.AsteroidShowerStarted -= HandleAsteroidShowerStartedAudio;
+            _combat.AsteroidDestroyed -= HandleAsteroidDestroyed;
+            _combat.RaiderFired -= HandleRaiderFired;
         }
+
+        private static readonly Color AsteroidLabelColor = new Color(1f, 0.55f, 0.1f, 1f);
+        private static readonly Color RaiderLabelColor = new Color(0.95f, 0.5f, 0.32f, 1f);
 
         private void OnGUI()
         {
@@ -260,10 +684,19 @@ namespace Game.Runtime
                     ? Screen.height - 62f
                     : Mathf.Clamp(Screen.height - screenPos.y - 24f, 106f, Screen.height - 62f);
 
-                if (t.Phase == ThreatPhase.Warning)
+                if (t.Raider != RaiderType.None)
                 {
-                    GUI.color = t.Side == ThreatSide.Bottom ? new Color(1f, 0.72f, 0.15f, 1f) : Color.yellow;
-                    GUI.Box(new Rect(guiX, guiY, 102f, 24f), t.Kind == ThreatKind.Pirate ? "! PIRATE !" : "! ASTEROID !");
+                    if (t.Phase == ThreatPhase.Warning || t.ThreatId == focusedId)
+                    {
+                        GUI.color = RaiderLabelColor;
+                        GUI.Box(new Rect(guiX, guiY, 102f, 24f), t.Phase == ThreatPhase.Warning ? "! KORSAN !" : "HEDEF");
+                        GUI.color = Color.white;
+                    }
+                }
+                else if (t.Phase == ThreatPhase.Warning)
+                {
+                    GUI.color = AsteroidLabelColor;
+                    GUI.Box(new Rect(guiX, guiY, 102f, 24f), "! ASTEROİT !");
                     GUI.color = Color.white;
                 }
                 else if (t.ThreatId == focusedId)
@@ -275,7 +708,7 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>Üst veya alt koridor kenarından tekil yan tehdit (<c>SingleAsteroid</c> / <c>Pirate</c>) üretir. O(C), 0 GC.</summary>
+        /// <summary>Üst veya alt koridor kenarından tekil asteroit üretir; korsanlar <see cref="UpdateLegRaid"/> ile gelir. O(C), 0 GC.</summary>
         public void SpawnSideThreatWave()
         {
             if (shipController == null)
@@ -284,9 +717,14 @@ namespace Game.Runtime
             }
 
             _spawnCounter++;
+            if (_spawnCounter % 3 == 0)
+            {
+                // Bu sıra eskiden çarpan korsanındı; asteroit sıklığı aynı kalsın diye boş geçilir
+                return;
+            }
+
             ShipFlightState hull = shipController.CurrentState;
             ThreatSide side = (_spawnCounter % 2 == 0) ? ThreatSide.Top : ThreatSide.Bottom;
-            ThreatKind kind = (_spawnCounter % 3 == 0) ? ThreatKind.Pirate : ThreatKind.SingleAsteroid;
 
             float sideSign = side == ThreatSide.Top ? 1f : -1f;
             _combat.GetSidePacing(side, warningSeconds, out float spawnOffsetZ, out float pacedWarning, out float speedMult);
@@ -296,11 +734,10 @@ namespace Game.Runtime
                 : 0f;
             float leadOffsetX = ((_spawnCounter % 3 - 1) * 4f) + speedLeadX;
             var spawnPos = new FlightVector2(hull.Position.X + leadOffsetX, hull.Position.Z + (sideSign * spawnOffsetZ));
-            float diagonalX = kind == ThreatKind.Pirate ? -1.8f : 0f;
-            var velocity = new FlightVector2(diagonalX, -sideSign * effectiveSpeed);
+            var velocity = new FlightVector2(0f, -sideSign * effectiveSpeed);
 
             _combat.SpawnSideThreat(
-                kind,
+                ThreatKind.SingleAsteroid,
                 side,
                 spawnPos,
                 velocity,
@@ -311,7 +748,7 @@ namespace Game.Runtime
         }
 
         /// <summary>Mekiğin ilerisindeki koridor bölgesinde çok dalgalı Asteroid Yağmuru başlatır. O(W × C), 0 GC.</summary>
-        public void TriggerAsteroidShowerAhead()
+        private void TriggerAsteroidShowerAhead(bool shortcut)
         {
             if (shipController == null || _combat == null)
             {
@@ -325,7 +762,7 @@ namespace Game.Runtime
                 zoneCenterZ: hull.Position.Z,
                 laneEdgeOffsetZ: -1f, // Seçilen üst/alt kenara göre simülasyondaki asimetrik doğuş mesafesi kullanılır
                 hazardFactor: showerHazardFactor,
-                isShortcutRoute: showerShortcutDensity,
+                isShortcutRoute: shortcut,
                 warningSeconds: warningSeconds,
                 asteroidSpeed: threatSpeed * 1.1f,
                 trainSpeed: hull.Speed);
@@ -453,14 +890,44 @@ namespace Game.Runtime
 
         private void HandleThreatWarningStarted(SideThreatState threat)
         {
+            // Telgrafta yalnızca korsan gemileri duyurulur; asteroit/yağmur uyarıları ekranda gösterilir.
+            if (threat.Kind != ThreatKind.Pirate)
+            {
+                return;
+            }
+
+            AudioFeedback.Current?.Play(SfxKind.Warning);
+
             if (radioFeed != null)
             {
-                radioFeed.PublishSignal(SignalPriority.Hazard, senderSectorId: 1, messageCode: 3000 + threat.ThreatId);
+                radioFeed.PublishSignal(SignalPriority.Hazard, 0,
+                    TelegraphCode.Encode(TelegraphKind.Raider, (int)threat.Side));
             }
+        }
+
+        private void HandleAsteroidShowerStartedAudio(AsteroidShowerState shower)
+        {
+            AudioFeedback.Current?.Play(SfxKind.Warning);
+        }
+
+        private void HandleAsteroidDestroyed()
+        {
+            AudioFeedback.Current?.Play(SfxKind.AsteroidBreak);
+        }
+
+        private void HandleThreatImpactedModule(ThreatImpactEvent impact)
+        {
+            AudioFeedback.Current?.Play(SfxKind.Impact);
         }
 
         private void HandleTurretFired(TurretShotEvent shot)
         {
+            AudioFeedback.Current?.Play(SfxKind.TurretShot);
+            if (shot.TargetKind == ThreatKind.Pirate)
+            {
+                AudioFeedback.Current?.Play(SfxKind.Impact);
+            }
+
             if (poolManager == null || chainController == null || chainController.Chain == null)
             {
                 return;
@@ -484,27 +951,18 @@ namespace Game.Runtime
                 return;
             }
 
-            FlightVector2 targetPos = default;
-            bool foundTarget = false;
-            for (int i = 0; i < _combat.MaxThreats; i++)
-            {
-                ref readonly SideThreatState t = ref _combat.GetThreatSlot(i);
-                if (t.IsActive && t.ThreatId == shot.TargetThreatId)
-                {
-                    targetPos = t.Position;
-                    foundTarget = true;
-                    break;
-                }
-            }
-
-            if (!foundTarget)
-            {
-                return;
-            }
-
+            FlightVector2 targetPos = shot.TargetPosition;
             float planeY = shipController != null ? shipController.FlightPlaneY : 0f;
             var origin = new Vector3(turretPos.X, planeY, turretPos.Z);
             var target = new Vector3(targetPos.X, planeY, targetPos.Z);
+
+            // Taret kafası hedefe döner; iz namlu ucundan çıkar
+            ModuleView view = chainController.GetView(shot.TurretModuleId);
+            if (view != null && view.AimTurretAt(target, out Vector3 muzzle))
+            {
+                origin = muzzle;
+            }
+
             Vector3 delta = target - origin;
             float distance = delta.magnitude;
             if (distance < 0.01f)
@@ -533,12 +991,29 @@ namespace Game.Runtime
             poolManager.SpawnProjectile(center, Quaternion.identity, new Vector3(-sparkSpeed, 0f, -sparkSpeed), sparkLifetime);
         }
 
-        private void HandleThreatImpactedModule(ThreatImpactEvent impact)
+        private void HandleRaiderFired(RaiderShotEvent shot)
         {
-            if (impact.SegmentDetached && radioFeed != null)
+            AudioFeedback.Current?.Play(SfxKind.EnemyShot);
+            AudioFeedback.Current?.Play(SfxKind.Impact);
+
+            if (poolManager == null)
             {
-                radioFeed.PublishSignal(SignalPriority.Distress, senderSectorId: 1, messageCode: 4000 + impact.HitModuleId);
+                return;
             }
+
+            float planeY = shipController != null ? shipController.FlightPlaneY : 0f;
+            var origin = new Vector3(shot.Origin.X, planeY, shot.Origin.Z);
+            Vector3 delta = new Vector3(shot.Target.X, planeY, shot.Target.Z) - origin;
+            float distance = delta.magnitude;
+            if (distance < 0.01f)
+            {
+                return;
+            }
+
+            // Mermi trenle birlikte ilerler ki hareket halindeki vagona ulaşsın
+            Vector3 dir = delta / distance;
+            Vector3 velocity = (dir * raiderShotSpeed) + new Vector3(_combat.TrainVelocityX, 0f, 0f);
+            poolManager.SpawnRaiderShot(origin, Quaternion.LookRotation(dir, Vector3.up), velocity, distance / raiderShotSpeed);
         }
     }
 }

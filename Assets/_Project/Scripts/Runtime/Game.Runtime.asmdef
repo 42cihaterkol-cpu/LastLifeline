@@ -4,7 +4,9 @@
     "references": [
         "GUID:353ebb197b8103c46a001f93de6d700a",
         "GUID:510289a8667ac6c4eba18c0d4345ea3b",
-        "Unity.InputSystem"
+        "Unity.InputSystem",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

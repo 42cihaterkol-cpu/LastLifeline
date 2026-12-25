@@ -1,158 +1,100 @@
-using System;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using Game.Collections;
 using Game.Simulation;
 
 namespace Game.Runtime
 {
     /// <summary>
-    /// İstasyon kenetlenme kuyruğunu (<see cref="DockQueue"/>) ve havuzlanmış yolcu biletlerini
+    /// Kenetlenilen istasyonun peron kuyruğunu (<see cref="DockQueue"/>) ve havuzlanmış yolcu biletlerini
     /// (<see cref="ObjectPool{T}"/>) Unity yaşam döngüsüne bağlayan ince bileşen. Katman: <c>Game.Runtime</c>.
     /// <para>
-    /// Yaşam döngüsü: <c>Awake</c> (havuz ısıtma + kuyruk kurulumu) → <c>OnEnable</c>/<c>OnDisable</c>
-    /// (eşli C# event abonelikleri) → <c>Update</c> (test tuşları) → <c>FixedUpdate</c> (50 Hz sabır sayacı, 0 GC).
+    /// Kuyruğu <see cref="StationScreenController"/> doldurur ve kalkışta boşaltır; bilet kimliği pazar teklifinin
+    /// kimliğidir. <c>FixedUpdate</c> sabır sayaçlarını ilerletir (50 Hz, 0 GC).
     /// </para>
     /// </summary>
     public sealed class StationDockController : MonoBehaviour
     {
         [SerializeField, Min(1)] private int initialCapacity = 16;
-        [SerializeField, Min(0.5f)] private float defaultPatienceSeconds = 8f;
-        [SerializeField] private bool enableDebugHotkeys = true;
-        [SerializeField] private bool logEvents = true;
+        [Tooltip("Mühendis grubunun peronda bekleme süresi (sn); diğer gruplar buna oranlanır.")]
+        [SerializeField, Min(1f)] private float groupPatienceSeconds = 120f;
 
         private ObjectPool<PassengerTicket> _ticketPool;
         private DockQueue _dockQueue;
-        private int _nextTicketId = 1;
-        private int _nextRoleIndex;
+        private PassengerTicket[] _issuedTickets;
+        private int _issuedCount;
 
-        private bool _enqueueRequested;
-        private bool _boardRequested;
+        /// <summary>Peron kuyruğu; ilk erişimde kurulur, böylece bileşenlerin uyanma sırası önemli değildir. O(1).</summary>
+        public DockQueue Queue
+        {
+            get
+            {
+                if (_dockQueue == null)
+                {
+                    CreateQueue();
+                }
 
-        /// <summary>Arka plandaki saf C# istasyon yolcu kuyruğu. O(1).</summary>
-        public DockQueue Queue => _dockQueue;
+                return _dockQueue;
+            }
+        }
 
         private void Awake()
+        {
+            _ = Queue;
+        }
+
+        private void FixedUpdate()
+        {
+            _dockQueue.Tick(Time.fixedDeltaTime);
+        }
+
+        /// <summary>Yolcu grubunu sıranın sonuna ekler; sabır süresi role göredir. Kapasite içinde O(1), 0 GC.</summary>
+        public PassengerTicket EnqueueGroup(int offerId, PassengerRole role)
+            => Enqueue(offerId, role, groupPatienceSeconds * PassengerTicket.PatienceFactor(role), priority: false);
+
+        /// <summary>VIP'yi sıranın başına ekler. Kalan süresini olay saati tuttuğu için bileti kendiliğinden dolmaz. O(1), 0 GC.</summary>
+        public PassengerTicket EnqueueVip(int offerId)
+            => Enqueue(offerId, PassengerRole.Colonist, float.PositiveInfinity, priority: true);
+
+        /// <summary>Peronu boşaltır ve biletleri havuza döndürür (kalkış veya yeni istasyon). O(n), 0 GC.</summary>
+        public void ClearPlatform()
+        {
+            Queue.Clear();
+            for (int i = 0; i < _issuedCount; i++)
+            {
+                _ticketPool.Return(_issuedTickets[i]);
+                _issuedTickets[i] = null;
+            }
+
+            _issuedCount = 0;
+        }
+
+        private PassengerTicket Enqueue(int offerId, PassengerRole role, float patience, bool priority)
+        {
+            DockQueue queue = Queue;
+            PassengerTicket ticket = _ticketPool.Rent();
+            ticket.Reset(offerId, role, patience);
+            queue.Enqueue(ticket, priority);
+
+            // İptal edilen bilet kuyrukta kalabilir; hepsi ancak peron boşalınca havuza güvenle döner
+            if (_issuedCount < _issuedTickets.Length)
+            {
+                _issuedTickets[_issuedCount++] = ticket;
+            }
+
+            return ticket;
+        }
+
+        private void CreateQueue()
         {
             _ticketPool = new ObjectPool<PassengerTicket>(
                 factory: CreatePooledTicket,
                 initialCapacity: initialCapacity,
                 maxSize: initialCapacity * 2);
             _ticketPool.Prewarm(initialCapacity);
-
+            _issuedTickets = new PassengerTicket[initialCapacity * 2];
             _dockQueue = new DockQueue(initialCapacity);
         }
 
-        private void OnEnable()
-        {
-            if (_dockQueue == null)
-            {
-                return;
-            }
-
-            _dockQueue.PassengerArrived += HandlePassengerArrived;
-            _dockQueue.PassengerBoarded += HandlePassengerBoarded;
-            _dockQueue.PassengerCanceled += HandlePassengerCanceled;
-        }
-
-        private void Update()
-        {
-            if (!enableDebugHotkeys)
-            {
-                return;
-            }
-
-            Keyboard kb = Keyboard.current;
-            if (kb == null)
-            {
-                return;
-            }
-
-            if (kb.pKey.wasPressedThisFrame) _enqueueRequested = true;
-            if (kb.eKey.wasPressedThisFrame) _boardRequested = true;
-        }
-
-        private void FixedUpdate()
-        {
-            if (_enqueueRequested)
-            {
-                _enqueueRequested = false;
-                PassengerRole role = (PassengerRole)(_nextRoleIndex % 4);
-                _nextRoleIndex++;
-                EnqueuePassenger(role, defaultPatienceSeconds);
-            }
-
-            if (_boardRequested)
-            {
-                _boardRequested = false;
-                BoardNextPassenger();
-            }
-
-            _dockQueue.Tick(Time.fixedDeltaTime);
-        }
-
-        private void OnDisable()
-        {
-            if (_dockQueue == null)
-            {
-                return;
-            }
-
-            _dockQueue.PassengerArrived -= HandlePassengerArrived;
-            _dockQueue.PassengerBoarded -= HandlePassengerBoarded;
-            _dockQueue.PassengerCanceled -= HandlePassengerCanceled;
-        }
-
-        /// <summary>Havuzdan bilet çekip yeni yolcuyu istasyon sırasına ekler. Kapasite içinde O(1), 0 GC.</summary>
-        public PassengerTicket EnqueuePassenger(PassengerRole role, float maxPatience)
-        {
-            PassengerTicket ticket = _ticketPool.Rent();
-            ticket.Reset(_nextTicketId++, role, maxPatience);
-            _dockQueue.Enqueue(ticket);
-            return ticket;
-        }
-
-        /// <summary>
-        /// Sıradaki ilk geçerli yolcuyu (iptal bayraklıları atlayarak) gemiye alır ve bileti havuza iade eder.
-        /// Amortize O(1), 0 GC.
-        /// </summary>
-        public bool BoardNextPassenger()
-        {
-            if (!_dockQueue.TryBoardNext(out PassengerTicket boarded))
-            {
-                return false;
-            }
-
-            // Bilet artık RingQueue'dan çıktığı için havuza güvenle iade edilebilir
-            _ticketPool.Return(boarded);
-            return true;
-        }
-
-        private PassengerTicket CreatePooledTicket() =>
-            new PassengerTicket(0, PassengerRole.Colonist, defaultPatienceSeconds);
-
-        private void HandlePassengerArrived(PassengerTicket ticket)
-        {
-            if (logEvents)
-            {
-                Debug.Log($"[StationDock] Yolcu sıraya girdi: #{ticket.Id} ({ticket.Role}, Sabır: {ticket.MaxPatience:F1}s) | Bekleyen: {_dockQueue.WaitingCount}");
-            }
-        }
-
-        private void HandlePassengerBoarded(PassengerTicket ticket)
-        {
-            if (logEvents)
-            {
-                Debug.Log($"[StationDock] Yolcu gemiye alındı: #{ticket.Id} ({ticket.Role}) | Kalan bekleyen: {_dockQueue.WaitingCount}");
-            }
-        }
-
-        private void HandlePassengerCanceled(PassengerTicket ticket)
-        {
-            if (logEvents)
-            {
-                Debug.Log($"[StationDock] Yolcu sabrı doldu (iptal bayrağı): #{ticket.Id} ({ticket.Role}) | Kalan bekleyen: {_dockQueue.WaitingCount}");
-            }
-        }
+        private static PassengerTicket CreatePooledTicket() => new PassengerTicket(0, PassengerRole.Colonist, 1f);
     }
 }

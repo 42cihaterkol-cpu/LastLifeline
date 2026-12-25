@@ -5,7 +5,7 @@ namespace Game.Runtime
 {
     /// <summary>
     /// Tek veya çok parçalı (Blender blockout / prefab variant) bir vagonun görsel transform, 3 aşamalı hasar
-    /// (Aktif / Sarı Arıza) ve kopuk/gizli enkaz durumunu yansıtan ince bileşen. Katman: <c>Game.Runtime</c>.
+    /// (Aktif / Sarı Arıza) ve kopuk durumunu yansıtan ince bileşen. Katman: <c>Game.Runtime</c>.
     /// <para>
     /// Tüm alt <see cref="Renderer"/> bileşenleri ve materyal dizileri yalnızca <c>Awake</c> içinde bir kez
     /// önbelleklenir (0 GC). Paylaşımlı durum materyalleri (<see cref="VisualPaletteConfig"/> veya doğrudan alanlar)
@@ -24,13 +24,11 @@ namespace Game.Runtime
         [SerializeField] private VisualPaletteConfig visualPalette;
         [SerializeField] private Material malfunctioningMaterial;
         [SerializeField] private Material detachedMaterial;
-        [SerializeField] private Material derelictMaterial;
 
         [Header("Fallback Tints (Paylaşımlı durum materyali atanmamış eski prefab'lar için)")]
         [SerializeField] private Color attachedTint = Color.white;
         [SerializeField] private Color malfunctioningTint = new Color(0.969f, 0.776f, 0.102f, 1f);
         [SerializeField] private Color detachedTint = new Color(0.788f, 0.337f, 0.196f, 1f);
-        [SerializeField] private Color derelictTint = new Color(0.498f, 0.533f, 0.588f, 1f);
 
         private Transform _cachedTransform;
         private Renderer[] _renderers;
@@ -40,13 +38,30 @@ namespace Game.Runtime
 
         private bool _lastDetachedVisual;
         private ModuleHealthStage _lastStageVisual;
-        private bool _lastDerelictVisual;
         private bool _hasAppliedVisual;
         private bool _hasFallbackBlockActive;
+
+        // Taret parçaları (yalnızca modelde Turret_Yaw ve Gun_Pitch bulunan vagonlarda dolu)
+        private const float AimHoldSeconds = 0.8f;
+        private const float ReturnDegreesPerSecond = 180f;
+        private const float MinPitch = -30f;
+        private const float MaxPitch = 60f;
+
+        private Transform _turretYaw;
+        private Transform _gunPitch;
+        private Quaternion _yawRestLocal;
+        private Quaternion _pitchRestLocal;
+        private Vector3 _restBarrelLocal;
+        private Vector3 _muzzleLocal;
+        private float _yawAngle;
+        private float _pitchAngle;
+        private float _aimHold;
+        private bool _aiming;
 
         private void Awake()
         {
             _cachedTransform = transform;
+            CacheTurretParts();
 
             Renderer[] children = GetComponentsInChildren<Renderer>(includeInactive: true);
             if (children != null && children.Length > 0)
@@ -83,7 +98,125 @@ namespace Game.Runtime
         }
 
         /// <summary>
-        /// Simülasyondaki vagon konumunu, yönelimini, 3 aşamalı hasar ve kopuk/enkaz görünümünü uygular. O(R), 0 GC.
+        /// Taret kafasını ve namluyu hedefe çevirir, namlu ucunun dünya konumunu verir. Modelde taret parçaları
+        /// yoksa <c>false</c> döner. Yalnızca görseldir; hasar ve menzile etkisi yoktur. O(1), 0 GC.
+        /// </summary>
+        public bool AimTurretAt(Vector3 target, out Vector3 muzzle)
+        {
+            if (_turretYaw == null || _gunPitch == null)
+            {
+                muzzle = default;
+                return false;
+            }
+
+            Vector3 rest = _turretYaw.parent.TransformDirection(_restBarrelLocal);
+            rest.y = 0f;
+            Vector3 flat = target - _turretYaw.position;
+            flat.y = 0f;
+            _yawAngle = Vector3.SignedAngle(rest, flat, Vector3.up);
+
+            Vector3 fromGun = target - _gunPitch.position;
+            float horizontal = Mathf.Sqrt((fromGun.x * fromGun.x) + (fromGun.z * fromGun.z));
+            _pitchAngle = Mathf.Clamp(Mathf.Atan2(fromGun.y, horizontal) * Mathf.Rad2Deg, MinPitch, MaxPitch);
+
+            _aimHold = AimHoldSeconds;
+            _aiming = true;
+            ApplyAim();
+            muzzle = _gunPitch.TransformPoint(_muzzleLocal);
+            return true;
+        }
+
+        // Ateş kesilince kafa yumuşakça eski yönüne döner
+        private void LateUpdate()
+        {
+            if (!_aiming)
+            {
+                return;
+            }
+
+            if (_aimHold > 0f)
+            {
+                _aimHold -= Time.deltaTime;
+            }
+            else
+            {
+                float step = ReturnDegreesPerSecond * Time.deltaTime;
+                _yawAngle = Mathf.MoveTowards(_yawAngle, 0f, step);
+                _pitchAngle = Mathf.MoveTowards(_pitchAngle, 0f, step);
+                _aiming = _yawAngle != 0f || _pitchAngle != 0f;
+            }
+
+            ApplyAim();
+        }
+
+        private void ApplyAim()
+        {
+            _turretYaw.rotation = Quaternion.AngleAxis(_yawAngle, Vector3.up)
+                * (_turretYaw.parent.rotation * _yawRestLocal);
+
+            Vector3 barrel = _turretYaw.parent.TransformDirection(_restBarrelLocal);
+            barrel.y = 0f;
+            barrel = Quaternion.AngleAxis(_yawAngle, Vector3.up) * barrel.normalized;
+            Vector3 right = Vector3.Cross(Vector3.up, barrel);
+            // Önce dinlenme duruşuna al, sonra yükseliş açısını uygula
+            _gunPitch.localRotation = _pitchRestLocal;
+            _gunPitch.rotation = Quaternion.AngleAxis(-_pitchAngle, right) * _gunPitch.rotation;
+        }
+
+        /// <summary>Taret parçalarını, namlu yönünü ve ucunu model geometrisinden bir kez bulur.</summary>
+        private void CacheTurretParts()
+        {
+            foreach (Transform part in GetComponentsInChildren<Transform>(includeInactive: true))
+            {
+                string partName = part.name;
+                if (partName.Contains("Body"))
+                {
+                    continue;
+                }
+
+                if (_turretYaw == null && partName.StartsWith("Turret_Yaw", System.StringComparison.Ordinal))
+                {
+                    _turretYaw = part;
+                }
+                else if (_gunPitch == null && partName.StartsWith("Gun_Pitch", System.StringComparison.Ordinal))
+                {
+                    _gunPitch = part;
+                }
+            }
+
+            MeshFilter gun = _gunPitch != null ? _gunPitch.GetComponentInChildren<MeshFilter>(true) : null;
+            if (_turretYaw == null || gun == null || gun.sharedMesh == null)
+            {
+                _turretYaw = null;
+                _gunPitch = null;
+                return;
+            }
+
+            Bounds bounds = gun.sharedMesh.bounds;
+            Vector3 pivot = _gunPitch.position;
+            Vector3 center = gun.transform.TransformPoint(bounds.center);
+            Vector3 forward = center - pivot;
+            forward.y = 0f;
+            forward.Normalize();
+
+            float reach = 0f;
+            for (int corner = 0; corner < 8; corner++)
+            {
+                Vector3 sign = new Vector3(
+                    (corner & 1) == 0 ? -1f : 1f, (corner & 2) == 0 ? -1f : 1f, (corner & 4) == 0 ? -1f : 1f);
+                Vector3 point = gun.transform.TransformPoint(bounds.center + Vector3.Scale(bounds.extents, sign));
+                reach = Mathf.Max(reach, Vector3.Dot(point - pivot, forward));
+            }
+
+            Vector3 tip = center + (forward * (reach - Vector3.Dot(center - pivot, forward)));
+            _muzzleLocal = _gunPitch.InverseTransformPoint(tip);
+            _yawRestLocal = _turretYaw.localRotation;
+            _pitchRestLocal = _gunPitch.localRotation;
+            _restBarrelLocal = _turretYaw.parent.InverseTransformDirection(forward);
+        }
+
+        /// <summary>
+        /// Simülasyondaki vagon konumunu, yönelimini, 3 aşamalı hasar ve kopuk görünümünü uygular. O(R), 0 GC.
         /// </summary>
         public void ApplyState(in ShipModuleState state, float planeY, bool isDetached)
         {
@@ -91,19 +224,17 @@ namespace Game.Runtime
             _cachedTransform.rotation = Quaternion.Euler(0f, state.HeadingRadians * Mathf.Rad2Deg, 0f);
 
             ModuleHealthStage stage = state.HealthStage;
-            bool isDerelict = state.IsUninspectedDerelict;
 
             if (_renderers.Length == 0
                 || (_hasAppliedVisual
                     && _lastDetachedVisual == isDetached
-                    && _lastStageVisual == stage
-                    && _lastDerelictVisual == isDerelict))
+                    && _lastStageVisual == stage))
             {
                 return;
             }
 
-            Material overrideMat = ResolveStateMaterial(stage, isDetached, isDerelict);
-            bool isNormalAttached = !isDerelict && stage == ModuleHealthStage.Active && !isDetached;
+            Material overrideMat = ResolveStateMaterial(stage, isDetached);
+            bool isNormalAttached = stage == ModuleHealthStage.Active && !isDetached;
 
             if (overrideMat != null)
             {
@@ -121,11 +252,9 @@ namespace Game.Runtime
             {
                 // Eski prefab'lar için geriye dönük uyumlu MaterialPropertyBlock yedeği (0 GC)
                 RestoreOriginalMaterials();
-                Color tint = isDerelict
-                    ? derelictTint
-                    : (stage == ModuleHealthStage.Malfunctioning
-                        ? malfunctioningTint
-                        : (isDetached ? detachedTint : attachedTint));
+                Color tint = stage == ModuleHealthStage.Malfunctioning
+                    ? malfunctioningTint
+                    : (isDetached ? detachedTint : attachedTint);
 
                 _fallbackPropertyBlock.SetColor(BaseColorId, tint);
                 for (int i = 0; i < _renderers.Length; i++)
@@ -141,19 +270,11 @@ namespace Game.Runtime
 
             _lastDetachedVisual = isDetached;
             _lastStageVisual = stage;
-            _lastDerelictVisual = isDerelict;
             _hasAppliedVisual = true;
         }
 
-        private Material ResolveStateMaterial(ModuleHealthStage stage, bool isDetached, bool isDerelict)
+        private Material ResolveStateMaterial(ModuleHealthStage stage, bool isDetached)
         {
-            if (isDerelict)
-            {
-                return derelictMaterial != null
-                    ? derelictMaterial
-                    : (visualPalette != null ? visualPalette.DerelictStateMaterial : null);
-            }
-
             if (stage == ModuleHealthStage.Malfunctioning)
             {
                 return malfunctioningMaterial != null
@@ -175,8 +296,7 @@ namespace Game.Runtime
         {
             return visualPalette != null
                 || malfunctioningMaterial != null
-                || detachedMaterial != null
-                || derelictMaterial != null;
+                || detachedMaterial != null;
         }
 
         private void ApplyOverrideMaterialToAll(Material overrideMat)

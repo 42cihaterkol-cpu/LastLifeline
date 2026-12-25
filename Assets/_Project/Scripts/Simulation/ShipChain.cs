@@ -19,12 +19,12 @@ namespace Game.Simulation
     /// <item><c>AddModuleLast</c> / <c>RemoveModule</c> / <c>GetBioCargoDecayRateMultiplier</c>: O(1).</item>
     /// <item><c>TryBreakAfter</c> / <c>ApplyDamage</c> / <c>TryRecouple</c>: O(S) (S = sabit kopuk slot sayısı, varsayılan 8), 0 GC.</item>
     /// <item><c>InsertModuleAfter</c>: O(1) bağlantı + O(n) hizalama.</item>
-    /// <item><c>UpdateFollow</c> / <c>TickCargoDecay</c> / <c>TryRepairMalfunctioningModule</c> / <c>InspectDerelictsOnDock</c> / toplamlar: O(n), 0 GC.</item>
+    /// <item><c>UpdateFollow</c> / <c>TickCargoDecay</c> / <c>TryStartRepair</c> / <c>StepRepair</c> / <c>InspectDerelictsOnDock</c> / toplamlar: O(n), 0 GC.</item>
     /// <item><c>StepDetached</c> / <c>AbandonDetached</c>: O(S + k), 0 GC.</item>
     /// </list>
     /// </para>
     /// </summary>
-    public sealed class ShipChain
+    public sealed partial class ShipChain
     {
         private struct DetachedSegmentSlot
         {
@@ -48,9 +48,25 @@ namespace Game.Simulation
         /// <summary>Hurdaya ayırma bedeli, taban değerin yüzdesi.</summary>
         public const int ScrapRatePercent = 15;
 
+        /// <summary>Envanterde taşınabilecek en fazla tamir kiti sayısı.</summary>
+        public const int MaxRepairKits = 5;
+
+        /// <summary>İstasyon pazarında tek bir tamir kitinin sabit kredi bedeli.</summary>
+        public const int RepairKitPrice = 150;
+
+        /// <summary>Yedek parça taşıyan enkazdan çıkan tamir kiti.</summary>
+        public const int WreckRepairKits = 2;
+
+        /// <summary>Durarak tamir işleminin süresi (sn).</summary>
+        public const float RepairDurationSeconds = 5f;
+
         private readonly float _recoupleDistance;
         private readonly float _recoupleCooldown;
         private int _nextModuleId = 1;
+        private int _repairKits;
+        private DLNode<ShipModuleState> _repairTarget;
+        private float _repairRemainingSeconds;
+        private int _repairKitCost;
 
         /// <summary>Yeni bir vagon zincire eklendiğinde tetiklenir.</summary>
         public event Action<DLNode<ShipModuleState>> ModuleAttached;
@@ -261,6 +277,87 @@ namespace Game.Simulation
         /// <summary>Ana trende en az bir vagonluk yer varsa <c>true</c>. O(1).</summary>
         public bool HasRoomForModule => _attached.Count < MaxChainLength;
 
+        /// <summary>Envanterdeki tamir kiti sayısı (vagona yük girmez, en fazla <see cref="MaxRepairKits"/>). O(1).</summary>
+        public int RepairKits => _repairKits;
+
+        /// <summary>Envantere yeni tamir kiti eklenebilirse <c>true</c>. O(1).</summary>
+        public bool CanAddRepairKit => _repairKits < MaxRepairKits;
+
+        /// <summary>Şu anda devam eden bir tamir işlemi varsa <c>true</c>. O(1).</summary>
+        public bool IsRepairing => _repairTarget != null;
+
+        /// <summary>Tamir edilen vagonun kimliği; aktif tamir yoksa <c>-1</c>. O(1).</summary>
+        public int RepairingModuleId => _repairTarget != null ? _repairTarget.Value.ModuleId : -1;
+
+        /// <summary>Devam eden tamirin bitmesine kalan süre (sn); aktif tamir yoksa <c>0</c>. O(1).</summary>
+        public float RepairRemainingSeconds => _repairTarget != null ? _repairRemainingSeconds : 0f;
+
+        /// <summary>Devam eden tamir işlemini kit harcamadan iptal eder. O(1), 0 GC.</summary>
+        /// <returns>Aktif bir tamir iptal edildiyse <c>true</c>.</returns>
+        public bool CancelRepair()
+        {
+            if (_repairTarget == null)
+            {
+                return false;
+            }
+
+            _repairTarget = null;
+            _repairRemainingSeconds = 0f;
+            _repairKitCost = 0;
+            return true;
+        }
+
+        /// <summary>
+        /// Envantere <paramref name="count"/> adet tamir kiti ekler; <see cref="MaxRepairKits"/> aşılırsa değişiklik
+        /// yapmadan <c>false</c> döner. O(1), 0 GC.
+        /// </summary>
+        public bool TryAddRepairKit(int count = 1)
+        {
+            if (count <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(count), count, "Tamir kiti adedi pozitif olmalıdır.");
+            }
+
+            if (_repairKits + count > MaxRepairKits)
+            {
+                return false;
+            }
+
+            _repairKits += count;
+            return true;
+        }
+
+        /// <summary>
+        /// İstasyondayken envantere 1 tamir kiti (<see cref="RepairKitPrice"/> kr, en fazla <see cref="MaxRepairKits"/>)
+        /// satın alır. Vagona yük olarak girmez; başarısızsa cüzdan değişmez. O(1), 0 GC.
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="wallet"/> null ise.</exception>
+        public StationServiceStatus TryBuyRepairKit(bool isDocked, CreditWallet wallet)
+        {
+            if (wallet == null)
+            {
+                throw new ArgumentNullException(nameof(wallet));
+            }
+
+            if (!isDocked)
+            {
+                return StationServiceStatus.NotDocked;
+            }
+
+            if (_repairKits >= MaxRepairKits)
+            {
+                return StationServiceStatus.NothingToDo;
+            }
+
+            if (!wallet.TrySpend(RepairKitPrice))
+            {
+                return StationServiceStatus.InsufficientCredits;
+            }
+
+            _repairKits++;
+            return StationServiceStatus.Success;
+        }
+
         /// <summary>Belirtilen slot indeksindeki kopuk/enkaz listesini döndürür. O(1).</summary>
         public DoublyLinkedList<ShipModuleState> GetDetachedSegment(int slotIndex) => _detachedSlots[slotIndex].List;
 
@@ -330,6 +427,11 @@ namespace Game.Simulation
             if (ReferenceEquals(node, _attached.Head))
             {
                 throw new InvalidOperationException("Ana kokpit (Hull) zincirden çıkarılamaz.");
+            }
+
+            if (ReferenceEquals(node, _repairTarget))
+            {
+                CancelRepair();
             }
 
             _attached.Remove(node);
@@ -427,6 +529,11 @@ namespace Game.Simulation
             }
 
             _attached.SplitAfter(afterNode, _detachedSlots[freeSlot].List);
+            if (_repairTarget != null && !IsAttached(_repairTarget))
+            {
+                CancelRepair();
+            }
+
             _detachedSlots[freeSlot].List.Head.Value.Velocity = detachedDriftVelocity;
             _detachedSlots[freeSlot].CooldownRemaining = _recoupleCooldown;
             _detachedSlots[freeSlot].IsDerelict = false;
@@ -491,9 +598,15 @@ namespace Game.Simulation
                 }
 
                 // Patlayan vagonu O(1) DoublyLinkedList.Remove ile zincirden sil
+                if (ReferenceEquals(targetNode, _repairTarget))
+                {
+                    CancelRepair();
+                }
+
                 _attached.Remove(targetNode);
                 destroyed = true;
                 ModuleDestroyed?.Invoke(targetNode);
+                RecycleNode(targetNode);
 
                 // FuelCryo patlarsa bitişik Prev ve Next vagonlara alan hasarı uygula
                 if (isCryo && splash > 0f)
@@ -591,6 +704,7 @@ namespace Game.Simulation
                 segment.Remove(targetNode);
                 destroyed = true;
                 ModuleDestroyed?.Invoke(targetNode);
+                RecycleNode(targetNode);
 
                 if (segment.IsEmpty)
                 {
@@ -664,28 +778,359 @@ namespace Game.Simulation
             public int Compare(ShipModuleState x, ShipModuleState y) => x.TacticalOrderKey.CompareTo(y.TacticalOrderKey);
         }
 
+        // Taktiksel Diz çalışma tamponları (bir kez ayrılır, 0 GC)
+        private const int MaxWagons = MaxChainLength - 1;
+        private readonly DLNode<ShipModuleState>[] _tacticalNodes = new DLNode<ShipModuleState>[MaxWagons];
+        private readonly DLNode<ShipModuleState>[] _tacticalResult = new DLNode<ShipModuleState>[MaxWagons];
+        private readonly long[] _wagonWeights = new long[MaxWagons];
+        private readonly int[] _atomStarts = new int[MaxWagons];
+        private readonly int[] _atomLengths = new int[MaxWagons];
+        private readonly int[] _freeSlots = new int[MaxWagons];
+        private readonly int[] _slotCloseness = new int[MaxWagons];
+        private readonly long[] _dpCover = new long[1 << MaxWagons];
+        private readonly long[] _dpClose = new long[1 << MaxWagons];
+        private readonly int[] _dpSize = new int[1 << MaxWagons];
+        private readonly int[] _dpAtom = new int[1 << MaxWagons];
+
         /// <summary>
-        /// Taktiksel Diz: <c>Kokpit -> Freight -> Turret -> BioCargo + bitişik FuelCryo -> Passenger -> Thruster ->
-        /// Turret -> Freight</c>. Tek sayıda <c>Freight</c>/<c>Turret</c> varsa fazlası öne gelir.
-        /// Sağlam kriyolar, olabildiğince çok (önce dolu) <c>BioCargo</c> soğutulacak şekilde yerleşir.
-        /// Aynı işlem tekrarlanırsa dizilim değişmez. İstasyon (<c>IsDocked</c>) şartını çağıran denetler.
-        /// O(n log n) zaman, O(1) ek alan, 0 GC.
+        /// Taktiksel Diz: vagonları taret korumasına göre dizer. Bir vagon, sağlam bir <c>Turret</c>'e uzaklığı
+        /// <paramref name="turretRange"/> içindeyse korunur.
+        /// <list type="number">
+        /// <item>Taretler yetiyorsa her vagon korunur ve taretler aralıklı yerleşir.</item>
+        /// <item>Yetmiyorsa teslim ücreti (<c>CargoValue</c>) en yüksek vagonlar önce korunur ve taretlere yakın durur.</item>
+        /// </list>
+        /// Kriyo-biyo soğutma zincirleri bölünmez. Sağlam taret yoksa sıra <c>Freight -> Turret -> Biyo/Kriyo ->
+        /// Passenger -> Thruster</c> düzenine döner. Sonuç yalnızca vagonların durumuna bağlıdır; tekrar uygulamak
+        /// dizilimi değiştirmez. İstasyon (<c>IsDocked</c>) şartını çağıran denetler. Vagonlar eşit aralıklı kabul edilir.
+        /// O(C(n,k) · 2^(n-k) · n) zaman (n ≤ 11 vagon, k taret), 0 GC.
         /// </summary>
-        public void ApplyTacticalOrder()
+        /// <returns>Taret menzili dışında kalan vagon sayısı.</returns>
+        public int ApplyTacticalOrder(float turretRange)
         {
             if (_attached.Head.Next == null)
             {
-                return;
+                return 0;
             }
 
-            AssignTacticalKeys();
+            // 1) Mevcut sıradan bağımsız başlangıç dizilimi
+            int count = 0;
+            for (DLNode<ShipModuleState> n = _attached.Head.Next; n != null; n = n.Next)
+            {
+                int i = count++;
+                while (i > 0 && CompareWagons(n.Value, _tacticalNodes[i - 1].Value) < 0)
+                {
+                    _tacticalNodes[i] = _tacticalNodes[i - 1];
+                    i--;
+                }
 
+                _tacticalNodes[i] = n;
+            }
+
+            Relink(_tacticalNodes, count);
+
+            // 2) Soğutma zincirlerini kur
+            AssignTacticalKeys();
             _attached.SplitAfter(_attached.Head, _reverseScratch);
             _reverseScratch.SortInPlace(TacticalKeyComparer.Instance);
             _attached.Concat(_reverseScratch);
 
+            // 3) Taretleri yerleştir
+            float spacing = _attached.Head.Value.Spacing;
+            int reach = turretRange > 0f && spacing > 0f ? (int)((turretRange + 0.001f) / spacing) : 0;
+            int unprotected = PlaceTurrets(count, reach);
+
             SnapFollowingPositions(_attached.Head);
             ModulesReordered?.Invoke();
+            return unprotected;
+        }
+
+        private static int TacticalGroup(ModuleKind kind)
+        {
+            switch (kind)
+            {
+                case ModuleKind.Freight: return 0;
+                case ModuleKind.Turret: return 1;
+                case ModuleKind.BioCargo: return 2;
+                case ModuleKind.FuelCryo: return 3;
+                case ModuleKind.Passenger: return 4;
+                default: return 5;
+            }
+        }
+
+        private static int CompareWagons(in ShipModuleState x, in ShipModuleState y)
+        {
+            int result = TacticalGroup(x.Kind).CompareTo(TacticalGroup(y.Kind));
+            if (result == 0)
+            {
+                result = y.HasPayload.CompareTo(x.HasPayload);
+            }
+
+            if (result == 0)
+            {
+                result = y.CargoValue.CompareTo(x.CargoValue);
+            }
+
+            return result != 0 ? result : x.ModuleId.CompareTo(y.ModuleId);
+        }
+
+        private void Relink(DLNode<ShipModuleState>[] order, int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                _attached.Remove(order[i]);
+                _attached.InsertAfter(_attached.Tail, order[i]);
+            }
+        }
+
+        private static bool SharesCooling(in ShipModuleState a, in ShipModuleState b)
+        {
+            return (a.IsCryoActive && b.Kind == ModuleKind.BioCargo) || (b.IsCryoActive && a.Kind == ModuleKind.BioCargo);
+        }
+
+        /// <summary>
+        /// Her taret yerleşimi için, kalan vagon gruplarını alt küme dinamik programlamasıyla en iyi sıraya koyar.
+        /// </summary>
+        private int PlaceTurrets(int count, int reach)
+        {
+            // Turret olmayan vagonlar, soğutma komşuluğu olanlar bitişik kalacak gruplara ayrılır
+            int turrets = 0;
+            int others = 0;
+            int atoms = 0;
+            for (DLNode<ShipModuleState> n = _attached.Head.Next; n != null; n = n.Next)
+            {
+                if (n.Value.IsTurretOperational)
+                {
+                    _tacticalResult[turrets++] = n;
+                    continue;
+                }
+
+                if (others > 0 && SharesCooling(_tacticalNodes[others - 1].Value, n.Value))
+                {
+                    _atomLengths[atoms - 1]++;
+                }
+                else
+                {
+                    _atomStarts[atoms] = others;
+                    _atomLengths[atoms] = 1;
+                    atoms++;
+                }
+
+                _tacticalNodes[others++] = n;
+            }
+
+            if (turrets == 0 || reach <= 0)
+            {
+                return others;
+            }
+
+            // Daha yüksek her teslim ücreti, altındaki tüm vagonlardan ağır basar
+            for (int i = 0; i < others; i++)
+            {
+                float value = _tacticalNodes[i].Value.CargoValue;
+                long weight = 1;
+                if (value > 0f)
+                {
+                    weight = MaxChainLength;
+                    for (int j = 0; j < others; j++)
+                    {
+                        float lower = _tacticalNodes[j].Value.CargoValue;
+                        if (lower > 0f && lower < value && IsFirstWithValue(j))
+                        {
+                            weight *= MaxChainLength;
+                        }
+                    }
+                }
+
+                _wagonWeights[i] = weight;
+            }
+
+            int full = (1 << atoms) - 1;
+            int bestSlots = 0;
+            long bestCover = -1;
+            long bestClose = -1;
+            int bestGaps = int.MaxValue;
+            long total = 0;
+            for (int i = 0; i < others; i++)
+            {
+                total += _wagonWeights[i];
+            }
+
+            for (int slots = 0; slots < (1 << count); slots++)
+            {
+                if (CountBits(slots) != turrets || !SolveOrder(slots, count, reach, atoms))
+                {
+                    continue;
+                }
+
+                long cover = _dpCover[full];
+                long close = _dpClose[full];
+                int gaps = GapCost(slots, count);
+                // Herkes korunuyorsa önce taretler aralıklı olsun; korunmuyorsa önce değerli yük tarete yaklaşsın
+                bool better = cover > bestCover
+                    || (cover == bestCover && (cover == total
+                        ? gaps < bestGaps || (gaps == bestGaps && close > bestClose)
+                        : close > bestClose || (close == bestClose && gaps < bestGaps)));
+                if (better)
+                {
+                    bestCover = cover;
+                    bestClose = close;
+                    bestGaps = gaps;
+                    bestSlots = slots;
+                }
+            }
+
+            SolveOrder(bestSlots, count, reach, atoms);
+
+            // Turretler _tacticalResult başında duruyor; yerlerine sondan başlayarak taşınır
+            int turret = turrets - 1;
+            for (int slot = count - 1; slot >= 0; slot--)
+            {
+                if ((bestSlots & (1 << slot)) != 0)
+                {
+                    _tacticalResult[slot] = _tacticalResult[turret--];
+                }
+            }
+
+            int unprotected = 0;
+            for (int mask = full; mask != 0;)
+            {
+                int atom = _dpAtom[mask];
+                mask &= ~(1 << atom);
+                for (int j = 0; j < _atomLengths[atom]; j++)
+                {
+                    int slot = _freeSlots[_dpSize[mask] + j];
+                    _tacticalResult[slot] = _tacticalNodes[_atomStarts[atom] + j];
+                    if (_slotCloseness[slot] == 0)
+                    {
+                        unprotected++;
+                    }
+                }
+            }
+
+            Relink(_tacticalResult, count);
+            return unprotected;
+        }
+
+        private bool IsFirstWithValue(int index)
+        {
+            for (int i = 0; i < index; i++)
+            {
+                if (_tacticalNodes[i].Value.CargoValue == _tacticalNodes[index].Value.CargoValue)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>Taretler arasındaki boşlukların kareleri toplamı; küçük değer daha aralıklı dizilimdir. O(n).</summary>
+        private static int GapCost(int turretSlots, int count)
+        {
+            int cost = 0;
+            int gap = 0;
+            for (int slot = 0; slot < count; slot++)
+            {
+                if ((turretSlots & (1 << slot)) != 0)
+                {
+                    cost += gap * gap;
+                    gap = 0;
+                }
+                else
+                {
+                    gap++;
+                }
+            }
+
+            return cost + (gap * gap);
+        }
+
+        private static int CountBits(int value)
+        {
+            int bits = 0;
+            for (; value != 0; value &= value - 1)
+            {
+                bits++;
+            }
+
+            return bits;
+        }
+
+        /// <summary>Verilen taret yuvaları için grupların en iyi sırasını <c>_dp*</c> tamponlarına yazar.</summary>
+        private bool SolveOrder(int turretSlots, int count, int reach, int atoms)
+        {
+            int free = 0;
+            for (int slot = 0; slot < count; slot++)
+            {
+                int closeness = 0;
+                for (int other = 0; other < count; other++)
+                {
+                    int distance = other > slot ? other - slot : slot - other;
+                    if ((turretSlots & (1 << other)) != 0 && distance <= reach && reach + 1 - distance > closeness)
+                    {
+                        closeness = reach + 1 - distance;
+                    }
+                }
+
+                _slotCloseness[slot] = closeness;
+                if ((turretSlots & (1 << slot)) == 0)
+                {
+                    _freeSlots[free++] = slot;
+                }
+            }
+
+            int states = 1 << atoms;
+            for (int mask = 0; mask < states; mask++)
+            {
+                _dpCover[mask] = -1;
+                _dpClose[mask] = -1;
+            }
+
+            _dpCover[0] = 0;
+            _dpClose[0] = 0;
+            _dpSize[0] = 0;
+            for (int mask = 0; mask < states; mask++)
+            {
+                if (_dpCover[mask] < 0)
+                {
+                    continue;
+                }
+
+                int used = _dpSize[mask];
+                for (int atom = 0; atom < atoms; atom++)
+                {
+                    int length = _atomLengths[atom];
+                    // Grup, araya taret girmeden yan yana sığmalı
+                    if ((mask & (1 << atom)) != 0 || _freeSlots[used + length - 1] - _freeSlots[used] != length - 1)
+                    {
+                        continue;
+                    }
+
+                    long cover = _dpCover[mask];
+                    long close = _dpClose[mask];
+                    for (int j = 0; j < length; j++)
+                    {
+                        int closeness = _slotCloseness[_freeSlots[used + j]];
+                        if (closeness > 0)
+                        {
+                            long weight = _wagonWeights[_atomStarts[atom] + j];
+                            cover += weight;
+                            close += weight * closeness;
+                        }
+                    }
+
+                    int next = mask | (1 << atom);
+                    if (cover > _dpCover[next] || (cover == _dpCover[next] && close > _dpClose[next]))
+                    {
+                        _dpCover[next] = cover;
+                        _dpClose[next] = close;
+                        _dpSize[next] = used + length;
+                        _dpAtom[next] = atom;
+                    }
+                }
+            }
+
+            return _dpCover[states - 1] >= 0;
         }
 
         /// <summary>İki O(n) geçiş: önce sayım, sonra anahtar atama.</summary>
@@ -793,6 +1238,51 @@ namespace Game.Simulation
             }
 
             return rank < cryos;
+        }
+
+        /// <summary>
+        /// Bağlı bir vagonu bir sıra öne (<paramref name="towardFront"/>) veya arkaya taşır. Yalnızca kenetliyken çalışır;
+        /// kokpit yerinden oynamaz ve hiçbir vagon onun önüne geçemez. Düğüm aynen taşındığı için can, yük ve mermi
+        /// vagonla birlikte gider. O(n), 0 GC.
+        /// </summary>
+        /// <returns>Sıra değiştiyse <c>true</c>.</returns>
+        public bool TryMoveModule(DLNode<ShipModuleState> node, bool towardFront, bool isDocked)
+        {
+            if (!isDocked || node == null || node == _attached.Head)
+            {
+                return false;
+            }
+
+            DLNode<ShipModuleState> member = _attached.Head;
+            while (member != null && member != node)
+            {
+                member = member.Next;
+            }
+
+            if (member == null)
+            {
+                return false;
+            }
+
+            DLNode<ShipModuleState> neighbour = towardFront ? node.Prev : node.Next;
+            if (neighbour == null || neighbour == _attached.Head)
+            {
+                return false;
+            }
+
+            _attached.Remove(node);
+            if (towardFront)
+            {
+                _attached.InsertBefore(neighbour, node);
+            }
+            else
+            {
+                _attached.InsertAfter(neighbour, node);
+            }
+
+            SnapFollowingPositions(_attached.Head);
+            ModulesReordered?.Invoke();
+            return true;
         }
 
         /// <summary>
@@ -962,6 +1452,10 @@ namespace Game.Simulation
             node.Value.CurrentLoad -= removed;
             if (removed > 0 && !node.Value.HasPayload)
             {
+                node.Value.CargoValue = 0f;
+                node.Value.CargoDestinationId = 0;
+                node.Value.CargoOriginId = 0;
+                node.Value.CargoOriginValue = 0f;
                 ResetPayloadTimers(node);
             }
 
@@ -1035,20 +1529,8 @@ namespace Game.Simulation
             return total;
         }
 
-        /// <summary>Bağlı <see cref="ModuleKind.Freight"/> vagonlarındaki toplam tamir yedek parçası stoğu. O(n), 0 GC.</summary>
-        public int CalculateTotalSpareParts()
-        {
-            int total = 0;
-            for (DLNode<ShipModuleState> n = _attached.Head; n != null; n = n.Next)
-            {
-                if (n.Value.Kind == ModuleKind.Freight && n.Value.Integrity > 0f)
-                {
-                    total += n.Value.SpareParts;
-                }
-            }
-
-            return total;
-        }
+        /// <summary>Envanterdeki tamir kiti sayısı (<see cref="RepairKits"/> ile aynıdır). O(1), 0 GC.</summary>
+        public int CalculateTotalSpareParts() => _repairKits;
 
         /// <summary>
         /// Bağlı zincirdeki toplam kütle, aktif yakıt ve aktif (<c>&gt; %30</c>) <see cref="ModuleKind.Thruster"/>
@@ -1083,74 +1565,163 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// <b>Sabit Durarak Tamir:</b> Yalnızca mekik dururken (<c>|currentSpeed| &lt;= 0.05</c>) bağlı
-        /// <see cref="ModuleKind.Freight"/> vagonundan yedek parça (<c>SpareParts</c>) harcayarak ilk sarı arızalı
-        /// (<c>&lt;= %30</c>) vagonu yeniden aktif duruma getirir. O(n), 0 GC.
+        /// <b>Sabit Durarak Tamir Başlatma:</b> Yalnızca mekik dururken (<c>|currentSpeed| &lt;= 0.05</c>) ve
+        /// başka bir tamir sürmüyorken bağlı vagonlar içindeki <b>en hasarlı</b> (can oranı en düşük, <c>%30</c> şartı
+        /// olmadan) vagon için <see cref="RepairDurationSeconds"/> saniyelik tamir başlatır. Kit tamir bitince harcanır.
+        /// O(n), 0 GC.
         /// </summary>
-        public RepairResult TryRepairMalfunctioningModule(
-            float currentSpeed,
-            float restoreIntegrityRatio = 0.65f,
-            int sparePartCost = 1)
+        public RepairResult TryStartRepair(float currentSpeed, int sparePartCost = 1)
         {
-            if (restoreIntegrityRatio <= 0f || restoreIntegrityRatio > 1f)
-            {
-                throw new ArgumentOutOfRangeException(nameof(restoreIntegrityRatio), "Onarım oranı (0, 1] aralığında olmalıdır.");
-            }
-
             if (sparePartCost <= 0)
             {
-                throw new ArgumentOutOfRangeException(nameof(sparePartCost), "Yedek parça maliyeti pozitif olmalıdır.");
+                throw new ArgumentOutOfRangeException(nameof(sparePartCost), "Tamir kiti maliyeti pozitif olmalıdır.");
             }
 
-            int totalParts = CalculateTotalSpareParts();
+            if (_repairTarget != null)
+            {
+                return new RepairResult(false, _repairTarget.Value.ModuleId, _repairTarget.Value.Integrity, _repairKits, RepairFailReason.None);
+            }
+
             if (MathF.Abs(currentSpeed) > 0.05f)
             {
-                return new RepairResult(false, -1, 0f, totalParts, RepairFailReason.ShipMoving);
+                return new RepairResult(false, -1, 0f, _repairKits, RepairFailReason.ShipMoving);
             }
 
-            DLNode<ShipModuleState> target = null;
-            for (DLNode<ShipModuleState> n = _attached.Head; n != null; n = n.Next)
-            {
-                if (n.Value.HealthStage == ModuleHealthStage.Malfunctioning)
-                {
-                    target = n;
-                    break;
-                }
-            }
-
+            DLNode<ShipModuleState> target = FindMostDamagedAttachedModule();
             if (target == null)
             {
-                return new RepairResult(false, -1, 0f, totalParts, RepairFailReason.NoMalfunctioningModule);
+                return new RepairResult(false, -1, 0f, _repairKits, RepairFailReason.NoMalfunctioningModule);
             }
 
-            DLNode<ShipModuleState> supplier = null;
-            for (DLNode<ShipModuleState> n = _attached.Head; n != null; n = n.Next)
+            if (_repairKits < sparePartCost)
             {
-                if (n.Value.Kind == ModuleKind.Freight && n.Value.Integrity > 0f && n.Value.SpareParts >= sparePartCost)
-                {
-                    supplier = n;
-                    break;
-                }
+                return new RepairResult(false, -1, 0f, _repairKits, RepairFailReason.NoSpareParts);
             }
 
-            if (supplier == null)
+            _repairTarget = target;
+            _repairRemainingSeconds = RepairDurationSeconds;
+            _repairKitCost = sparePartCost;
+
+            return new RepairResult(
+                true,
+                target.Value.ModuleId,
+                target.Value.Integrity,
+                _repairKits,
+                RepairFailReason.None);
+        }
+
+        /// <summary>
+        /// Devam eden <see cref="RepairDurationSeconds"/> saniyelik tamir sayacını ilerletir.
+        /// Tren hareket ederse veya hedef vagon koparsa/patlarsa tamir kit harcanmadan iptal edilir;
+        /// süre dolduğunda 1 kit harcanır ve vagon <c>%100</c> onarılır. O(n), 0 GC.
+        /// </summary>
+        /// <returns>Tamir bu adımda başarıyla tamamlandıysa <c>true</c>.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="deltaTime"/> negatifse.</exception>
+        public bool StepRepair(float deltaTime, float currentSpeed, out RepairResult result)
+        {
+            if (deltaTime < 0f)
             {
-                return new RepairResult(false, -1, 0f, totalParts, RepairFailReason.NoSpareParts);
+                throw new ArgumentOutOfRangeException(nameof(deltaTime), deltaTime, "Zaman adımı negatif olamaz.");
             }
 
-            supplier.Value.SpareParts -= sparePartCost;
-            float restored = MathF.Max(target.Value.Integrity, target.Value.MaxIntegrity * restoreIntegrityRatio);
-            target.Value.Integrity = restored;
+            result = default;
+            if (_repairTarget == null)
+            {
+                return false;
+            }
+
+            if (MathF.Abs(currentSpeed) > 0.05f)
+            {
+                CancelRepair();
+                result = new RepairResult(false, -1, 0f, _repairKits, RepairFailReason.ShipMoving);
+                return false;
+            }
+
+            if (!IsAttached(_repairTarget)
+                || _repairTarget.Value.Integrity <= 0f
+                || _repairTarget.Value.Integrity >= _repairTarget.Value.MaxIntegrity - 0.0001f)
+            {
+                CancelRepair();
+                result = new RepairResult(false, -1, 0f, _repairKits, RepairFailReason.NoMalfunctioningModule);
+                return false;
+            }
+
+            if (_repairKits < _repairKitCost)
+            {
+                CancelRepair();
+                result = new RepairResult(false, -1, 0f, _repairKits, RepairFailReason.NoSpareParts);
+                return false;
+            }
+
+            if (deltaTime == 0f)
+            {
+                return false;
+            }
+
+            _repairRemainingSeconds = MathF.Max(0f, _repairRemainingSeconds - deltaTime);
+            if (_repairRemainingSeconds > 0f)
+            {
+                return false;
+            }
+
+            DLNode<ShipModuleState> target = _repairTarget;
+            int cost = _repairKitCost;
+            CancelRepair();
+
+            _repairKits -= cost;
+            target.Value.Integrity = target.Value.MaxIntegrity;
             target.Value.RemainingCriticalSeconds = target.Value.BaseCriticalSeconds;
             target.Value.IsCriticalLost = false;
 
             ModuleRepaired?.Invoke(target);
-            return new RepairResult(
+            result = new RepairResult(
                 true,
                 target.Value.ModuleId,
-                restored,
-                CalculateTotalSpareParts(),
+                target.Value.MaxIntegrity,
+                _repairKits,
                 RepairFailReason.None);
+            return true;
+        }
+
+        private DLNode<ShipModuleState> FindMostDamagedAttachedModule()
+        {
+            DLNode<ShipModuleState> target = null;
+            float lowestRatio = 1f;
+            for (DLNode<ShipModuleState> n = _attached.Head; n != null; n = n.Next)
+            {
+                ref readonly ShipModuleState state = ref n.Value;
+                if (state.Integrity <= 0f || state.Integrity >= state.MaxIntegrity - 0.0001f)
+                {
+                    continue;
+                }
+
+                float ratio = state.IntegrityRatio;
+                if (target == null || ratio < lowestRatio)
+                {
+                    target = n;
+                    lowestRatio = ratio;
+                }
+            }
+
+            return target;
+        }
+
+        private bool IsAttached(DLNode<ShipModuleState> node)
+        {
+            if (node == null || !node.IsLinked)
+            {
+                return false;
+            }
+
+            for (DLNode<ShipModuleState> n = _attached.Head; n != null; n = n.Next)
+            {
+                if (ReferenceEquals(n, node))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -1173,6 +1744,11 @@ namespace Game.Simulation
             if (current == null)
             {
                 return false;
+            }
+
+            if (ReferenceEquals(node, _repairTarget))
+            {
+                CancelRepair();
             }
 
             node.Value.Integrity = node.Value.MaxIntegrity;
@@ -1278,11 +1854,7 @@ namespace Game.Simulation
                         n.Value.IsCriticalLost = false;
                         break;
                     case DerelictRevealOutcome.SparePartsFreight:
-                        if (n.Value.SpareParts < 2)
-                        {
-                            n.Value.SpareParts = 2;
-                        }
-
+                        _repairKits = Math.Min(MaxRepairKits, _repairKits + WreckRepairKits);
                         break;
                 }
 
@@ -1318,7 +1890,8 @@ namespace Game.Simulation
         /// <summary>
         /// Üst HUD parçalı vagon telemetri çubuğunu kesin tren sırasıyla doldurur:
         /// 1) Önce bağlı tüm vagonlar tam <c>Head → Tail</c> sırasıyla,
-        /// 2) Ardından kopuk/sürüklenen parçalar koridor eksenindeki önden arkaya fiziksel sırasıyla.
+        /// 2) Ardından trenden kopan parçalar koridor eksenindeki önden arkaya fiziksel sırasıyla.
+        /// Yan şeritte duran, henüz bağlanmamış enkaz listeye girmez.
         /// O(n + S²), 0 GC.
         /// </summary>
         public int FillTelemetryOrder(WagonTelemetryEntry[] destination)
@@ -1353,6 +1926,11 @@ namespace Game.Simulation
             for (int i = 0; i < activeSlots && written < capacity; i++)
             {
                 int slotIndex = _telemetrySlotOrderBuffer[i];
+                if (IsDetachedSegmentDerelict(slotIndex))
+                {
+                    continue;
+                }
+
                 for (DLNode<ShipModuleState> n = _detachedSlots[slotIndex].List.Head; n != null && written < capacity; n = n.Next)
                 {
                     destination[written++] = new WagonTelemetryEntry(

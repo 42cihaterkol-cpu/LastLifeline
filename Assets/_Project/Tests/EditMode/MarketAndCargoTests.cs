@@ -193,6 +193,130 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void LoadOffer_KeepsOneDestinationPerWagon()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> bio = chain.AddModuleLast(new ModuleSpec(
+                1, ModuleKind.BioCargo, mass: 10f, cargoCapacity: 10, maxIntegrity: 100f, baseDecaySeconds: 60f));
+
+            var board = new MarketBoard(4);
+            board.TryAddOfferUnsorted(new CargoOffer(1, "A", 100f, 4f, 4, ModuleKind.BioCargo, ColonyCrisisTag.None, 3, 1));
+            board.TryAddOfferUnsorted(new CargoOffer(2, "B", 100f, 4f, 4, ModuleKind.BioCargo, ColonyCrisisTag.None, 6, 1));
+            board.TryAddOfferUnsorted(new CargoOffer(3, "C", 100f, 4f, 4, ModuleKind.BioCargo, ColonyCrisisTag.None, 3, 1));
+            board.TryAddOfferUnsorted(new CargoOffer(4, "D", 100f, 4f, 4, ModuleKind.Passenger, ColonyCrisisTag.None, 3, 1));
+
+            Assert.That(GreedyCargoLoader.LoadOffer(chain, board, 1), Is.EqualTo(CargoFit.Ok));
+            Assert.That(bio.Value.CargoDestinationId, Is.EqualTo(3));
+            Assert.That(GreedyCargoLoader.LoadOffer(chain, board, 2), Is.EqualTo(CargoFit.OtherDestination));
+            Assert.That(GreedyCargoLoader.LoadOffer(chain, board, 4), Is.EqualTo(CargoFit.NoWagon));
+            Assert.That(GreedyCargoLoader.LoadOffer(chain, board, 3), Is.EqualTo(CargoFit.Ok));
+            Assert.That(GreedyCargoLoader.LoadOffer(chain, board, 2), Is.EqualTo(CargoFit.NoRoom));
+            Assert.That(bio.Value.CurrentLoad, Is.EqualTo(8));
+            Assert.That(bio.Value.CargoOriginValue, Is.EqualTo(200f).Within(0.001f));
+            Assert.That(board.Count, Is.EqualTo(2));
+        }
+
+        private static StationContractBook Book => StationAssetTests.LoadBook();
+
+        [Test]
+        public void StationContracts_AreValid_AndSpecialtiesPayMore()
+        {
+            for (int station = 1; station <= StationContracts.StationCount; station++)
+            {
+                Assert.That(Book.GetCount(station), Is.GreaterThan(0));
+                for (int i = 0; i < Book.GetCount(station); i++)
+                {
+                    int destination = Book.Get(station, i).DestinationNodeId;
+                    Assert.That(destination, Is.GreaterThan(0));
+                    Assert.That(destination, Is.LessThanOrEqualTo(StationContracts.StationCount));
+                    Assert.That(destination == station, Is.False);
+                }
+            }
+
+            Assert.That(StationContracts.GetReward(StationContracts.VegaColony, ModuleKind.Passenger, 200f), Is.EqualTo(250f));
+            Assert.That(StationContracts.GetReward(StationContracts.HeliosBioLab, ModuleKind.BioCargo, 200f), Is.EqualTo(250f));
+            Assert.That(StationContracts.GetReward(StationContracts.VegaColony, ModuleKind.BioCargo, 200f), Is.EqualTo(200f));
+        }
+
+        private static readonly string[] AllCargoKeys =
+        {
+            "Cargo_BioVaccine", "Cargo_BioOrgans", "Cargo_BioSeeds", "Cargo_FreightAlloy",
+            "Cargo_FreightReactor", "Cargo_FreightTools", "Cargo_PassengerMedics", "Cargo_PassengerEvac",
+            "Cargo_PassengerCivil", "Cargo_PassengerEngineers", "Cargo_PassengerScientists", "Cargo_PassengerBiologists",
+            "Cargo_PassengerMiners", "Cargo_PassengerDiplomats", "Cargo_BioStemCells", "Cargo_BioSkin",
+            "Cargo_BioBlood", "Cargo_BioEmbryos", "Cargo_BioBees", "Cargo_BioFishEggs",
+            "Cargo_FreightRepairKit", "Cargo_FreightFuelCells", "Cargo_FreightWaterTanks", "Cargo_FreightMining",
+            "Cargo_FreightSolar", "Cargo_FreightFood",
+        };
+
+        [Test]
+        public void StationContracts_EveryStationSellsSix_AndEveryCargoIsSoldSomewhere()
+        {
+            Assert.That(AllCargoKeys.Length, Is.EqualTo(26));
+            var sold = new bool[AllCargoKeys.Length];
+            for (int station = 1; station <= StationContracts.StationCount; station++)
+            {
+                Assert.That(Book.GetCount(station), Is.EqualTo(6));
+                for (int i = 0; i < Book.GetCount(station); i++)
+                {
+                    int key = Array.IndexOf(AllCargoKeys, Book.Get(station, i).CargoKey);
+                    Assert.That(key, Is.GreaterThanOrEqualTo(0));
+                    sold[key] = true;
+                }
+            }
+
+            for (int key = 0; key < sold.Length; key++)
+            {
+                Assert.That(sold[key], Is.True, AllCargoKeys[key]);
+            }
+        }
+
+        [Test]
+        public void StationContracts_StationsKeepTheirSpecialty()
+        {
+            Assert.That(CountOffers(StationContracts.VegaColony, "Cargo_Passenger"), Is.GreaterThanOrEqualTo(4));
+            Assert.That(CountOffers(StationContracts.HeliosBioLab, "Cargo_Bio"), Is.GreaterThanOrEqualTo(4));
+            Assert.That(CountOffers(StationContracts.CeresOutpost, "Cargo_Freight"), Is.GreaterThanOrEqualTo(4));
+            Assert.That(CountOffers(StationContracts.KeplerRefinery, "Cargo_Freight"), Is.GreaterThanOrEqualTo(4));
+            foreach (int mixed in new[] { StationContracts.AlphaDock, StationContracts.TitanRelay })
+            {
+                Assert.That(CountOffers(mixed, "Cargo_Passenger"), Is.EqualTo(2));
+                Assert.That(CountOffers(mixed, "Cargo_Bio"), Is.EqualTo(2));
+                Assert.That(CountOffers(mixed, "Cargo_Freight"), Is.EqualTo(2));
+            }
+        }
+
+        [Test]
+        public void StationContracts_BioCargoNeverGoesToTheOppositeStation()
+        {
+            for (int station = 1; station <= StationContracts.StationCount; station++)
+            {
+                for (int i = 0; i < Book.GetCount(station); i++)
+                {
+                    StationContract contract = Book.Get(station, i);
+                    if (contract.CargoKey.StartsWith("Cargo_Bio", StringComparison.Ordinal))
+                    {
+                        Assert.That(Math.Abs(contract.DestinationNodeId - station), Is.Not.EqualTo(3), contract.CargoKey);
+                    }
+                }
+            }
+        }
+
+        private static int CountOffers(int station, string keyPrefix)
+        {
+            int count = 0;
+            for (int i = 0; i < Book.GetCount(station); i++)
+            {
+                if (Book.Get(station, i).CargoKey.StartsWith(keyPrefix, StringComparison.Ordinal))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        [Test]
         public void GreedyCargoLoader_DoesNotLoadSameOfferTwice()
         {
             var chain = new ShipChain(ModuleSpec.CreateHull());

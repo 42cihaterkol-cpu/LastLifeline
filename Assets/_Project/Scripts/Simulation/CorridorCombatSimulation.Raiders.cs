@@ -1,0 +1,346 @@
+using System;
+using Game.Collections;
+
+namespace Game.Simulation
+{
+    /// <summary>Yan yana uçan korsan gemisinin türü. Katman: <c>Game.Simulation</c> (saf C#).</summary>
+    public enum RaiderType
+    {
+        /// <summary>Korsan değil ya da düz hatta uçan eski tehdit.</summary>
+        None = 0,
+
+        /// <summary>Ağır akıncı: hızlanan trenin gerisinde kalır.</summary>
+        Heavy = 1,
+
+        /// <summary>Hızlı avcı: hızlanan trene de yetişir.</summary>
+        Hunter = 2,
+    }
+
+    /// <summary>Korsan gemisinin davranış aşaması. Katman: <c>Game.Simulation</c> (saf C#).</summary>
+    public enum RaiderStage
+    {
+        Approach = 0,
+        Escort = 1,
+        Withdraw = 2,
+    }
+
+    /// <summary>Korsan baskınının ayarları; Inspector değerleri buradan aktarılır. Katman: <c>Game.Simulation</c>.</summary>
+    public struct RaiderSettings
+    {
+        public int MaxShips;
+        public float HitPoints;
+        public float ShotDamage;
+        public float FireInterval;
+        public float FireRange;
+        public float DurationSeconds;
+        public float SideDistance;
+        public float ApproachSpeed;
+        public float HeavyMaxSpeed;
+        public float HunterMaxSpeed;
+        public float HeavySizeScale;
+        public float HunterSizeScale;
+
+        /// <summary>Varsayılan baskın ayarları. O(1).</summary>
+        public static RaiderSettings Default => new RaiderSettings
+        {
+            MaxShips = 2,
+            HitPoints = 60f,
+            ShotDamage = 8f,
+            FireInterval = 2f,
+            FireRange = 7f,
+            DurationSeconds = 20f,
+            SideDistance = 4.5f,
+            ApproachSpeed = 12f,
+            HeavyMaxSpeed = 6f,
+            HunterMaxSpeed = 10f,
+            HeavySizeScale = 1.25f,
+            HunterSizeScale = 0.85f,
+        };
+    }
+
+    /// <summary>Korsanın bir vagona ateş etme olayı. Katman: <c>Game.Simulation</c> (saf C#). O(1), 0 GC.</summary>
+    public readonly struct RaiderShotEvent
+    {
+        public readonly int ThreatId;
+        public readonly int HitModuleId;
+        public readonly FlightVector2 Origin;
+        public readonly FlightVector2 Target;
+        public readonly bool SegmentDetached;
+
+        public RaiderShotEvent(int threatId, int hitModuleId, FlightVector2 origin, FlightVector2 target, bool segmentDetached)
+        {
+            ThreatId = threatId;
+            HitModuleId = hitModuleId;
+            Origin = origin;
+            Target = target;
+            SegmentDetached = segmentDetached;
+        }
+    }
+
+    /// <summary>
+    /// Korsan baskını: gemiler yandan yaklaşır, trenle yan yana uçar, vagonlara ateş eder ve süre dolunca çekilir.
+    /// Trene çarpmazlar. Taretler ve Tıkla-Odaklan diğer tehditlerle aynı yoldan çalışır. <c>Step</c> payı O(R × M), 0 GC.
+    /// </summary>
+    public sealed partial class CorridorCombatSimulation
+    {
+        private const float RaiderAcceleration = 14f;
+        private const float RaiderPatrolSeconds = 16f;
+        private const float RaiderLostDistance = 5f;
+        private const float RaiderFirstShotDelay = 0.5f;
+        private const float RaiderWithdrawTimeout = 6f;
+
+        private RaiderSettings _raiderSettings = RaiderSettings.Default;
+        private float _lastHullX;
+        private bool _hasLastHullX;
+        private float _trainVelocityX;
+
+        /// <summary>Bir korsan vagona ateş ettiğinde tetiklenir.</summary>
+        public event Action<RaiderShotEvent> RaiderFired;
+
+        /// <summary>Son adımda ölçülen tren hızı (+X). O(1).</summary>
+        public float TrainVelocityX => _trainVelocityX;
+
+        /// <summary>Baskın ayarlarını günceller; sahadaki gemilere de uygulanır. O(1), 0 GC.</summary>
+        public void ConfigureRaiders(in RaiderSettings settings)
+        {
+            if (settings.HitPoints <= 0f || settings.ShotDamage < 0f || settings.FireInterval <= 0f
+                || settings.DurationSeconds <= 0f || settings.HeavySizeScale <= 0f || settings.HunterSizeScale <= 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(settings), "Korsan ayarları geçersiz.");
+            }
+
+            _raiderSettings = settings;
+        }
+
+        /// <summary>Sahadaki (uyarı aşaması dahil) korsan gemisi sayısı. O(C), 0 GC.</summary>
+        public int CountRaiders()
+        {
+            int count = 0;
+            for (int i = 0; i < _threats.Length; i++)
+            {
+                if (_threats[i].IsActive && _threats[i].Raider != RaiderType.None)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        /// <summary>
+        /// Trenin yanında, ekran dışında bir korsan gemisi üretir. Gemi sınırı dolduysa, yağmur sürüyorsa veya
+        /// yer yoksa <c>0</c> döner. O(C + M), 0 GC.
+        /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="chain"/> null ise.</exception>
+        public int SpawnRaider(ShipChain chain, RaiderType type, ThreatSide side, float warningSeconds)
+        {
+            if (chain == null)
+            {
+                throw new ArgumentNullException(nameof(chain));
+            }
+
+            if (type == RaiderType.None || _shower.IsActive || CountRaiders() >= _raiderSettings.MaxShips)
+            {
+                return 0;
+            }
+
+            MeasureTrain(chain, out float minX, out float maxX);
+            float spawnDistance = side == ThreatSide.Top ? _topSpawnDistance : _bottomSpawnDistance;
+            float sideSign = side == ThreatSide.Top ? 1f : -1f;
+            var position = new FlightVector2((minX + maxX) * 0.5f, chain.Hull.Value.Position.Z + (sideSign * spawnDistance));
+
+            int id = SpawnSideThreat(
+                ThreatKind.Pirate,
+                side,
+                position,
+                new FlightVector2(_trainVelocityX, 0f),
+                warningSeconds: warningSeconds,
+                lifetimeSeconds: MaxThreatLifetimeSeconds,
+                hitPoints: _raiderSettings.HitPoints,
+                damage: _raiderSettings.ShotDamage,
+                sizeScale: type == RaiderType.Heavy ? _raiderSettings.HeavySizeScale : _raiderSettings.HunterSizeScale,
+                canFragment: false);
+
+            for (int i = 0; id != 0 && i < _threats.Length; i++)
+            {
+                if (_threats[i].ThreatId != id)
+                {
+                    continue;
+                }
+
+                ref SideThreatState raider = ref _threats[i];
+                raider.Raider = type;
+                raider.Stage = RaiderStage.Approach;
+                raider.StageTimer = _raiderSettings.DurationSeconds;
+                break;
+            }
+
+            return id;
+        }
+
+        /// <summary>Sahadaki korsanları geri çeker; henüz görünmeyenleri siler (istasyona yaklaşırken). O(C), 0 GC.</summary>
+        public void WithdrawRaiders()
+        {
+            for (int i = 0; i < _threats.Length; i++)
+            {
+                ref SideThreatState threat = ref _threats[i];
+                if (!threat.IsActive || threat.Raider == RaiderType.None)
+                {
+                    continue;
+                }
+
+                if (threat.Phase == ThreatPhase.Warning)
+                {
+                    DeactivateThreat(i);
+                }
+                else
+                {
+                    BeginWithdraw(ref threat);
+                }
+            }
+        }
+
+        private static void BeginWithdraw(ref SideThreatState raider)
+        {
+            if (raider.Stage != RaiderStage.Withdraw)
+            {
+                raider.Stage = RaiderStage.Withdraw;
+                raider.StageTimer = RaiderWithdrawTimeout;
+            }
+        }
+
+        private static void MeasureTrain(ShipChain chain, out float minX, out float maxX)
+        {
+            minX = float.MaxValue;
+            maxX = float.MinValue;
+            for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
+            {
+                minX = MathF.Min(minX, n.Value.Position.X);
+                maxX = MathF.Max(maxX, n.Value.Position.X);
+            }
+        }
+
+        private void TrackTrainVelocity(FlightVector2 hullPosition, float deltaTime)
+        {
+            _trainVelocityX = _hasLastHullX ? (hullPosition.X - _lastHullX) / deltaTime : 0f;
+            _lastHullX = hullPosition.X;
+            _hasLastHullX = true;
+        }
+
+        private void StepRaider(ShipChain chain, int slotIndex, float deltaTime)
+        {
+            ref SideThreatState raider = ref _threats[slotIndex];
+            FlightVector2 hull = chain.Hull.Value.Position;
+            float sideSign = raider.Side == ThreatSide.Top ? 1f : -1f;
+
+            if (raider.Phase == ThreatPhase.Warning)
+            {
+                // Uyarı süresince ekran dışında trenle birlikte ilerler
+                raider.Position = new FlightVector2(raider.Position.X + (_trainVelocityX * deltaTime), raider.Position.Z);
+                raider.Velocity = new FlightVector2(_trainVelocityX, 0f);
+                raider.WarningRemaining -= deltaTime;
+                if (raider.WarningRemaining <= 0f)
+                {
+                    raider.WarningRemaining = 0f;
+                    raider.Phase = ThreatPhase.Attacking;
+                    ThreatLaunched?.Invoke(raider);
+                }
+
+                return;
+            }
+
+            MeasureTrain(chain, out float minX, out float maxX);
+            raider.StageTimer -= deltaTime;
+
+            if (raider.Stage != RaiderStage.Withdraw && (raider.StageTimer <= 0f || raider.Position.X < minX - RaiderLostDistance))
+            {
+                BeginWithdraw(ref raider);
+            }
+
+            float approach = _raiderSettings.ApproachSpeed;
+            float maxSpeed = raider.Raider == RaiderType.Heavy ? _raiderSettings.HeavyMaxSpeed : _raiderSettings.HunterMaxSpeed;
+            float desiredX;
+            float desiredZ;
+
+            if (raider.Stage == RaiderStage.Withdraw)
+            {
+                desiredX = _trainVelocityX * 0.6f;
+                desiredZ = sideSign * approach * 1.3f;
+                float edge = raider.Side == ThreatSide.Top ? _topSpawnDistance : _bottomSpawnDistance;
+                if (raider.StageTimer <= 0f || MathF.Abs(raider.Position.Z - hull.Z) >= edge)
+                {
+                    DeactivateThreat(slotIndex);
+                    return;
+                }
+            }
+            else
+            {
+                // Trenin boyunca yavaşça ileri geri süzülür; böylece taretlerin menziline de girer
+                raider.PatrolTime += deltaTime;
+                float along = 0.5f + (0.5f * MathF.Sin(raider.PatrolTime * (2f * MathF.PI / RaiderPatrolSeconds)));
+                float targetX = minX + ((maxX - minX) * along);
+                desiredX = _trainVelocityX + Clamp((targetX - raider.Position.X) * 1.5f, approach);
+
+                float gapZ = hull.Z + (sideSign * _raiderSettings.SideDistance) - raider.Position.Z;
+                desiredZ = Clamp(gapZ * 2.5f, approach);
+                if (raider.Stage == RaiderStage.Approach && MathF.Abs(gapZ) < 0.5f)
+                {
+                    raider.Stage = RaiderStage.Escort;
+                    raider.FireCooldown = RaiderFirstShotDelay;
+                }
+            }
+
+            float maxDelta = RaiderAcceleration * deltaTime;
+            float velocityX = raider.Velocity.X + Clamp(desiredX - raider.Velocity.X, maxDelta);
+            float velocityZ = raider.Velocity.Z + Clamp(desiredZ - raider.Velocity.Z, maxDelta);
+            raider.Velocity = new FlightVector2(Clamp(velocityX, maxSpeed), velocityZ);
+            raider.Position = new FlightVector2(
+                raider.Position.X + (raider.Velocity.X * deltaTime),
+                raider.Position.Z + (raider.Velocity.Z * deltaTime));
+
+            if (raider.Stage == RaiderStage.Escort)
+            {
+                raider.FireCooldown -= deltaTime;
+                if (raider.FireCooldown <= 0f)
+                {
+                    raider.FireCooldown = TryFireRaider(chain, in raider)
+                        ? raider.FireCooldown + _raiderSettings.FireInterval
+                        : 0f;
+                }
+            }
+        }
+
+        /// <summary>Menzildeki en yakın vagona ateş eder; kokpit yalnızca başka hedef yoksa vurulur. O(M), 0 GC.</summary>
+        private bool TryFireRaider(ShipChain chain, in SideThreatState raider)
+        {
+            DLNode<ShipModuleState> target = null;
+            float best = _raiderSettings.FireRange * _raiderSettings.FireRange;
+            for (DLNode<ShipModuleState> n = chain.Hull.Next ?? chain.Hull; n != null; n = n.Next)
+            {
+                float dx = n.Value.Position.X - raider.Position.X;
+                float dz = n.Value.Position.Z - raider.Position.Z;
+                float distSq = (dx * dx) + (dz * dz);
+                if (distSq <= best)
+                {
+                    best = distSq;
+                    target = n;
+                }
+            }
+
+            if (target == null)
+            {
+                return false;
+            }
+
+            int moduleId = target.Value.ModuleId;
+            FlightVector2 targetPosition = target.Value.Position;
+            FlightVector2 forward = target.Value.Forward;
+            ModuleDamageResult result = chain.ApplyDamage(
+                target, _raiderSettings.ShotDamage, new FlightVector2(-forward.X * 1.5f, -forward.Z * 1.5f));
+            RaiderFired?.Invoke(new RaiderShotEvent(raider.ThreatId, moduleId, raider.Position, targetPosition, result.Detached));
+            return true;
+        }
+
+        private static float Clamp(float value, float limit) => MathF.Max(-limit, MathF.Min(limit, value));
+    }
+}

@@ -49,6 +49,13 @@ namespace Game.Simulation
         public float SpawnDelayRemaining;
         public bool CanFragment;
 
+        /// <summary>Yan yana uçan korsanın türü; <c>None</c> ise tehdit düz hatta ilerler.</summary>
+        public RaiderType Raider;
+        public RaiderStage Stage;
+        public float StageTimer;
+        public float FireCooldown;
+        public float PatrolTime;
+
         public bool IsActive => Phase != ThreatPhase.Inactive;
 
         /// <summary><c>SpawnDelay</c> henüz dolmadıysa <c>true</c> (çarpışmaya ve görsele girmez). O(1).</summary>
@@ -70,7 +77,6 @@ namespace Game.Simulation
         public int WavesSpawned;
         public int AsteroidsPerWave;
         public float WaveGapSeconds;
-        public float WaveTimer;
         public float WarningSeconds;
         public float AsteroidSpeed;
         public float HitPoints;
@@ -88,13 +94,23 @@ namespace Game.Simulation
         public readonly int TargetThreatId;
         public readonly float Damage;
         public readonly bool TargetDestroyed;
+        public readonly FlightVector2 TargetPosition;
+        public readonly ThreatKind TargetKind;
 
-        public TurretShotEvent(int turretModuleId, int targetThreatId, float damage, bool targetDestroyed)
+        public TurretShotEvent(
+            int turretModuleId,
+            int targetThreatId,
+            float damage,
+            bool targetDestroyed,
+            FlightVector2 targetPosition = default,
+            ThreatKind targetKind = ThreatKind.SingleAsteroid)
         {
             TurretModuleId = turretModuleId;
             TargetThreatId = targetThreatId;
             Damage = damage;
             TargetDestroyed = targetDestroyed;
+            TargetPosition = targetPosition;
+            TargetKind = targetKind;
         }
     }
 
@@ -141,7 +157,7 @@ namespace Game.Simulation
     /// </list>
     /// </para>
     /// </summary>
-    public sealed class CorridorCombatSimulation
+    public sealed partial class CorridorCombatSimulation
     {
         /// <summary>Kamera yokken veya mesafe verilmediğinde kullanılan güvenli ekran dışı doğuş mesafesi.</summary>
         public const float DefaultLateralSpawnDistance = 28f;
@@ -201,6 +217,7 @@ namespace Game.Simulation
         private float _bottomVisibleDistance;
 
         private AsteroidShowerState _shower;
+        private readonly WaveQueue _waves = new WaveQueue(16);
         private XorShift32 _showerRng;
         private uint _showerSeedCounter = 1u;
         private int _detachedTargetCount;
@@ -220,6 +237,9 @@ namespace Game.Simulation
 
         /// <summary>Bir yan tehdit bir vagona çarptığında (ve gerekirse zinciri kopardığında) tetiklenir.</summary>
         public event Action<ThreatImpactEvent> ThreatImpactedModule;
+
+        /// <summary>Bir asteroit (taret atışı veya asteroit-asteroit çarpışmasıyla) parçalandığında tetiklenir.</summary>
+        public event Action AsteroidDestroyed;
 
         /// <summary>Tıkla-Odaklan hedefi değiştiğinde (<c>0</c> = odak temizlendi) tetiklenir.</summary>
         public event Action<int> FocusTargetChanged;
@@ -421,6 +441,9 @@ namespace Game.Simulation
         /// <summary>Aktif veya son Asteroid Yağmuru durumu. O(1).</summary>
         public AsteroidShowerState CurrentShower => _shower;
 
+        /// <summary>Kuyrukta bekleyen yağmur dalgası sayısı. O(1).</summary>
+        public int PendingWaveCount => _waves.PendingCount;
+
         /// <summary>Şu anda çok dalgalı bir Asteroid Yağmuru aktifse <c>true</c>. O(1).</summary>
         public bool IsAsteroidShowerActive => _shower.IsActive;
 
@@ -590,7 +613,6 @@ namespace Game.Simulation
                 WavesSpawned = 0,
                 AsteroidsPerWave = asteroidsPerWave,
                 WaveGapSeconds = waveGap,
-                WaveTimer = waveGap,
                 WarningSeconds = effectiveWarningSeconds,
                 AsteroidSpeed = effectiveBaseSpeed,
                 HitPoints = hitPoints,
@@ -601,8 +623,9 @@ namespace Game.Simulation
                 Seed = resolvedSeed,
             };
 
+            _waves.Fill(totalWaves, asteroidsPerWave, waveGap);
             AsteroidShowerStarted?.Invoke(_shower);
-            SpawnNextShowerWave();
+            StepAsteroidShower(0f); // ilk dalga hemen gelir
             return true;
         }
 
@@ -717,17 +740,24 @@ namespace Game.Simulation
                 SyncDetachedModulePositions(chain);
             }
 
-            // 0. Çok dalgalı Asteroid Yağmuru zamanlayıcısı (WaveTimer + WaveGap)
+            // 0. Asteroid Yağmuru: sırası gelen dalga WaveQueue'dan çıkar
             StepAsteroidShower(deltaTime);
 
             // 1. Yan tehdit fazları, doğrusal hareket ve vagon çarpışma kontrolü
             FlightVector2 hullPos = chain.Hull.Value.Position;
+            TrackTrainVelocity(hullPos, deltaTime);
             float lateralCull = MaxLateralCullDistance;
             for (int i = 0; i < _threats.Length; i++)
             {
                 ref SideThreatState threat = ref _threats[i];
                 if (threat.Phase == ThreatPhase.Inactive)
                 {
+                    continue;
+                }
+
+                if (threat.Raider != RaiderType.None)
+                {
+                    StepRaider(chain, i, deltaTime);
                     continue;
                 }
 
@@ -779,7 +809,7 @@ namespace Game.Simulation
             // 2. Bağlı taret vagonlarının kendi konumu merkezli sınırlı yarıçaplı savunma ateşlemesi (> %30 aktif olmalı)
             for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
             {
-                if (!n.Value.IsTurretOperational)
+                if (!n.Value.IsTurretOperational || n.Value.AmmoLeft <= 0)
                 {
                     continue;
                 }
@@ -798,16 +828,23 @@ namespace Game.Simulation
                 {
                     ref SideThreatState target = ref _threats[targetSlot];
                     int targetId = target.ThreatId;
+                    FlightVector2 targetPosition = target.Position;
+                    ThreatKind targetKind = target.Kind;
                     target.HitPoints = MathF.Max(0f, target.HitPoints - _turretDamage);
                     bool destroyed = target.HitPoints <= 0f;
 
                     if (destroyed)
                     {
                         DeactivateThreat(targetSlot);
+                        if (targetKind != ThreatKind.Pirate)
+                        {
+                            AsteroidDestroyed?.Invoke();
+                        }
                     }
 
+                    n.Value.ShotsFired++;
                     _turretCooldownsByModuleId[moduleId] = _turretFireInterval;
-                    TurretFired?.Invoke(new TurretShotEvent(moduleId, targetId, _turretDamage, destroyed));
+                    TurretFired?.Invoke(new TurretShotEvent(moduleId, targetId, _turretDamage, destroyed, targetPosition, targetKind));
                 }
                 else
                 {
@@ -827,6 +864,9 @@ namespace Game.Simulation
             _detachedTargetCount = 0;
             _detachedBufferSyncedExternally = false;
             _shower = default;
+            _waves.Clear();
+            _hasLastHullX = false;
+            _trainVelocityX = 0f;
             _activeThreatCount = 0;
             ClearFocusTarget();
         }
@@ -838,13 +878,11 @@ namespace Game.Simulation
                 return;
             }
 
-            if (_shower.WavesSpawned < _shower.TotalWaves)
+            if (!_waves.IsEmpty)
             {
-                _shower.WaveTimer -= deltaTime;
-                if (_shower.WaveTimer <= 0f)
+                if (_waves.Step(deltaTime, out AsteroidWave wave))
                 {
-                    _shower.WaveTimer += _shower.WaveGapSeconds;
-                    SpawnNextShowerWave();
+                    SpawnShowerWave(in wave);
                 }
 
                 return;
@@ -858,17 +896,17 @@ namespace Game.Simulation
             }
         }
 
-        private void SpawnNextShowerWave()
+        private void SpawnShowerWave(in AsteroidWave wave)
         {
             const float maxAngleJitterRadians = 10f * (MathF.PI / 180f); // ±10° dar çapraz akış
             const float spawnSeparationPadding = 0.45f;
             const int maxPlacementAttempts = 8;
 
-            int waveNumber = ++_shower.WavesSpawned;
+            _shower.WavesSpawned = wave.Number;
             ThreatSide side = _shower.Side;
             float sideSign = side == ThreatSide.Top ? 1f : -1f;
             float maxDelay = MathF.Min(0.6f, _shower.WaveGapSeconds * 0.35f);
-            int count = _shower.AsteroidsPerWave;
+            int count = wave.AsteroidCount;
 
             for (int i = 0; i < count; i++)
             {
@@ -939,7 +977,7 @@ namespace Game.Simulation
                     canFragment: sizeScale >= FragmentationMinSizeScale);
             }
 
-            AsteroidShowerWaveSpawned?.Invoke(waveNumber);
+            AsteroidShowerWaveSpawned?.Invoke(wave.Number);
         }
 
         private bool HasSpawnOverlap(float x, float z, float radius, float effectiveWarning, float padding)
@@ -1070,6 +1108,11 @@ namespace Game.Simulation
                         SideThreatState snapshotB = b;
                         DeactivateThreat(j);
                         TrySpawnFragments(in snapshotB, nx, nz);
+                    }
+
+                    if (aDestroyed || bDestroyed)
+                    {
+                        AsteroidDestroyed?.Invoke();
                     }
 
                     if (aDestroyed)

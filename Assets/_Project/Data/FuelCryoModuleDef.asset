@@ -17,7 +17,7 @@ MonoBehaviour:
   mass: 12
   cargoCapacity: 0
   maxIntegrity: 100
-  fuelCapacity: 80
+  fuelCapacity: 150
   baseDecaySeconds: 0
   cryoCoolingFactor: 0.5
   extraThrust: 0

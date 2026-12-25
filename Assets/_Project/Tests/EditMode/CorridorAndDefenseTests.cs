@@ -198,9 +198,13 @@ namespace Game.Tests.EditMode
             combat.Step(chain, FixedDt);
             Assert.That(shotsFired, Is.EqualTo(0));
 
-            // Dururken tamir edilince tekrar ateş etmeli
-            RepairResult repaired = chain.TryRepairMalfunctioningModule(currentSpeed: 0f);
+            // Dururken 5 sn tamir kitiyle %100 onarılınca tekrar ateş etmeli
+            Assert.That(chain.TryAddRepairKit(1), Is.True);
+            Assert.That(chain.TryStartRepair(currentSpeed: 0f).Succeeded, Is.True);
+            Assert.That(chain.StepRepair(ShipChain.RepairDurationSeconds, currentSpeed: 0f, out RepairResult repaired), Is.True);
             Assert.That(repaired.Succeeded, Is.True);
+            Assert.That(turret.Value.Integrity, Is.EqualTo(turret.Value.MaxIntegrity).Within(1e-4f));
+            Assert.That(chain.RepairKits, Is.EqualTo(0));
 
             combat.Step(chain, FixedDt);
             Assert.That(shotsFired, Is.EqualTo(1));

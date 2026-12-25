@@ -1,13 +1,12 @@
 using System;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using Game.Simulation;
 
 namespace Game.Runtime
 {
     /// <summary>
-    /// <see cref="RadioSignalChannel"/> telsiz akışını sahneye bağlayan ince <c>MonoBehaviour</c> köprüsü.
-    /// Katman: <c>Game.Runtime</c>.
+    /// <see cref="RadioSignalChannel"/> telgraf akışını sahneye bağlayan ince <c>MonoBehaviour</c> köprüsü: mesajlar
+    /// <c>RingQueue</c> içinde bekler ve teker teker abonelere iletilir. Katman: <c>Game.Runtime</c>.
     /// <para>
     /// <c>SendMessage</c> veya string tabanlı event kullanmaz; <c>OnEnable</c>/<c>OnDisable</c> çiftinde
     /// C# <c>event</c> aboneliği açıp kapatır.
@@ -15,89 +14,72 @@ namespace Game.Runtime
     /// </summary>
     public sealed class RadioSignalFeed : MonoBehaviour
     {
-        [SerializeField, Min(0f)] private float dispatchInterval = 1.5f;
+        [Tooltip("Sırada mesaj varken ekrandaki mesajın en az kalma süresi (sn).")]
+        [SerializeField, Min(0.5f)] private float secondsPerMessage = 2.5f;
         [SerializeField, Min(4)] private int queueCapacity = 16;
-        [SerializeField] private bool enableDebugHotkeys = true;
-        [SerializeField] private bool logSignals = true;
+        [Tooltip("Menü açıkken bundan uzun bekleyen mesaj artık gösterilmez (sn).")]
+        [SerializeField, Min(1f)] private float maxMessageAge = 30f;
 
         private RadioSignalChannel _channel;
         private int _nextSignalId = 1;
-        private int _nextPriorityIndex;
-        private bool _publishTestRequested;
+        private bool _paused;
 
-        /// <summary>HUD veya diğer sistemlerin abone olabileceği C# sinyal yayını olayı.</summary>
+        /// <summary>Sırası gelen mesajı bildirir (HUD abone olur).</summary>
         public event Action<RadioSignal> OnSignalReceived;
 
         /// <summary>Arka plandaki saf C# telsiz kanalı. O(1).</summary>
-        public RadioSignalChannel Channel => _channel;
-
-        private void Awake()
-        {
-            _channel = new RadioSignalChannel(dispatchInterval, queueCapacity);
-        }
+        public RadioSignalChannel Channel => _channel ??= new RadioSignalChannel(secondsPerMessage, queueCapacity);
 
         private void OnEnable()
         {
-            if (_channel == null)
-            {
-                return;
-            }
-
-            _channel.SignalDispatched += HandleSignalDispatched;
-        }
-
-        private void Update()
-        {
-            if (!enableDebugHotkeys)
-            {
-                return;
-            }
-
-            Keyboard kb = Keyboard.current;
-            if (kb != null && kb.tKey.wasPressedThisFrame)
-            {
-                _publishTestRequested = true;
-            }
+            Channel.SignalDispatched += HandleSignalDispatched;
         }
 
         private void FixedUpdate()
         {
-            if (_publishTestRequested)
+            if (!_paused)
             {
-                _publishTestRequested = false;
-                SignalPriority priority = (SignalPriority)(_nextPriorityIndex % 4);
-                _nextPriorityIndex++;
-                PublishSignal(priority, senderSectorId: 100 + (_nextPriorityIndex % 5), messageCode: 1000 + _nextSignalId);
+                Channel.Step(Time.fixedDeltaTime);
             }
-
-            _channel.Step(Time.fixedDeltaTime);
         }
 
         private void OnDisable()
         {
-            if (_channel == null)
+            Channel.SignalDispatched -= HandleSignalDispatched;
+        }
+
+        /// <summary>
+        /// Mesajı kuyruğun sonuna ekler. Kuyruk doluysa mesaj atlanır; tampon uçuşta büyümez. O(1), 0 GC.
+        /// </summary>
+        public void PublishSignal(SignalPriority priority, int senderSectorId, int messageCode)
+        {
+            if (Channel.PendingCount >= queueCapacity)
             {
                 return;
             }
 
-            _channel.SignalDispatched -= HandleSignalDispatched;
-        }
-
-        /// <summary>Yeni bir telsiz sinyalini FIFO kuyruğuna ekler. Kapasite içinde O(1), 0 GC.</summary>
-        public void PublishSignal(SignalPriority priority, int senderSectorId, int messageCode)
-        {
             var signal = new RadioSignal(_nextSignalId++, priority, senderSectorId, messageCode, Time.time);
-            _channel.Publish(in signal);
+            Channel.Publish(in signal);
         }
 
-        private void HandleSignalDispatched(RadioSignal signal)
+        /// <summary>Mesajın görünmeyeceği ekranlarda akışı bekletir; devam ederken bayatlamış mesajları atar. O(n), 0 GC.</summary>
+        public void SetPaused(bool paused)
         {
-            OnSignalReceived?.Invoke(signal);
-
-            if (logSignals)
+            if (_paused == paused)
             {
-                Debug.Log($"[RadioFeed] Sinyal #{signal.SignalId} | Öncelik: {signal.Priority} | Sektör: {signal.SenderSectorId} | Kod: {signal.MessageCode}");
+                return;
+            }
+
+            _paused = paused;
+            if (!paused)
+            {
+                Channel.RemoveOutside(Time.time - maxMessageAge, float.PositiveInfinity);
             }
         }
+
+        /// <summary>Geri sarılan sürede gelen, henüz gösterilmemiş mesajları siler. O(n), 0 GC.</summary>
+        public void DropNewerThan(float timestamp) => Channel.RemoveOutside(float.NegativeInfinity, timestamp);
+
+        private void HandleSignalDispatched(RadioSignal signal) => OnSignalReceived?.Invoke(signal);
     }
 }

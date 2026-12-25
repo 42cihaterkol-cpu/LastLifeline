@@ -26,12 +26,57 @@ namespace Game.Runtime
         private ShipFlightSimulation _simulation;
         private ShipFlightInput _pendingInput;
         private bool _inputLocked;
+        private bool _docked;
+        private bool _rewinding;
+        private bool _held;
 
         /// <summary>Mekiğin anlık saf C# koridor uçuş durumu. O(1).</summary>
         public ShipFlightState CurrentState => _simulation != null ? _simulation.State : default;
 
         /// <summary>Arka plandaki saf C# uçuş simülasyonu. O(1).</summary>
         public ShipFlightSimulation Simulation => _simulation;
+
+        /// <summary>Verilen mesafe için mevcut vagon dizilimiyle yakıt ve süre tahmini (boost'suz). O(n), 0 GC.</summary>
+        public float EstimateFuel(float distance, out float seconds)
+        {
+            seconds = 0f;
+            if (_simulation == null)
+            {
+                return 0f;
+            }
+
+            ShipFlightSpec spec = _simulation.Spec;
+            float totalMass = 0f;
+            float thrustMultiplier = 1f;
+            float maxSpeedMultiplier = 1f;
+            float fuelBurnMultiplier = 1f;
+
+            if (chainController != null && chainController.Chain != null)
+            {
+                ShipPropulsionBonuses bonuses = chainController.Chain.CalculatePropulsionBonuses();
+                totalMass = bonuses.TotalMass;
+                thrustMultiplier = 1f + (bonuses.TotalExtraThrust / spec.MainThrust);
+                maxSpeedMultiplier = 1f + (bonuses.TotalMaxSpeedBonus / spec.MaxSpeed);
+                fuelBurnMultiplier = bonuses.TotalFuelBurnMultiplier;
+            }
+
+            return TravelEstimator.Estimate(in spec, distance, totalMass, thrustMultiplier,
+                maxSpeedMultiplier, fuelBurnMultiplier, out seconds);
+        }
+
+        /// <summary>Mevcut vagon dizilimiyle, Shift'siz ulaşılan sabit hız. O(n), 0 GC.</summary>
+        public float EstimateCruiseSpeed()
+        {
+            if (_simulation == null || chainController == null || chainController.Chain == null)
+            {
+                return 0f;
+            }
+
+            ShipFlightSpec spec = _simulation.Spec;
+            ShipPropulsionBonuses bonuses = chainController.Chain.CalculatePropulsionBonuses();
+            return TravelEstimator.CruiseSpeed(in spec, bonuses.TotalMass,
+                1f + (bonuses.TotalExtraThrust / spec.MainThrust), 1f + (bonuses.TotalMaxSpeedBonus / spec.MaxSpeed));
+        }
 
         /// <summary>Yatay uçuş düzlemi Y yüksekliği. O(1).</summary>
         public float FlightPlaneY => flightPlaneY;
@@ -48,6 +93,33 @@ namespace Game.Runtime
                 _pendingInput = default;
             }
         }
+
+        /// <summary>Mekik bir istasyona kenetli mi. O(1), 0 GC.</summary>
+        public bool IsDocked => _docked;
+
+        /// <summary>Kenetliyken mekiği durdurur ve uçuş simülasyonunu (rölanti yakıtı dahil) bekletir. O(1), 0 GC.</summary>
+        public void SetDocked(bool docked)
+        {
+            _docked = docked;
+            if (docked)
+            {
+                _pendingInput = default;
+                StopShip();
+            }
+        }
+
+        /// <summary>Yakıt tankeri gelirken treni durdurur ve yerinde tutar. O(1), 0 GC.</summary>
+        public void SetHeld(bool held)
+        {
+            _held = held;
+            if (held)
+            {
+                StopShip();
+            }
+        }
+
+        /// <summary>Zaman Pusulası geri sararken uçuş adımını bekletir; konumu ve yakıtı kayıt belirler. O(1), 0 GC.</summary>
+        public void SetRewinding(bool rewinding) => _rewinding = rewinding;
 
         private void Awake()
         {
@@ -122,6 +194,11 @@ namespace Game.Runtime
 
         private void FixedUpdate()
         {
+            if (_docked || _rewinding || _held)
+            {
+                return;
+            }
+
             float totalMass = 0f;
             float thrustMultiplier = 1f;
             float maxSpeedMultiplier = 1f;
@@ -164,8 +241,8 @@ namespace Game.Runtime
             _simulation.SetMaxFuel(totalFuel, refill);
         }
 
-        /// <summary>Acil durum kaçışında yakıt maliyetini düşüp mekiği durdurur. O(1), 0 GC.</summary>
-        public void ApplyEmergencyEscapeFuelCost(float fuelCost)
+        /// <summary>Hızı sıfırlar; konum ve yakıt değişmez. O(1), 0 GC.</summary>
+        private void StopShip()
         {
             if (_simulation == null)
             {
@@ -173,13 +250,12 @@ namespace Game.Runtime
             }
 
             ShipFlightState state = _simulation.State;
-            float remaining = Mathf.Max(0f, state.Fuel - fuelCost);
             _simulation.Reset(new ShipFlightState(
                 state.Position,
                 FlightVector2.Zero,
                 state.HeadingRadians,
                 state.CorridorDistance,
-                remaining,
+                state.Fuel,
                 state.MaxFuel));
         }
 

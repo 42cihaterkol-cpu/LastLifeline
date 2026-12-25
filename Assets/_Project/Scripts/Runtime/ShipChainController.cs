@@ -8,7 +8,7 @@ namespace Game.Runtime
 {
     /// <summary>
     /// <see cref="ShipChain"/> simülasyonunu sahnedeki 7 vagon tipine, 3 aşamalı hasar döngüsüne,
-    /// zincirleme bölünmeye, sabit durarak tamire (<c>R</c>) ve enkaz avcılığına (<c>U</c>) bağlayan
+    /// zincirleme bölünmeye, sabit durarak tamire (<c>R</c>) ve enkaz avcılığına bağlayan
     /// ince <c>MonoBehaviour</c> köprüsü. Katman: <c>Game.Runtime</c>.
     /// <para>
     /// Yaşam döngüsü: <c>Awake</c> (referans önbellekleme + zincir kurulumu) →
@@ -22,15 +22,24 @@ namespace Game.Runtime
         [SerializeField] private ShipController shipController;
         [SerializeField] private ModuleDefinition[] initialModules;
         [SerializeField] private bool loadInitialModules = true;
-        [SerializeField] private ModuleDefinition insertableModule;
-        [SerializeField] private ModuleDefinition derelictModule;
         [SerializeField, Min(0.5f)] private float recoupleDistance = 3.5f;
         [SerializeField, Min(0f)] private float recoupleCooldown = 0.75f;
         [SerializeField, Min(0f)] private float detachedLinearDrag = 1.8f;
-        [SerializeField] private bool enableDebugHotkeys = true;
         [SerializeField] private bool logEvents = true;
 
+        /// <summary>Trenden parça kopunca, kopan ilk vagonun türüyle tetiklenir.</summary>
+        public event Action<ModuleKind> WagonDetached;
+
+        /// <summary>Bir vagon %0 canda patladığında kimliği ve türüyle tetiklenir.</summary>
+        public event Action<int, ModuleKind> WagonDestroyed;
+
+        /// <summary>Enkaz çekme bitince tetiklenir: bağlandı veya iptal oldu.</summary>
+        public event Action<SalvageStep> SalvageEnded;
+
+        private const string ClosedWagonPath = "Wagons/Wagon_Closed";
+
         private Transform _shipTransform;
+        private Transform _closedWagon;
         private ShipChain _chain;
         private bool _wasRecoupleBlocked;
         private ModuleView[] _viewsById = new ModuleView[16];
@@ -38,11 +47,9 @@ namespace Game.Runtime
         private ModuleDefinition[] _knownDefinitions = new ModuleDefinition[8];
         private int _knownDefinitionCount;
 
-        private bool _breakRequested;
-        private bool _insertRequested;
         private bool _repairRequested;
-        private bool _derelictRequested;
-        private int _derelictOutcomeCounter;
+        private bool _wasRepairing;
+        private bool _rewinding;
 
         /// <summary>Arka plandaki saf C# modüler vagon zinciri. O(1).</summary>
         public ShipChain Chain => _chain;
@@ -91,16 +98,24 @@ namespace Game.Runtime
 
         private void Start()
         {
+            BuildClosedWagon();
             if (initialModules != null)
             {
+                bool startingCargoLoaded = !loadInitialModules;
                 for (int i = 0; i < initialModules.Length; i++)
                 {
                     if (initialModules[i] != null)
                     {
                         DLNode<ShipModuleState> node = AttachModuleLast(initialModules[i]);
-                        if (loadInitialModules && node != null)
+                        // İlk biyo vagon hedefli yükle başlar; diğerleri pazardan yük almak için boştur
+                        if (!startingCargoLoaded && node != null && node.Value.Kind == ModuleKind.BioCargo)
                         {
+                            startingCargoLoaded = true;
                             _chain.LoadPayload(node, node.Value.CargoCapacity);
+                            node.Value.CargoValue = node.Value.CurrentLoad * TripEconomy.FallbackValuePerUnit;
+                            node.Value.CargoDestinationId = StationContracts.CeresOutpost;
+                            node.Value.CargoOriginId = StationContracts.AlphaDock;
+                            node.Value.CargoOriginValue = node.Value.CargoValue;
                         }
                     }
                 }
@@ -114,7 +129,8 @@ namespace Game.Runtime
 
         private void Update()
         {
-            if (!enableDebugHotkeys)
+            // Duraklatmada basılan tuş, devam edince gecikmeli çalışmasın
+            if (Time.timeScale == 0f)
             {
                 return;
             }
@@ -125,34 +141,72 @@ namespace Game.Runtime
                 return;
             }
 
-            if (kb.bKey.wasPressedThisFrame) _breakRequested = true;
-            if (kb.iKey.wasPressedThisFrame) _insertRequested = true;
             if (kb.rKey.wasPressedThisFrame) _repairRequested = true;
-            if (kb.uKey.wasPressedThisFrame) _derelictRequested = true;
+        }
+
+        /// <summary>Zaman Pusulası geri sararken bozulma, sürüklenme ve kenetlenmeyi bekletir; yarım tamiri iptal eder. O(1), 0 GC.</summary>
+        public void SetRewinding(bool rewinding)
+        {
+            _rewinding = rewinding;
+            _repairRequested = false;
+            if (rewinding && _chain != null && _chain.CancelRepair())
+            {
+                _wasRepairing = false;
+                LastRepairMessage = "Tamir iptal edildi (kit harcanmadı).";
+            }
+        }
+
+        /// <summary>
+        /// Geri yüklenen zincire göre vagon görsellerini açar veya kapatır: patlayan geri gelir, kayıtta olmayan
+        /// gizlenir. O(V · n), 0 GC.
+        /// </summary>
+        public void SyncViewsAfterRewind()
+        {
+            for (int id = 0; id < _viewsById.Length; id++)
+            {
+                ModuleView view = _viewsById[id];
+                if (view == null)
+                {
+                    continue;
+                }
+
+                bool present = _chain.ContainsModule(id);
+                if (view.gameObject.activeSelf != present)
+                {
+                    view.gameObject.SetActive(present);
+                }
+            }
         }
 
         private void FixedUpdate()
         {
-            if (_breakRequested)
+            if (_rewinding)
             {
-                _breakRequested = false;
-                if (_chain.AttachedCount > 1)
-                {
-                    DLNode<ShipModuleState> breakAfter = _chain.AttachedCount > 2
-                        ? _chain.Hull.Next
-                        : _chain.Hull;
-                    FlightVector2 forward = breakAfter.Value.Forward;
-                    var drift = new FlightVector2(-forward.X * 2f, -forward.Z * 2f);
-                    _chain.TryBreakAfter(breakAfter, drift);
-                }
+                _repairRequested = false;
+                return;
             }
 
-            if (_insertRequested)
+            float dt = Time.fixedDeltaTime;
+            float speed = shipController != null ? shipController.CurrentState.Speed : 0f;
+
+            if (_chain.StepRepair(dt, speed, out RepairResult repairDone))
             {
-                _insertRequested = false;
-                if (insertableModule != null)
+                _wasRepairing = false;
+                LastRepairMessage = $"Tamir tamamlandı (%100). Kalan tamir kiti: {repairDone.RemainingSpareParts}/{ShipChain.MaxRepairKits}";
+                if (logEvents)
                 {
-                    InsertModuleAfterHull(insertableModule);
+                    Debug.Log($"[ShipChainController] {LastRepairMessage}");
+                }
+            }
+            else if (_wasRepairing && !_chain.IsRepairing)
+            {
+                _wasRepairing = false;
+                LastRepairMessage = repairDone.FailReason == RepairFailReason.ShipMoving
+                    ? "Tren hareket etti: tamir iptal (kit harcanmadı)."
+                    : "Tamir iptal edildi (kit harcanmadı).";
+                if (logEvents)
+                {
+                    Debug.Log($"[ShipChainController] {LastRepairMessage}");
                 }
             }
 
@@ -162,15 +216,19 @@ namespace Game.Runtime
                 TryRepairStationary();
             }
 
-            if (_derelictRequested)
+            // Bio süresi istasyonda beklerken işlemez; hareket (sefer) başlayınca akar.
+            if (shipController == null || !shipController.IsDocked)
             {
-                _derelictRequested = false;
-                SpawnDerelictAhead();
+                _chain.TickCargoDecay(dt);
             }
 
-            float dt = Time.fixedDeltaTime;
-            _chain.TickCargoDecay(dt);
             _chain.StepDetached(dt, detachedLinearDrag);
+
+            SalvageStep salvage = _chain.StepSalvage(dt, speed);
+            if (salvage != SalvageStep.None)
+            {
+                SalvageEnded?.Invoke(salvage);
+            }
 
             if (_chain.CanRecouple)
             {
@@ -206,7 +264,7 @@ namespace Game.Runtime
             int maxSlots = _chain.MaxDetachedSegmentSlots;
             for (int s = 0; s < maxSlots; s++)
             {
-                if (!_chain.IsDetachedSegmentActive(s))
+                if (!_chain.IsDetachedSegmentActive(s) || _chain.IsDetachedSegmentDerelict(s))
                 {
                     continue;
                 }
@@ -215,6 +273,56 @@ namespace Game.Runtime
                 {
                     ApplyView(in n.Value, planeY, isDetached: true);
                 }
+            }
+
+            SyncClosedWagon(planeY);
+        }
+
+        /// <summary>Bağlanmamış enkazın türü belli olmayan ortak modelini sahne başında bir kez kurar.</summary>
+        private void BuildClosedWagon()
+        {
+            GameObject model = Resources.Load<GameObject>(ClosedWagonPath);
+            if (model == null)
+            {
+                Debug.LogWarning("[ShipChainController] Kapalı enkaz modeli bulunamadı: " + ClosedWagonPath, this);
+                return;
+            }
+
+            _closedWagon = new GameObject("ClosedWreck").transform;
+            Instantiate(model, _closedWagon);
+            _closedWagon.gameObject.SetActive(false);
+        }
+
+        /// <summary>
+        /// Enkaz bağlanana kadar kendi modelini gizler, yerine kapalı vagonu gösterir. Her kare zincirin o anki hâline
+        /// baktığı için geri sarmadan sonra da doğru görünür. O(S), 0 GC.
+        /// </summary>
+        private void SyncClosedWagon(float planeY)
+        {
+            DLNode<ShipModuleState> wreck = _chain.FreeWreck;
+            if (wreck != null)
+            {
+                ModuleView view = GetView(wreck.Value.ModuleId);
+                if (view != null && view.gameObject.activeSelf)
+                {
+                    view.gameObject.SetActive(false);
+                }
+            }
+
+            if (_closedWagon == null)
+            {
+                return;
+            }
+
+            if (_closedWagon.gameObject.activeSelf != (wreck != null))
+            {
+                _closedWagon.gameObject.SetActive(wreck != null);
+            }
+
+            if (wreck != null)
+            {
+                _closedWagon.position = new Vector3(wreck.Value.Position.X, planeY, wreck.Value.Position.Z);
+                _closedWagon.rotation = Quaternion.Euler(0f, wreck.Value.HeadingRadians * Mathf.Rad2Deg, 0f);
             }
         }
 
@@ -248,23 +356,32 @@ namespace Game.Runtime
             _chain.UpdateFollow(hull.Position, hull.HeadingRadians, hull.CorridorDistance);
         }
 
-        /// <summary>Mekik duruyorken (<c>Speed == 0</c>) <c>Freight</c> yedek parçasıyla sarı arızalı vagonu tamir eder.</summary>
+        /// <summary>
+        /// Mekik duruyorken (<c>|Speed| &lt;= 0.05</c>) en hasarlı vagon için 5 saniyelik tamir başlatır.
+        /// Aynı anda tek tamir sürer; kit tamir bitince harcanır.
+        /// </summary>
         public RepairResult TryRepairStationary()
         {
+            if (_chain.IsRepairing)
+            {
+                return default;
+            }
+
             float speed = shipController != null ? shipController.CurrentState.Speed : 0f;
-            RepairResult result = _chain.TryRepairMalfunctioningModule(speed);
+            RepairResult result = _chain.TryStartRepair(speed);
 
             if (result.Succeeded)
             {
-                LastRepairMessage = $"Tamir tamamlandi (Vagon #{result.RepairedModuleId}). Kalan yedek parca: {result.RemainingSpareParts}";
+                _wasRepairing = true;
+                LastRepairMessage = "Tamir başladı (5 sn)...";
             }
             else
             {
                 LastRepairMessage = result.FailReason switch
                 {
-                    RepairFailReason.ShipMoving => "Tamir icin mekik tamamen durmalidir (Speed == 0)!",
-                    RepairFailReason.NoMalfunctioningModule => "Arizali (<= %30) vagon bulunmuyor.",
-                    RepairFailReason.NoSpareParts => "Freight vagonunda tamir yedek parcasi kalmadi!",
+                    RepairFailReason.ShipMoving => "Tamir için mekik tamamen durmalı!",
+                    RepairFailReason.NoMalfunctioningModule => "Hasarlı vagon yok.",
+                    RepairFailReason.NoSpareParts => "Tamir kiti kalmadı!",
                     _ => string.Empty,
                 };
             }
@@ -301,6 +418,30 @@ namespace Game.Runtime
             return node;
         }
 
+        /// <summary>
+        /// <see cref="StationServices.BuyModule"/> gibi simülasyona doğrudan eklenen bir vagon düğümünün
+        /// görsel örneğini oluşturur ve yakıt kapasitesini günceller (<c>AddModuleLast</c> çağırmaz). O(1).
+        /// </summary>
+        public void RegisterPurchasedModule(DLNode<ShipModuleState> node, ModuleDefinition definition)
+        {
+            if (node == null || definition == null)
+            {
+                return;
+            }
+
+            ResolveDefinitionId(definition);
+            RegisterModuleVisual(node, definition);
+            if (shipController != null)
+            {
+                shipController.SyncFuelCapacity();
+                // Yeni alınan yakıt tankı dolu gelir.
+                if (node.Value.Kind == ModuleKind.FuelCryo && shipController.Simulation != null)
+                {
+                    shipController.Simulation.Refuel(node.Value.FuelCapacity);
+                }
+            }
+        }
+
         /// <summary>Verilen vagon tanımını ana kokpitin hemen arkasına araya ekler. O(n) konum hizalama.</summary>
         public DLNode<ShipModuleState> InsertModuleAfterHull(ModuleDefinition definition)
         {
@@ -325,36 +466,22 @@ namespace Game.Runtime
             return node;
         }
 
-        /// <summary>Mekiğin gerisine/ilerisine gizli içerikli sahipsiz bir enkaz vagonu (<c>Salvage</c>) bırakır.</summary>
-        public DLNode<ShipModuleState> SpawnDerelictAhead(ModuleDefinition definition = null, DerelictRevealOutcome? outcome = null)
+        /// <summary>Trenin <paramref name="ahead"/> metre önüne, yan şeride gizli içerikli enkaz bırakır; görselini kurar.</summary>
+        /// <returns>Enkaz bırakılamadıysa <c>null</c>.</returns>
+        public DLNode<ShipModuleState> SpawnWreck(ModuleDefinition definition, float ahead, DerelictRevealOutcome outcome)
         {
-            ModuleDefinition chosen = definition != null
-                ? definition
-                : (derelictModule != null ? derelictModule : (insertableModule != null ? insertableModule : (initialModules != null && initialModules.Length > 0 ? initialModules[0] : null)));
-            if (chosen == null)
+            if (definition == null || shipController == null)
             {
                 return null;
             }
 
-            DerelictRevealOutcome hidden = outcome ?? (DerelictRevealOutcome)((_derelictOutcomeCounter++ % 4) + 1);
-            ShipFlightState hull = shipController != null ? shipController.CurrentState : default;
-            FlightVector2 forward = hull.Forward;
-            var spawnPos = new FlightVector2(hull.Position.X - (forward.X * 11f), hull.Position.Z - (forward.Z * 11f));
-
-            int definitionId = ResolveDefinitionId(chosen);
-            DLNode<ShipModuleState> node = _chain.SpawnDerelictWagon(
-                chosen.ToSpec(definitionId),
-                spawnPos,
-                hull.HeadingRadians,
-                hidden);
-
+            ShipFlightState hull = shipController.CurrentState;
+            DLNode<ShipModuleState> node = _chain.SpawnWreckInLane(
+                definition.ToSpec(ResolveDefinitionId(definition)), hull.Position, hull.HeadingRadians, ahead,
+                outcome, WreckSchedule.HintOf(outcome));
             if (node != null)
             {
-                RegisterModuleVisual(node, chosen);
-                if (logEvents)
-                {
-                    Debug.Log($"[ShipChainController] Suruklenen gizli enkaz sinyali belirdi (#{node.Value.ModuleId}). Geri gidip kenetleyin.");
-                }
+                RegisterModuleVisual(node, definition);
             }
 
             return node;
@@ -379,6 +506,10 @@ namespace Game.Runtime
             _knownDefinitionCount++;
             return _knownDefinitionCount;
         }
+
+        /// <summary>Vagonun görsel bileşeni; yoksa <c>null</c>. O(1), 0 GC.</summary>
+        public ModuleView GetView(int moduleId)
+            => (uint)moduleId < (uint)_viewsById.Length ? _viewsById[moduleId] : null;
 
         private void RegisterModuleVisual(DLNode<ShipModuleState> node, ModuleDefinition definition)
         {
@@ -410,7 +541,7 @@ namespace Game.Runtime
             }
 
             _viewsById[moduleId] = view;
-            view.ApplyState(in node.Value, planeY, isDetached: node.Value.IsUninspectedDerelict);
+            view.ApplyState(in node.Value, planeY, isDetached: false);
         }
 
         private void ApplyView(in ShipModuleState state, float planeY, bool isDetached)
@@ -434,16 +565,26 @@ namespace Game.Runtime
                     return;
                 }
 
+                // Yeni bağlanan enkazın gerçek modeli burada görünür olur
+                if (!view.gameObject.activeSelf)
+                {
+                    view.gameObject.SetActive(true);
+                }
+
                 view.ApplyState(in state, planeY, isDetached);
             }
         }
 
         private void HandleSegmentDetached(DLNode<ShipModuleState> detachedHead)
         {
+            AudioFeedback.Current?.Play(SfxKind.WagonDetach);
+
             if (shipController != null)
             {
                 shipController.SyncFuelCapacity();
             }
+
+            WagonDetached?.Invoke(detachedHead.Value.Kind);
 
             if (logEvents)
             {
@@ -453,6 +594,8 @@ namespace Game.Runtime
 
         private void HandleSegmentRecoupled()
         {
+            AudioFeedback.Current?.Play(SfxKind.TowDock);
+
             if (shipController != null)
             {
                 shipController.SyncFuelCapacity();
@@ -487,6 +630,8 @@ namespace Game.Runtime
 
         private void HandleModuleDestroyed(DLNode<ShipModuleState> destroyedNode)
         {
+            AudioFeedback.Current?.Play(SfxKind.Explosion);
+
             int id = destroyedNode.Value.ModuleId;
             if ((uint)id < (uint)_viewsById.Length && _viewsById[id] != null)
             {
@@ -497,6 +642,8 @@ namespace Game.Runtime
             {
                 shipController.SyncFuelCapacity();
             }
+
+            WagonDestroyed?.Invoke(id, destroyedNode.Value.Kind);
 
             if (logEvents)
             {
@@ -528,6 +675,8 @@ namespace Game.Runtime
 
         private void HandleModuleRepaired(DLNode<ShipModuleState> repairedNode)
         {
+            AudioFeedback.Current?.Play(SfxKind.RepairDone);
+
             if (shipController != null)
             {
                 shipController.SyncFuelCapacity();

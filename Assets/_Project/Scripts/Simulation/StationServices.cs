@@ -160,6 +160,100 @@ namespace Game.Simulation
             return StationServiceStatus.Partial;
         }
 
+        /// <summary>Depoyu tamamen doldurmanın kredi bedeli. O(1), 0 GC.</summary>
+        public static int GetRefuelCost(ShipFlightSimulation flight, ReputationModel reputation)
+        {
+            float missing = flight.State.MaxFuel - flight.State.Fuel;
+            if (missing <= 0.0001f)
+            {
+                return 0;
+            }
+
+            double unitCost = (double)StationPriceList.BaseFuelPricePerUnit * reputation.PriceMultiplier;
+            return (int)Math.Ceiling((missing * unitCost) - StationPriceList.RoundingTolerance);
+        }
+
+        /// <summary>Bağlı tüm taretlerin eksik mermisi. O(n), 0 GC.</summary>
+        public static int CountMissingAmmo(ShipChain chain)
+        {
+            int missing = 0;
+            for (DLNode<ShipModuleState> node = chain.Attached.Head; node != null; node = node.Next)
+            {
+                if (node.Value.Kind == ModuleKind.Turret)
+                {
+                    missing += ShipModuleState.TurretAmmoCapacity - node.Value.AmmoLeft;
+                }
+            }
+
+            return missing;
+        }
+
+        /// <summary>Tüm taretleri doldurmanın kredi bedeli. O(n), 0 GC.</summary>
+        public static int GetAmmoRefillCost(ShipChain chain, ReputationModel reputation)
+        {
+            int missing = CountMissingAmmo(chain);
+            return missing == 0
+                ? 0
+                : (int)Math.Ceiling((missing * (double)reputation.PriceMultiplier) - StationPriceList.RoundingTolerance);
+        }
+
+        /// <summary>
+        /// İstasyonda taretleri baştan sona doldurur (mermi başı 1 kredi × itibar çarpanı); bakiye yetmezse
+        /// yettiği kadar doldurur. O(n), 0 GC.
+        /// </summary>
+        public static StationServiceStatus RefillAmmo(
+            bool isDocked,
+            CreditWallet wallet,
+            ShipChain chain,
+            ReputationModel reputation,
+            out int roundsAdded,
+            out int creditsSpent)
+        {
+            roundsAdded = 0;
+            creditsSpent = 0;
+
+            if (!isDocked)
+            {
+                return StationServiceStatus.NotDocked;
+            }
+
+            int missing = CountMissingAmmo(chain);
+            if (missing == 0)
+            {
+                return StationServiceStatus.NothingToDo;
+            }
+
+            double unitCost = reputation.PriceMultiplier;
+            int affordable = Math.Min(missing, (int)((wallet.Balance + StationPriceList.RoundingTolerance) / unitCost));
+            if (affordable <= 0)
+            {
+                return StationServiceStatus.InsufficientCredits;
+            }
+
+            int cost = (int)Math.Ceiling((affordable * unitCost) - StationPriceList.RoundingTolerance);
+            if (!wallet.TrySpend(Math.Min(cost, wallet.Balance)))
+            {
+                return StationServiceStatus.InsufficientCredits;
+            }
+
+            creditsSpent = cost;
+            int remaining = affordable;
+            for (DLNode<ShipModuleState> node = chain.Attached.Head; node != null && remaining > 0; node = node.Next)
+            {
+                if (node.Value.Kind != ModuleKind.Turret)
+                {
+                    continue;
+                }
+
+                int add = Math.Min(remaining, ShipModuleState.TurretAmmoCapacity - node.Value.AmmoLeft);
+                node.Value.ShotsFired = ShipModuleState.TurretAmmoCapacity - node.Value.AmmoLeft - add;
+                remaining -= add;
+            }
+
+            roundsAdded = affordable;
+            return affordable < missing ? StationServiceStatus.Partial : StationServiceStatus.Success;
+        }
+
         /// <summary>
         /// İstasyonda sarı arızalı (<see cref="ModuleHealthStage.Malfunctioning"/>) bağlı vagonları
         /// baştan sona (<c>Head → Tail</c>) sırayla, her biri <c>ceil(40 * PriceMultiplier)</c> bedelle

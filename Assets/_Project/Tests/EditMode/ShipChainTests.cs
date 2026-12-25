@@ -253,6 +253,8 @@ namespace Game.Tests.EditMode
 
         // ------------------------------------------------------------------ Taktiksel Diz
 
+        private const float Range = 7f; // 2.5 m aralıkta taret iki yanındaki ikişer vagonu kapsar
+
         /// <summary>H=Hull, B=BioCargo, P=Passenger, F=Freight, T=Turret, C=FuelCryo, M=Thruster.</summary>
         private static ShipChain ChainFrom(string wagons)
         {
@@ -286,18 +288,18 @@ namespace Game.Tests.EditMode
 
         [TestCase("", "H")]
         [TestCase("MPTF", "HFTPM")]
-        [TestCase("PTMFCBFTB", "HFTBCBPMTF")]
+        [TestCase("PTMFCBFTB", "HFPTBCBTMF")]
         [TestCase("FBBBBCC", "HFBCBBCB")]
         [TestCase("BCCC", "HCBCC")]
         [TestCase("BBCCC", "HCBCBC")]
         [TestCase("CPC", "HCCP")]
-        [TestCase("FFFTTT", "HFFTTTF")]
-        [TestCase("MPFTCBFTCBB", "HFTBCBBCPMTF")]
+        [TestCase("FFFTTT", "HTFTFTF")]
+        [TestCase("MPFTCBFTCBB", "HBCTFBCBTPMF")]
         public void ApplyTacticalOrder_ProducesExpectedLayout_AndIsRepeatable(string input, string expected)
         {
             ShipChain chain = ChainFrom(input);
 
-            chain.ApplyTacticalOrder();
+            chain.ApplyTacticalOrder(Range);
             Assert.That(Layout(chain), Is.EqualTo(expected));
             Assert.That(chain.AttachedCount, Is.EqualTo(input.Length + 1));
 
@@ -308,7 +310,7 @@ namespace Game.Tests.EditMode
                 ids[i++] = n.Value.ModuleId;
             }
 
-            chain.ApplyTacticalOrder();
+            chain.ApplyTacticalOrder(Range);
             i = 0;
             for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
             {
@@ -328,12 +330,126 @@ namespace Game.Tests.EditMode
             chain.LoadPayload(loaded, 1);
             chain.ApplyDamage(broken, 70f);
 
-            chain.ApplyTacticalOrder();
+            chain.ApplyTacticalOrder(Range);
 
             Assert.That(chain.Hull.Next, Is.SameAs(loaded));
             Assert.That(loaded.Next, Is.SameAs(cryo));
             Assert.That(cryo.Next, Is.SameAs(empty));
             Assert.That(chain.Attached.Tail, Is.SameAs(broken));
+        }
+
+        [TestCase("FFFFFFFFTT", 7f)]
+        [TestCase("TTFFFFFFFFT", 7f)]
+        [TestCase("PPPPPPPPTT", 7f)]
+        [TestCase("BBPPPCTT", 7f)]
+        [TestCase("FFFFFFTT", 5f)]
+        public void ApplyTacticalOrder_EnoughTurrets_CoverEveryWagon(string input, float range)
+        {
+            ShipChain chain = ChainFrom(input);
+
+            Assert.That(chain.ApplyTacticalOrder(range), Is.EqualTo(0));
+            Assert.That(CountUncovered(chain, range), Is.EqualTo(0));
+        }
+
+        [Test]
+        public void ApplyTacticalOrder_TooFewTurrets_ProtectsHighestValueWagons()
+        {
+            ShipChain chain = ChainFrom("FFFFFFFFFFT"); // 10 yük, 1 taret: en çok 4 yük korunur
+            var values = new float[] { 10f, 900f, 20f, 800f, 30f, 700f, 40f, 600f, 50f, 60f };
+            var wagons = new DLNode<ShipModuleState>[values.Length];
+            DLNode<ShipModuleState> node = chain.Hull.Next;
+            for (int i = 0; i < values.Length; i++, node = node.Next)
+            {
+                wagons[i] = node;
+                chain.LoadPayload(node, 1);
+                node.Value.CargoValue = values[i];
+            }
+
+            Assert.That(chain.ApplyTacticalOrder(Range), Is.EqualTo(6));
+            foreach (int i in new[] { 1, 3, 5, 7 })
+            {
+                Assert.That(IsCovered(chain, wagons[i], Range), Is.True, "Değerli vagon korunmalı: " + values[i]);
+            }
+
+            DLNode<ShipModuleState> turret = chain.Hull.Next;
+            while (turret.Value.Kind != ModuleKind.Turret)
+            {
+                turret = turret.Next;
+            }
+
+            float first = turret.Prev.Value.CargoValue;
+            float second = turret.Next.Value.CargoValue;
+            Assert.That(Math.Max(first, second), Is.EqualTo(900f), "En değerli vagon taretin yanında olmalı.");
+            Assert.That(Math.Min(first, second), Is.EqualTo(800f));
+        }
+
+        [Test]
+        public void ApplyTacticalOrder_KeepsCoolingAdjacency_WithTurrets()
+        {
+            ShipChain chain = ChainFrom("FBTBFCTCBBF");
+
+            chain.ApplyTacticalOrder(Range);
+
+            for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
+            {
+                if (n.Value.Kind == ModuleKind.BioCargo)
+                {
+                    Assert.That(chain.GetBioCargoDecayRateMultiplier(n), Is.LessThanOrEqualTo(0.5f), Layout(chain));
+                }
+            }
+        }
+
+        [Test]
+        public void ApplyTacticalOrder_SameResultFromAnyStartingOrder()
+        {
+            ShipChain chain = ChainFrom("MPFTCBFTCBB");
+            chain.ApplyTacticalOrder(Range);
+            string first = Ids(chain);
+
+            chain.ReverseModules();
+            chain.ApplyTacticalOrder(Range);
+            Assert.That(Ids(chain), Is.EqualTo(first));
+            chain.ApplyTacticalOrder(Range);
+            Assert.That(Ids(chain), Is.EqualTo(first));
+        }
+
+        private static string Ids(ShipChain chain)
+        {
+            string result = string.Empty;
+            for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
+            {
+                result += n.Value.ModuleId + " ";
+            }
+
+            return result;
+        }
+
+        private static bool IsCovered(ShipChain chain, DLNode<ShipModuleState> wagon, float range)
+        {
+            for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
+            {
+                if (n.Value.Kind == ModuleKind.Turret
+                    && Math.Abs(n.Value.CorridorDistance - wagon.Value.CorridorDistance) <= range)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static int CountUncovered(ShipChain chain, float range)
+        {
+            int uncovered = 0;
+            for (DLNode<ShipModuleState> n = chain.Hull.Next; n != null; n = n.Next)
+            {
+                if (!IsCovered(chain, n, range))
+                {
+                    uncovered++;
+                }
+            }
+
+            return uncovered;
         }
 
         [Test]
@@ -343,7 +459,7 @@ namespace Game.Tests.EditMode
             TestDelegate cycle = () =>
             {
                 chain.ReverseModules();
-                chain.ApplyTacticalOrder();
+                chain.ApplyTacticalOrder(Range);
             };
             cycle(); // JIT ısınması
 
@@ -590,36 +706,141 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void StationaryRepair_RequiresStoppedShip_AndConsumesFreightSpareParts()
+        public void RepairKitInventory_BuyEnforcesDockPriceAndCap_WithoutLoadingWagons()
         {
             var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> freight = chain.AddModuleLast(FreightSpec(cap: 50, spareParts: 0));
+            var wallet = new CreditWallet(1000);
+
+            Assert.That(chain.RepairKits, Is.EqualTo(0));
+            Assert.That(chain.TryBuyRepairKit(isDocked: false, wallet), Is.EqualTo(StationServiceStatus.NotDocked));
+            Assert.That(wallet.Balance, Is.EqualTo(1000));
+
+            for (int i = 1; i <= ShipChain.MaxRepairKits; i++)
+            {
+                Assert.That(chain.TryBuyRepairKit(isDocked: true, wallet), Is.EqualTo(StationServiceStatus.Success));
+                Assert.That(chain.RepairKits, Is.EqualTo(i));
+            }
+
+            Assert.That(wallet.Balance, Is.EqualTo(1000 - (ShipChain.MaxRepairKits * ShipChain.RepairKitPrice)));
+            Assert.That(freight.Value.CurrentLoad, Is.EqualTo(0), "Tamir kiti vagona yük olarak girmemeli.");
+            Assert.That(chain.CanAddRepairKit, Is.False);
+
+            // 6. kit reddedilmeli ve kredi düşmemeli
+            int balanceAtCap = wallet.Balance;
+            Assert.That(chain.TryBuyRepairKit(isDocked: true, wallet), Is.EqualTo(StationServiceStatus.NothingToDo));
+            Assert.That(wallet.Balance, Is.EqualTo(balanceAtCap));
+            Assert.That(chain.RepairKits, Is.EqualTo(ShipChain.MaxRepairKits));
+
+            // Yetersiz kredi reddedilmeli
+            var freshChain = new ShipChain(ModuleSpec.CreateHull());
+            var poorWallet = new CreditWallet(ShipChain.RepairKitPrice - 1);
+            Assert.That(freshChain.TryBuyRepairKit(isDocked: true, poorWallet), Is.EqualTo(StationServiceStatus.InsufficientCredits));
+            Assert.That(freshChain.RepairKits, Is.EqualTo(0));
+            Assert.That(poorWallet.Balance, Is.EqualTo(ShipChain.RepairKitPrice - 1));
+        }
+
+        [Test]
+        public void StationaryRepair_TakesFiveSeconds_RepairsMostDamagedToFull_AndSpendsKitOnFinish()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> bio = chain.AddModuleLast(BioCargoSpec(integrity: 100f));
             DLNode<ShipModuleState> turret = chain.AddModuleLast(TurretSpec(integrity: 100f));
-            DLNode<ShipModuleState> freight = chain.AddModuleLast(FreightSpec(spareParts: 1));
+            Assert.That(chain.TryAddRepairKit(2), Is.True);
 
-            chain.ApplyDamage(turret, 75f); // 25/100 -> Malfunctioning
-            Assert.That(turret.Value.IsTurretOperational, Is.False);
+            // İki vagon da %30 üstünde hasarlı: turret (%55) bio'dan (%80) daha hasarlı
+            chain.ApplyDamage(bio, 20f);
+            chain.ApplyDamage(turret, 45f);
+            Assert.That(bio.Value.HealthStage, Is.EqualTo(ModuleHealthStage.Active));
+            Assert.That(turret.Value.HealthStage, Is.EqualTo(ModuleHealthStage.Active));
 
-            // Hareket halindeyken tamir reddedilmeli
-            RepairResult moving = chain.TryRepairMalfunctioningModule(currentSpeed: 4.0f);
+            // Hareket halindeyken tamir başlamamalı ve kit harcanmamalı
+            RepairResult moving = chain.TryStartRepair(currentSpeed: 4.0f);
             Assert.That(moving.Succeeded, Is.False);
             Assert.That(moving.FailReason, Is.EqualTo(RepairFailReason.ShipMoving));
+            Assert.That(chain.IsRepairing, Is.False);
+            Assert.That(chain.RepairKits, Is.EqualTo(2));
 
-            // Dururken tamir başarılı olmalı ve Freight yedek parçasını tüketmeli
+            // Dururken en hasarlı vagon (turret) için 5 sn tamir başlar; kit henüz harcanmaz
             int repairedEvents = 0;
             chain.ModuleRepaired += _ => repairedEvents++;
-            RepairResult repaired = chain.TryRepairMalfunctioningModule(currentSpeed: 0f);
-            Assert.That(repaired.Succeeded, Is.True);
-            Assert.That(repaired.FailReason, Is.EqualTo(RepairFailReason.None));
-            Assert.That(repaired.RemainingSpareParts, Is.EqualTo(0));
-            Assert.That(turret.Value.IsTurretOperational, Is.True);
-            Assert.That(repairedEvents, Is.EqualTo(1));
-            Assert.That(freight.Value.SpareParts, Is.EqualTo(0));
+            RepairResult started = chain.TryStartRepair(currentSpeed: 0f);
+            Assert.That(started.Succeeded, Is.True);
+            Assert.That(chain.IsRepairing, Is.True);
+            Assert.That(chain.RepairingModuleId, Is.EqualTo(turret.Value.ModuleId));
+            Assert.That(chain.RepairRemainingSeconds, Is.EqualTo(ShipChain.RepairDurationSeconds).Within(1e-4f));
+            Assert.That(chain.RepairKits, Is.EqualTo(2));
 
-            // Yedek parça kalmadığında yeni arıza tamir edilememeli
-            chain.ApplyDamage(turret, 50f); // tekrar <= %30
-            RepairResult noParts = chain.TryRepairMalfunctioningModule(currentSpeed: 0f);
-            Assert.That(noParts.Succeeded, Is.False);
-            Assert.That(noParts.FailReason, Is.EqualTo(RepairFailReason.NoSpareParts));
+            // Aynı anda ikinci tamir başlatılamaz, süre sıfırlanmaz
+            Assert.That(chain.StepRepair(2f, currentSpeed: 0f, out _), Is.False);
+            Assert.That(chain.RepairRemainingSeconds, Is.EqualTo(3f).Within(1e-4f));
+            RepairResult duplicate = chain.TryStartRepair(currentSpeed: 0f);
+            Assert.That(duplicate.Succeeded, Is.False);
+            Assert.That(chain.RepairingModuleId, Is.EqualTo(turret.Value.ModuleId));
+            Assert.That(chain.RepairRemainingSeconds, Is.EqualTo(3f).Within(1e-4f));
+            Assert.That(chain.RepairKits, Is.EqualTo(2));
+
+            // Duraklatma (dt = 0) sayacı ilerletmez
+            Assert.That(chain.StepRepair(0f, currentSpeed: 0f, out _), Is.False);
+            Assert.That(chain.RepairRemainingSeconds, Is.EqualTo(3f).Within(1e-4f));
+
+            // Kalan 3 sn tamamlanınca 1 kit harcanır ve turret %100 olur
+            Assert.That(chain.StepRepair(3f, currentSpeed: 0f, out RepairResult firstDone), Is.True);
+            Assert.That(firstDone.Succeeded, Is.True);
+            Assert.That(firstDone.RepairedModuleId, Is.EqualTo(turret.Value.ModuleId));
+            Assert.That(firstDone.RemainingSpareParts, Is.EqualTo(1));
+            Assert.That(chain.IsRepairing, Is.False);
+            Assert.That(chain.RepairingModuleId, Is.EqualTo(-1));
+            Assert.That(turret.Value.Integrity, Is.EqualTo(turret.Value.MaxIntegrity).Within(1e-4f));
+            Assert.That(bio.Value.Integrity, Is.EqualTo(80f).Within(1e-4f));
+            Assert.That(repairedEvents, Is.EqualTo(1));
+
+            // İkinci tamir kalan hasarlı vagonu (bio) %100 onarır
+            Assert.That(chain.TryStartRepair(currentSpeed: 0f).Succeeded, Is.True);
+            Assert.That(chain.StepRepair(ShipChain.RepairDurationSeconds, currentSpeed: 0f, out RepairResult secondDone), Is.True);
+            Assert.That(secondDone.RepairedModuleId, Is.EqualTo(bio.Value.ModuleId));
+            Assert.That(secondDone.RemainingSpareParts, Is.EqualTo(0));
+            Assert.That(bio.Value.Integrity, Is.EqualTo(bio.Value.MaxIntegrity).Within(1e-4f));
+
+            // Hasarlı vagon yoksa tamir başlamaz
+            RepairResult noDamaged = chain.TryStartRepair(currentSpeed: 0f);
+            Assert.That(noDamaged.Succeeded, Is.False);
+            Assert.That(noDamaged.FailReason, Is.EqualTo(RepairFailReason.NoMalfunctioningModule));
+
+            // Kit kalmadığında yeni hasar için tamir başlamaz
+            chain.ApplyDamage(turret, 75f);
+            RepairResult noKits = chain.TryStartRepair(currentSpeed: 0f);
+            Assert.That(noKits.Succeeded, Is.False);
+            Assert.That(noKits.FailReason, Is.EqualTo(RepairFailReason.NoSpareParts));
+        }
+
+        [Test]
+        public void StationaryRepair_CancelsWithoutSpendingKit_WhenShipMovesOrWagonDetaches()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> bio = chain.AddModuleLast(BioCargoSpec(integrity: 100f));
+            DLNode<ShipModuleState> turret = chain.AddModuleLast(TurretSpec(integrity: 100f));
+            Assert.That(chain.TryAddRepairKit(2), Is.True);
+
+            chain.ApplyDamage(turret, 60f); // 40/100
+
+            // 1) Tren hareket ederse tamir iptal olur, kit harcanmaz
+            Assert.That(chain.TryStartRepair(0f).Succeeded, Is.True);
+            Assert.That(chain.StepRepair(2.5f, 0f, out _), Is.False);
+            Assert.That(chain.StepRepair(0.1f, currentSpeed: 1.5f, out RepairResult moved), Is.False);
+            Assert.That(moved.FailReason, Is.EqualTo(RepairFailReason.ShipMoving));
+            Assert.That(chain.IsRepairing, Is.False);
+            Assert.That(chain.RepairKits, Is.EqualTo(2));
+            Assert.That(turret.Value.Integrity, Is.EqualTo(40f).Within(1e-4f));
+
+            // 2) Tamir edilen vagon koparsa tamir iptal olur, kit harcanmaz
+            Assert.That(chain.TryStartRepair(0f).Succeeded, Is.True);
+            Assert.That(chain.StepRepair(1.5f, 0f, out _), Is.False);
+            Assert.That(chain.TryBreakAfter(bio), Is.True);
+            Assert.That(chain.IsRepairing, Is.False);
+            Assert.That(chain.RepairingModuleId, Is.EqualTo(-1));
+            Assert.That(chain.RepairKits, Is.EqualTo(2));
+            Assert.That(turret.Value.Integrity, Is.EqualTo(40f).Within(1e-4f));
         }
 
         [Test]
@@ -641,12 +862,15 @@ namespace Game.Tests.EditMode
 
             var telemetryCheck = new WagonTelemetryEntry[4];
             int tCount = chain.FillTelemetryOrder(telemetryCheck);
-            Assert.That(tCount, Is.EqualTo(2));
-            Assert.That(telemetryCheck[1].DerelictHint, Is.EqualTo(DerelictHintKind.CoolingLeak));
+            Assert.That(tCount, Is.EqualTo(1), "Bağlanmamış enkaz can barında görünmez.");
 
             // Seferde yaklaşıp Concat ile çekilir; istasyona varana kadar içerik gizli kalır ve bozulma işlemez
             Assert.That(chain.TryRecouple(), Is.True);
             Assert.That(chain.AttachedCount, Is.EqualTo(2));
+            Assert.That(chain.FillTelemetryOrder(telemetryCheck), Is.EqualTo(2));
+            Assert.That(telemetryCheck[1].Kind, Is.EqualTo(ModuleKind.BioCargo));
+            Assert.That(telemetryCheck[1].IsDetached, Is.False);
+            Assert.That(telemetryCheck[1].DerelictHint, Is.EqualTo(DerelictHintKind.CoolingLeak));
             chain.TickCargoDecay(15f);
             Assert.That(derelict.Value.IsUninspectedDerelict, Is.True);
             Assert.That(derelict.Value.RemainingDecaySeconds, Is.EqualTo(40f).Within(1e-4f));
@@ -865,7 +1089,8 @@ namespace Game.Tests.EditMode
             var chain = new ShipChain(ModuleSpec.CreateHull(), recoupleDistance: 4f, recoupleCooldown: 0f);
             DLNode<ShipModuleState> bio = chain.AddModuleLast(BioCargoSpec());
             DLNode<ShipModuleState> turret = chain.AddModuleLast(TurretSpec(integrity: 100f));
-            DLNode<ShipModuleState> freight = chain.AddModuleLast(FreightSpec(spareParts: 1000));
+            chain.AddModuleLast(FreightSpec());
+            var wallet = new CreditWallet(100000);
 
             TestDelegate hotCycle = () =>
             {
@@ -877,9 +1102,11 @@ namespace Game.Tests.EditMode
 
                 _ = chain.CalculatePropulsionBonuses();
                 _ = chain.CalculateTotalSpareParts();
-                chain.ApplyDamage(turret, 75f);
-                chain.TryRepairMalfunctioningModule(0f);
-                freight.Value.SpareParts = 1000;
+                chain.TryBuyRepairKit(isDocked: true, wallet);
+                chain.ApplyDamage(turret, 35f);
+                chain.TryStartRepair(0f);
+                chain.StepRepair(2.5f, 0f, out _);
+                chain.StepRepair(2.5f, 0f, out _);
 
                 chain.TryBreakAfter(bio, new FlightVector2(0f, -0.5f));
                 for (int tick = 0; tick < 50; tick++)

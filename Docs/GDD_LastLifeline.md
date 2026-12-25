@@ -18,7 +18,7 @@
    - Bağlı çekilen gizli içerikli enkazların (`Salvage`) içeriği istasyona kenetlenildiğinde (`InspectDerelictsOnDock`) açığa çıkar.
 2. **Navigasyon & Rota Planlama (`IsDocked == true`):**
    - Yıldız haritasında güvenli (uzun, düşük riskli) veya kestirme (kısa, yüksek tehlikeli) hat seçimi, Undo/Redo hamle geçmişi (`RouteEditHistory`) ve `Dijkstra` ile **Mavi (En Güvenli)** ve **Turuncu (En Kestirme)** rotaların aynı anda önizlenmesi.
-   - **Sefer sırasında rota menüsü kilitlidir (`IsDocked == false`)**; yalnızca **Tek Seçenekli Acil Durum Düğmesi** (en yakın güvenli istasyona görev ödülünü yakarak, itibar cezası ve yakıt maliyetiyle tek yönlü kaçış) aktiftir.
+   - **Sefer sırasında rota menüsü kilitlidir (`IsDocked == false`)**; tren varışa kadar rotasını değiştiremez. Yolda yakıt biterse **Acil Yakıt Tankeri** çağrılabilir (bkz. Bölüm 4).
 3. **Yolculuk (Sefer & Hayatta Kalma — Yatay Koridor):**
    - İzometrik kamera açısında mekik sabit uzay koridorunda **yalnızca yatay eksende** gaz, fren ve `ChronoDrive` (`SimulationTimeScale = 0.5f` üzerinden `%50` taktiksel yavaşlatma, ekstra yakıt ve soğuma süreli) ile ilerler; 360° serbest uçuş veya sağa-sola manevra yoktur.
    - Rölanti/bekleme sırasında da düşük oranda yakıt tüketimi ve yalnızca aktif yük taşıyan (`HasPayload == true`) `BioCargo` vagonlarında bozulma devam eder.
@@ -96,8 +96,8 @@
   - Yüksek itibar VIP ve yüksek ödemeli kontratların kilidini açar.
   - Düşük itibar istasyonlardaki yakıt, onarım ve yedek parça (`SpareParts`) fiyatlarına zam uygular.
 - **Başarısızlık (Game Over / İflas) Koşulları:**
-  - Uzayda yakıt `0` olduğunda otomatik **Acil Çekici Hizmeti** devreye girer (yüksek kredi cezası + aktif kargo kontratlarının iptali).
-  - Oyuncunun kredisi çekici masrafını karşılamıyorsa **VEYA** tüm yük/yolcu vagonları yok olup eldeki kredi yeni vagon satın almaya yetmiyorsa **İflas (Game Over)** gerçekleşir.
+  - Uzayda yakıt `0` olduğunda oyun durur ve oyuncuya **Acil Yakıt Tankeri** sorulur (varsayılan `500 kr`; ücret ve dolum oranı Inspector'dan ayarlanır). Kabul edilirse tek yakıt vagonlu bir tren yan şeritten gelir, depoyu doldurur ve sefer kaldığı yerden sürer; tanker yanımızdayken tehdit gelmez, yük ve kontratlar korunur.
+  - Oyuncu tankeri reddederse ya da kredisi ücrete yetmediği için seferi bitirirse **VEYA** tüm yük/yolcu vagonları yok olup eldeki kredi yeni vagon satın almaya yetmiyorsa **İflas (Game Over)** gerçekleşir.
 
 ---
 
@@ -113,7 +113,7 @@
   4. `DoublyLinkedList<T>.SortInPlace` (Linked List Merge Sort — düğüm yeniden bağlama, kopyasız)
 - **Tek Tuş `Taktiksel Diz` (`TacticalOrderKey` + `SortInPlace`):** UI'da tek butonla çalıştırılır. `DoublyLinkedList<T>.SortInPlace` çağrılmadan önce vagonlar tek geçişte ($O(n)$, 0 GC) taranarak ön/arka `Freight` tamponu, `Turret` aralığı ve `FuelCryo–BioCargo` bitişik eşleşmesine göre sabit bir **`TacticalOrderKey`** atanır; ardından `SortInPlace` düğümlerin `Prev`/`Next` işaretçilerini bu anahtar üzerinden $O(n \log n)$ sürede kopyasız yeniden bağlar (`Kokpit -> Freight -> Turret -> BioCargo + Bitişik FuelCryo + Passenger -> Turret -> Freight`).
 - **İstasyonda Vagon Satma / Hurdaya Ayırma (`Sell / Scrap`) & Ters Çevir:** İstasyonda (`IsDocked == true`) sağlam vagonlar değerinin belirli bir yüzdesine satılabilir; enkaz avcılığından (`Salvage`) çıkan boş veya bozuk içerikli vagonlar düşük bir hurda bedeliyle `DoublyLinkedList.Remove` kullanılarak zincirden çıkarılabilir; `ReverseTailAfterHead` ile kokpit hariç dizilim ters çevrilebilir.
-- **Sprint 5 Çekirdek Kapsamı vs. Ek Hedefler (Stretch Goals):** Sprint 5 çekirdeğinde sabit `TacticalOrderKey` + `DoublyLinkedList.SortInPlace`, `GreedyCargoLoader`, `MarketBoard`, `Sell / Scrap`, `MaxChainLength = 12`, `HasPayload == true`, basit `Reputation` çarpanı ve yakıt `0` Game Over yer alır. Ekstra **Acil Çekici Hizmeti** ve **enkaz telemetri ipucu UI'ları** vakit kalırsa Sprint 6 sonrasına bırakılır.
+- **Sprint 5 Çekirdek Kapsamı vs. Ek Hedefler (Stretch Goals):** Sprint 5 çekirdeğinde sabit `TacticalOrderKey` + `DoublyLinkedList.SortInPlace`, `GreedyCargoLoader`, `MarketBoard`, `Sell / Scrap`, `MaxChainLength = 12`, `HasPayload == true`, basit `Reputation` çarpanı ve yakıt `0` Game Over yer alır. **Acil Yakıt Tankeri** (`FuelRescue`) sonradan eklendi. Ekstra **enkaz telemetri ipucu UI'ları** vakit kalırsa Sprint 6 sonrasına bırakılır.
 
 ### Sprint 6: `BlackBoxRecorder`, `ChronoDrive`, `MinHeap` & `RoutePlanner`
 - **`BlackBoxRecorder` (500 Kayıtlık Sabit Kapasiteli `Deque`):** `PushBack` ile son 10 saniyenin (50 Hz × 10 sn, `< 4 MB`, 0 GC) fizik ve hasar durumunu kaydeder; `TryPopBack` ile istasyonda veya çarpışma anında geriye doğru tekrar oynatma ve telemetri analizi sunar.
