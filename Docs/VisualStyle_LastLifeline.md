@@ -35,7 +35,7 @@ Bu doküman; **Last Lifeline** için Unity 6 LTS (URP `17.6.0`) ve Blender 5.1 (
 1. **`Hull` (Kokpit / Head):** Eğimli zırhlı lokomotif burnu, koyu camlı üst köprü, mat kırık beyaz ana gövde, yan manevra nozülleri (`L ≈ 2.1m`).
 2. **`BioCargo` (Biyo-Kargo):** Kırık beyaz çerçeve içinde tıbbi/buz camgöbeği (`#24B8C9`) aydınlatmalı silindirik/kapsül biyo-tanklar.
 3. **`Passenger` (Yolcu):** Uzun yan pencere şeridi boyunca yumuşak sıcak iç cam ışığı (`#F2C98A`, sarı arızayla karışmayan sıcak krem-kehribar cam) ve yuvarlatılmış üst kabin.
-4. **`Freight` (Yük & Yedek Parça):** Koyu şasi üzerine oturan kilitli ağır sanayi konteynerleri, **muted endüstriyel turuncu (`#C96A2B`)** şeritler ve yedek parça sandıkları.
+4. **`Freight` (Ağır Yük):** Koyu şasi üzerine oturan kilitli ağır sanayi konteynerleri, **muted endüstriyel turuncu (`#C96A2B`)** şeritler ve yedek parça sandıkları.
 5. **`Turret` (Taret):** Alçak koyu arduvaz-çelik kaide, üstte yüksek kontrastlı döner çift namlu tareti ve muted turuncu hedefleme aksanı.
 6. **`FuelCryo` (Yakıt / Kriyo):** Soğutma kanatçıklı yatay kriyo basınç tankları, buz camgöbeği boru hatları ve koyu çelik kelepçeler.
 7. **`Thruster` (İtki / Motor):** Arkaya doğru açılan çift ağır itici çanı, çelik ısı kalkanı ve parlak buz-mavi egzoz çekirdeği (`#5CE1FF`).
@@ -75,4 +75,4 @@ Bu doküman; **Last Lifeline** için Unity 6 LTS (URP `17.6.0`) ve Blender 5.1 (
 - **Takvim Eşleşmesi:**
   - **Sprint 5 Öncesi (Adım 1 — Aktif):** Görsel stil dokümanı, `VisualPalette.asset`, paylaşımlı URP materyaller + rim shader, çok-renderer `ModuleView`, `SectorFlight` koyu uzay arka plan & ışık dengesi.
   - **Sprint 5:** Galaktik Pazar, 4 sıralama, `Taktiksel Diz`, `Sell / Scrap`, `HasPayload`, `MaxChainLength = 12`, istasyon `7m` taret halkaları & `FuelCryo–BioCargo` bağları + Blender vagon blockout entegrasyonu.
-  - **Sprint 6:** `BlackBoxRecorder`, `ChronoDrive`, `EventScheduler`, `RoutePlanner` (BFS + Dijkstra + Top-5) + **Adım 2 `StarMap` UI**, **2–3 gemilik baskın**, **4 slotlu ekran dışı gösterge** ve **`Salvage` enkaz görsel/UI cilası**.
+  - **Sprint 6:** `BlackBoxRecorder` + Zaman Pusulası (`Z` ile geri sarma), `EventScheduler`, `RoutePlanner` (BFS + Dijkstra + Top-5) + **Adım 2 `StarMap` UI**, **en fazla 2 gemilik baskın** (ekran dışı gösterge yok) ve **`Salvage` enkaz görsel/UI cilası**.

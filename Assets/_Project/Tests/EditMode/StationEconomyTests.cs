@@ -58,6 +58,36 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void StationPrices_DefaultMatchesOldList_AndGivenPricesAreCharged()
+        {
+            for (int kind = 0; kind < StationPrices.KindCount; kind++)
+            {
+                bool expected = StationPriceList.TryGetBaseValue((ModuleKind)kind, out int old);
+                Assert.That(StationPrices.Default.TryGetBaseValue((ModuleKind)kind, out int value), Is.EqualTo(expected));
+                Assert.That(value, Is.EqualTo(old));
+            }
+
+            var prices = new StationPrices(new[] { 0, 310, 0, 0, 0, 0, 0 }, fuelPricePerUnit: 5, repairPricePerModule: 70);
+            var wallet = new CreditWallet(1000);
+            var rep = new ReputationModel(100f);
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            StationServiceStatus bought = StationServices.BuyModule(
+                true, wallet, chain, rep, MakeSpec(ModuleKind.BioCargo), out DLNode<ShipModuleState> added, out int spent, prices);
+            Assert.That(bought, Is.EqualTo(StationServiceStatus.Success));
+            Assert.That(spent, Is.EqualTo(310));
+            Assert.That(wallet.Balance, Is.EqualTo(690));
+
+            StationServiceStatus notSold = StationServices.BuyModule(
+                true, wallet, chain, rep, MakeSpec(ModuleKind.Freight), out _, out _, prices);
+            Assert.That(notSold, Is.EqualTo(StationServiceStatus.InvalidModule));
+
+            StationServices.SellModule(true, wallet, chain, added, out int earned, out _, prices);
+            Assert.That(earned, Is.EqualTo(186)); // 310'un %60'ı
+            Assert.Throws<ArgumentException>(() => new StationPrices(new int[3], 2, 40));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new StationPrices(new int[StationPrices.KindCount], 0, 40));
+        }
+
+        [Test]
         public void StationPriceList_HasExpectedBaseValuesAndExcludesHull()
         {
             Assert.That(StationPriceList.TryGetBaseValue(ModuleKind.BioCargo, out int bio), Is.True);

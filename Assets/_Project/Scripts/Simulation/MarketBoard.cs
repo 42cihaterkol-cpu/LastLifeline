@@ -2,6 +2,14 @@ using System;
 using System.Collections.Generic;
 using Game.Collections;
 
+    /// <summary>Yükün bulunma sıklığı; pazar tablosunda sıralama anahtarıdır (büyük = daha nadir).</summary>
+    public enum CargoRarity
+    {
+        Common = 0,
+        Uncommon = 1,
+        Rare = 2,
+    }
+
 namespace Game.Simulation
 {
     /// <summary>Galaktik Pazar koloni kriz etiketi. Katman: <c>Game.Simulation</c> (saf C#).</summary>
@@ -31,6 +39,7 @@ namespace Game.Simulation
         ValuePerMass = 3,
         CrisisTag = 4,
         Destination = 5,
+        Rarity = 6,
     }
 
     /// <summary>
@@ -53,6 +62,8 @@ namespace Game.Simulation
         /// <summary>Teklifin alındığı istasyon; 0 = bilinmiyor.</summary>
         public readonly int OriginNodeId;
 
+        public readonly CargoRarity Rarity;
+
         /// <summary>Birim kütle başına kredi değeri (açgözlü yükleme önceliği). O(1).</summary>
         public float ValuePerMass => Mass > 0f ? Value / Mass : 0f;
 
@@ -65,7 +76,8 @@ namespace Game.Simulation
             ModuleKind requiredModuleKind = ModuleKind.Freight,
             ColonyCrisisTag crisisTag = ColonyCrisisTag.None,
             int destinationNodeId = 0,
-            int originNodeId = 0)
+            int originNodeId = 0,
+            CargoRarity rarity = CargoRarity.Common)
         {
             if (name == null)
             {
@@ -96,6 +108,7 @@ namespace Game.Simulation
             CrisisTag = crisisTag;
             DestinationNodeId = destinationNodeId;
             OriginNodeId = originNodeId;
+            Rarity = rarity;
         }
     }
 
@@ -352,6 +365,8 @@ namespace Game.Simulation
                         return ((int)x.CrisisTag).CompareTo((int)y.CrisisTag);
                     case MarketSortColumn.Destination:
                         return x.DestinationNodeId.CompareTo(y.DestinationNodeId);
+                    case MarketSortColumn.Rarity:
+                        return ((int)x.Rarity).CompareTo((int)y.Rarity);
                     default:
                         return 0;
                 }

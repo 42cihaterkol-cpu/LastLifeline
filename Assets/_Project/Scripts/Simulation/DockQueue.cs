@@ -89,7 +89,7 @@ namespace Game.Simulation
     /// <see cref="TryBoardNext"/> / <see cref="TryPeekNext"/> çağrılarında amortize O(1) ile atlanır.
     /// </para>
     /// <para>
-    /// Öncelikli yolcular (VIP) ayrı bir <see cref="RingQueue{T}"/> içinde bekler ve her zaman önce biner; iki kuyruk da
+    /// Öncelikli yolcular (VIP) <see cref="MinHeap{TItem, TPriority}"/> içinde bekler ve her zaman önce biner; iki kuyruk da
     /// kendi içinde geliş sırasını korur.
     /// </para>
     /// <para>
@@ -108,7 +108,9 @@ namespace Game.Simulation
         private static readonly Func<PassengerTicket, bool> IsTicketCanceled = t => t == null || t.IsCanceled;
 
         private readonly RingQueue<PassengerTicket> _queue;
-        private readonly RingQueue<PassengerTicket> _priorityQueue;
+        // VIP'ler öncelik kuyruğunda: küçük öncelik önce, eşit öncelikte geliş sırası (MinHeap ikinci anahtarı)
+        private const int VipPriority = 0;
+        private readonly MinHeap<PassengerTicket, int> _vipQueue;
         private PassengerTicket[] _activeWaiters;
         private int _activeWaiterCount;
         private int _nextTicketId = 1;
@@ -132,7 +134,7 @@ namespace Game.Simulation
             }
 
             _queue = new RingQueue<PassengerTicket>(initialCapacity, IsTicketCanceled);
-            _priorityQueue = new RingQueue<PassengerTicket>(4, IsTicketCanceled);
+            _vipQueue = new MinHeap<PassengerTicket, int>(4);
             _activeWaiters = initialCapacity == 0 ? Array.Empty<PassengerTicket>() : new PassengerTicket[initialCapacity];
         }
 
@@ -140,7 +142,7 @@ namespace Game.Simulation
         public int WaitingCount => _activeWaiterCount;
 
         /// <summary>Henüz <c>Dequeue</c> sırasında atlanmamış iptalli biletler dahil tampondaki kayıt sayısı. O(1).</summary>
-        public int BufferedCount => _queue.Count + _priorityQueue.Count;
+        public int BufferedCount => _queue.Count + _vipQueue.Count;
 
         /// <summary>Aktif bekleyen yolcu yoksa <c>true</c>. O(1).</summary>
         public bool IsEmpty => _activeWaiterCount == 0;
@@ -180,7 +182,15 @@ namespace Game.Simulation
             _activeWaiters[_activeWaiterCount] = ticket;
             _activeWaiterCount++;
 
-            (priority ? _priorityQueue : _queue).Enqueue(ticket);
+            if (priority)
+            {
+                _vipQueue.Push(ticket, VipPriority); // O(log v)
+            }
+            else
+            {
+                _queue.Enqueue(ticket);
+            }
+
             PassengerArrived?.Invoke(ticket);
         }
 
@@ -190,7 +200,7 @@ namespace Game.Simulation
         /// </summary>
         public bool TryBoardNext(out PassengerTicket ticket)
         {
-            if (!_priorityQueue.TryDequeue(out ticket) && !_queue.TryDequeue(out ticket))
+            if (!_vipQueue.TryPop(out ticket, out _) && !_queue.TryDequeue(out ticket))
             {
                 return false;
             }
@@ -206,7 +216,7 @@ namespace Game.Simulation
         /// Amortize O(1), 0 GC.
         /// </summary>
         public bool TryPeekNext(out PassengerTicket ticket)
-            => _priorityQueue.TryPeek(out ticket) || _queue.TryPeek(out ticket);
+            => _vipQueue.TryPeek(out ticket, out _) || _queue.TryPeek(out ticket);
 
         /// <summary>Sıradaki geçerli yolcu <paramref name="ticketId"/> kimlikli olan mı. Amortize O(1), 0 GC.</summary>
         public bool IsNext(int ticketId) => TryPeekNext(out PassengerTicket next) && next.Id == ticketId;
@@ -221,6 +231,7 @@ namespace Game.Simulation
 
             ticket.MarkCanceled();
             RemoveFromActiveWaiters(ticket);
+            RemoveFromVipQueue(ticket);
             PassengerCanceled?.Invoke(ticket);
             return true;
         }
@@ -251,6 +262,7 @@ namespace Game.Simulation
                 if (ticket.AdvancePatience(deltaTime))
                 {
                     RemoveFromActiveWaitersAt(i);
+                    RemoveFromVipQueue(ticket);
                     expiredCount++;
                     PassengerCanceled?.Invoke(ticket);
                 }
@@ -270,7 +282,16 @@ namespace Game.Simulation
 
             _activeWaiterCount = 0;
             _queue.Clear();
-            _priorityQueue.Clear();
+            _vipQueue.Clear();
+        }
+
+        // İptal edilen VIP hemen çıkarılır: en öne alınıp alınır. O(log v), 0 GC.
+        private void RemoveFromVipQueue(PassengerTicket ticket)
+        {
+            if (_vipQueue.TryUpdatePriority(ticket, int.MinValue))
+            {
+                _vipQueue.Pop();
+            }
         }
 
         private void RemoveFromActiveWaiters(PassengerTicket ticket)

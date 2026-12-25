@@ -4,36 +4,77 @@ using Game.Simulation;
 namespace Game.Runtime
 {
     /// <summary>
-    /// Koridor tehdit veya asteroid yağmuru dalgasının statik tanım varlığı (<c>ScriptableObject</c>).
-    /// Katman: <c>Game.Runtime</c>.
-    /// <para>
-    /// Play Mode'da <c>ScriptableObject</c> üzerine yazılan değerler kalıcı olduğu için çalışma zamanı
-    /// sayaçları burada tutulmaz; değerler yalnızca salt-okunur parametre kaynağı olarak okunur.
-    /// </para>
+    /// Tek asteroit ve asteroid yağmuru dalgalarının ayarları. Katman: <c>Game.Runtime</c>. Çalışma zamanında yalnızca okunur; sayaçlar burada tutulmaz. O(1), 0 GC.
     /// </summary>
-    [CreateAssetMenu(fileName = "WaveDefinition", menuName = "Last Lifeline/Wave Definition")]
+    [CreateAssetMenu(fileName = "WaveDefinition", menuName = "Last Lifeline/Asteroid Wave Definition")]
     public sealed class WaveDefinition : ScriptableObject
     {
-        [SerializeField] private string waveName = "Standard Asteroid Shower";
-        [SerializeField] private ThreatKind threatKind = ThreatKind.ShowerAsteroid;
-        [SerializeField] private bool isShortcutRoute;
-        [SerializeField, Min(1)] private int waveCount = 3;
-        [SerializeField, Min(1)] private int asteroidsPerWave = 4;
-        [SerializeField, Min(0.5f)] private float waveIntervalSeconds = 3f;
-        [SerializeField, Min(0.5f)] private float threatSpeed = 7.5f;
+        [Header("Tek asteroit")]
+        [SerializeField, Min(1f)] private float spawnIntervalSeconds = 4f;
+        [SerializeField, Min(0.2f)] private float warningSeconds = 1.2f;
+        [SerializeField, Min(1f)] private float threatSpeed = 7.5f;
         [SerializeField, Min(1f)] private float threatHitPoints = 60f;
         [SerializeField, Min(1f)] private float threatDamage = 45f;
-        [SerializeField, Min(0.5f)] private float hazardFactor = 1.5f;
 
-        public string WaveName => waveName;
-        public ThreatKind ThreatKind => threatKind;
-        public bool IsShortcutRoute => isShortcutRoute;
-        public int WaveCount => waveCount;
-        public int AsteroidsPerWave => asteroidsPerWave;
-        public float WaveIntervalSeconds => waveIntervalSeconds;
+        [Header("Yağmur olasılığı (etap başına)")]
+        [SerializeField, Range(0f, 1f)] private float safeShowerChance = 0.2f;
+        [SerializeField, Range(0f, 1f)] private float shortcutShowerChance = 0.7f;
+        [SerializeField, Min(0f)] private float showerGraceSeconds = 10f;
+        [SerializeField, Range(0f, 1f)] private float stormShowerChance = 0.9f;
+        [SerializeField, Range(0.2f, 1f)] private float stormSpawnIntervalScale = 0.5f;
+
+        [Header("Yağmur dalgaları")]
+        [SerializeField, Min(1f)] private float showerHazardFactor = 2f;
+        [SerializeField, Min(1)] private int waveCount = 3;
+        [SerializeField, Min(1)] private int asteroidsPerWave = 3;
+        [SerializeField, Min(0.1f)] private float waveGapSeconds = 2.2f;
+        [SerializeField, Min(0.1f)] private float showerSpeedFactor = 1.1f;
+        [SerializeField, Min(1f)] private float showerHitPoints = 40f;
+        [SerializeField, Min(0f)] private float showerDamage = 35f;
+        [SerializeField, Min(1f)] private float showerZoneHalfWidth = 8f;
+
+        [Header("Kestirme ve yüksek tehlikede yoğunlaşma")]
+        [SerializeField, Min(0)] private int shortcutExtraWaves = 2;
+        [SerializeField, Min(0)] private int shortcutExtraAsteroids = 2;
+        [SerializeField, Min(1f)] private float highHazardThreshold = 2f;
+        [SerializeField, Min(0)] private int highHazardExtraAsteroids = 1;
+        [SerializeField, Min(0.1f)] private float shortcutGapScale = 0.75f;
+        [SerializeField, Min(0.1f)] private float minWaveGapSeconds = 0.8f;
+
+        public float SpawnIntervalSeconds => spawnIntervalSeconds;
+        public float WarningSeconds => warningSeconds;
         public float ThreatSpeed => threatSpeed;
         public float ThreatHitPoints => threatHitPoints;
         public float ThreatDamage => threatDamage;
-        public float HazardFactor => hazardFactor;
+        public float SafeShowerChance => safeShowerChance;
+        public float ShortcutShowerChance => shortcutShowerChance;
+        public float ShowerGraceSeconds => showerGraceSeconds;
+        public float StormShowerChance => stormShowerChance;
+        public float StormSpawnIntervalScale => stormSpawnIntervalScale;
+        public float ShowerHazardFactor => showerHazardFactor;
+        public int WaveCount => waveCount;
+        public int AsteroidsPerWave => asteroidsPerWave;
+        public float WaveGapSeconds => waveGapSeconds;
+        public float ShowerSpeedFactor => showerSpeedFactor;
+        public float ShowerHitPoints => showerHitPoints;
+        public float ShowerDamage => showerDamage;
+        public float ShowerZoneHalfWidth => showerZoneHalfWidth;
+        public int ShortcutExtraWaves => shortcutExtraWaves;
+        public int ShortcutExtraAsteroids => shortcutExtraAsteroids;
+        public float HighHazardThreshold => highHazardThreshold;
+        public int HighHazardExtraAsteroids => highHazardExtraAsteroids;
+        public float ShortcutGapScale => shortcutGapScale;
+        public float MinWaveGapSeconds => minWaveGapSeconds;
+
+        /// <summary>Simülasyona aktarılacak yoğunlaşma değerleri. O(1), 0 GC.</summary>
+        public ShowerScaling Scaling => new ShowerScaling
+        {
+            ShortcutExtraWaves = shortcutExtraWaves,
+            ShortcutExtraAsteroids = shortcutExtraAsteroids,
+            HighHazardThreshold = highHazardThreshold,
+            HighHazardExtraAsteroids = highHazardExtraAsteroids,
+            ShortcutGapScale = shortcutGapScale,
+            MinWaveGapSeconds = minWaveGapSeconds,
+        };
     }
 }

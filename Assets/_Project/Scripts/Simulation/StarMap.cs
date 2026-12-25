@@ -119,6 +119,60 @@ namespace Game.Simulation
             _edges = initialEdgeCapacity == 0 ? Array.Empty<RouteEdge>() : new RouteEdge[initialEdgeCapacity];
         }
 
+        /// <summary>
+        /// Halka haritayı kurar: sırada yan yana olan istasyonlar güvenli hatla, diğerleri kestirmeyle iki yönlü bağlanır.
+        /// Mesafe, harita konumları arasındaki uzaklığın <paramref name="unitsPerMapUnit"/> katıdır (yuvarlanır). O(V²·E).
+        /// </summary>
+        /// <param name="ring">İstasyonlar, halka sırasıyla.</param>
+        /// <param name="unitsPerMapUnit">Bir harita biriminin sefer mesafesi.</param>
+        /// <param name="shortcutHazard">Kestirme hatların tehlike katsayısı (güvenli hatta 1).</param>
+        /// <exception cref="ArgumentNullException"><paramref name="ring"/> null ise.</exception>
+        public static StarMap CreateRing(StarNode[] ring, float unitsPerMapUnit, float shortcutHazard)
+        {
+            if (ring == null)
+            {
+                throw new ArgumentNullException(nameof(ring));
+            }
+
+            int count = ring.Length;
+            var map = new StarMap(count, count * Math.Max(0, count - 1));
+            for (int i = 0; i < count; i++)
+            {
+                map.AddNode(in ring[i]);
+            }
+
+            for (int from = 0; from < count; from++)
+            {
+                for (int to = 0; to < count; to++)
+                {
+                    if (from == to)
+                    {
+                        continue;
+                    }
+
+                    StarNode a = ring[from];
+                    StarNode b = ring[to];
+                    float dx = a.MapX - b.MapX;
+                    float dy = a.MapY - b.MapY;
+                    float distance = MathF.Round(MathF.Sqrt((dx * dx) + (dy * dy)) * unitsPerMapUnit);
+                    int id = (a.NodeId * 100) + (b.NodeId * 10);
+
+                    map.AddEdge(AreRingNeighbours(from, to, count)
+                        ? new RouteEdge(id + 1, a.NodeId, b.NodeId, RouteEdgeKind.Safe, distance, 1f)
+                        : new RouteEdge(id + 2, a.NodeId, b.NodeId, RouteEdgeKind.Shortcut, distance, shortcutHazard, hasDerelictSignal: true));
+                }
+            }
+
+            return map;
+        }
+
+        /// <summary>Halka sırasındaki iki istasyon (0 tabanlı) yan yana mı. O(1), 0 GC.</summary>
+        public static bool AreRingNeighbours(int a, int b, int count)
+        {
+            int gap = Math.Abs(a - b);
+            return gap == 1 || gap == count - 1;
+        }
+
         /// <summary>Haritadaki istasyon sayısı. O(1).</summary>
         public int NodeCount => _nodeCount;
 

@@ -198,7 +198,7 @@ namespace Game.Simulation
                     }
 
                     if (s.Kind == ModuleKind.Turret
-                        && (s.AmmoLeft / (float)ShipModuleState.TurretAmmoCapacity) < LowTurretAmmoThresholdRatio)
+                        && s.AmmoLeft < (int)MathF.Round(ShipModuleState.TurretAmmoCapacity * LowTurretAmmoThresholdRatio))
                     {
                         AddCandidate(SystemAlertKind.TurretAmmoLow, s.ModuleId, s.Kind, wagonIndex);
                     }

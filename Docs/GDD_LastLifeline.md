@@ -2,134 +2,252 @@
 
 > *"Every module is a promise. Every shortcut is a gamble."*
 
-**Motor & Teknoloji:** Unity 6 LTS, URP, Saf C# Veri Yapıları (`noEngineReferences: true`), PC Öncelikli + Steam Deck  
-**Tür:** 3D İzometrik Uzay Lojistiği, Ticaret, Rota Planlama ve Hayatta Kalma  
-**Görsel Stil Rehberi:** [VisualStyle_LastLifeline.md](file:///c:/Users/42cih/IronCaravan/Docs/VisualStyle_LastLifeline.md) (NASA-punk palet, `+X` dünya / `+Z` lokal eksen, geniş sarı panel yasağı, paylaşımlı URP materyaller)
+**Motor & Teknoloji:** Unity 6 (6000.6.10f1), URP, Input System, saf C# veri yapıları (`noEngineReferences: true`)
+**Platform:** Önce PC, sonra Steam Deck (hedef)
+**Tür:** 3D izometrik uzay lojistiği, ticaret, rota planlama ve hayatta kalma
+**Görsel stil:** [VisualStyle_LastLifeline.md](VisualStyle_LastLifeline.md) (genel palet), [gorsel-stil.md](gorsel-stil.md) (istasyon ve menü örneği)
+
+**Tema:** Ders dokümanı (Iron Caravan) demiryolu temalıdır. Last Lifeline aynı mekanikleri ve veri yapılarını uzayda kurar: lokomotif yerine kokpit, ray yerine uzay hattı, haydut yerine korsan. **Dersin hocası uzay temasını onayladı.**
+
+Bu dokümandaki sayılar, karmaşıklıklar ve sınıf adları koddan alınmıştır. Kodda olmayan bir özellik burada yazmaz.
 
 ---
 
-## 1. Temel Oyun Döngüsü (4 Faz) ve İstasyon Kilidi (`IsDocked`)
+## 1. Temel Oyun Döngüsü
 
-1. **İstasyon (`IsDocked == true` — Kenetlenme, Bakım & Dizilim):**
-   - Yolcu kuyruğundan kolonist/bilim insanı alımı, biyolojik kargo yükleme, yeni vagon (`BioCargo`, `Passenger`, `Freight`, `Turret`, `FuelCryo`, `Thruster`) satın alma, **Vagon Sat / Hurdaya Ayır (`Sell / Scrap`)** (`DoublyLinkedList.Remove` ile sağlam vagonu değerinin belirli bir yüzdesine satma veya enkazdan çıkan boş/bozuk vagonu düşük hurda bedeliyle çıkarma) ve vagon dizilimi.
-   - **Maksimum Tren Uzunluğu (`MaxChainLength = 12`):** Zero-GC sabit boyutlu HUD telemetri ve çarpışma dizilerinin taşmasını önlemek için ana trene bağlanabilecek maksimum vagon sayısı Kokpit dahil **`12`** ile sabitlenir. Bu sınıra ulaşıldığında istasyonda yeni vagon satın alma ve uzayda enkaz kenetleme (`Concat`) uyarı vererek engellenir.
-   - İstasyonda **kredi karşılığı sarı arızalı vagonları onarma ("Tümünü Onar")**, `Freight` vagonlarının tamir yedek parçalarını (`SpareParts`) doldurma ve yakıt ikmali yapılır.
-   - İstasyonda dizilim sırasında **`7m` taret menzil halkaları** ve **`FuelCryo–BioCargo` komşuluk bağları** görsel olarak çizilir; oyuncu kör noktaları ve soğutma komşuluklarını anlık görür.
-   - Bağlı çekilen gizli içerikli enkazların (`Salvage`) içeriği istasyona kenetlenildiğinde (`InspectDerelictsOnDock`) açığa çıkar.
-2. **Navigasyon & Rota Planlama (`IsDocked == true`):**
-   - Yıldız haritasında güvenli (uzun, düşük riskli) veya kestirme (kısa, yüksek tehlikeli) hat seçimi, Undo/Redo hamle geçmişi (`RouteEditHistory`) ve `Dijkstra` ile **Mavi (En Güvenli)** ve **Turuncu (En Kestirme)** rotaların aynı anda önizlenmesi.
-   - **Sefer sırasında rota menüsü kilitlidir (`IsDocked == false`)**; tren varışa kadar rotasını değiştiremez. Yolda yakıt biterse **Acil Yakıt Tankeri** çağrılabilir (bkz. Bölüm 4).
-3. **Yolculuk (Sefer & Hayatta Kalma — Yatay Koridor):**
-   - İzometrik kamera açısında mekik sabit uzay koridorunda **yalnızca yatay eksende** gaz, fren ve `ChronoDrive` (`SimulationTimeScale = 0.5f` üzerinden `%50` taktiksel yavaşlatma, ekstra yakıt ve soğuma süreli) ile ilerler; 360° serbest uçuş veya sağa-sola manevra yoktur.
-   - Rölanti/bekleme sırasında da düşük oranda yakıt tüketimi ve yalnızca aktif yük taşıyan (`HasPayload == true`) `BioCargo` vagonlarında bozulma devam eder.
-   - `BlackBoxRecorder` (`500` kayıtlık sabit kapasiteli `Deque`, `< 4 MB`) son 10 saniyenin fizik ve hasar durumunu `PushBack` ile kaydeder, `TryPopBack` ile geriye doğru tekrar oynatma/analiz sunar.
-4. **Galaktik Pazar & Geliştirme (`IsDocked == true`):**
-   - Koloni kriz etiketli (*"Salgın Uyarısı"*, *"İnşaat Seferberliği"* vb.) `MarketBoard` tablosu, 4 sıralama algoritması, `GreedyCargoLoader` otomatik yükleme, `Taktiksel Diz` (`TacticalOrderKey` + `DoublyLinkedList.SortInPlace`) ve **"Kokpit Hariç Dizilimi Ters Çevir"** (`ReverseTailAfterHead` — `DoublyLinkedList.Reverse`).
+| Ders PDF'indeki faz | Last Lifeline karşılığı |
+| :--- | :--- |
+| Station | Kenetliyken (`IsDocked`) yolcu ve yük alma, vagon bakımı ve dizilimi |
+| Journey | Rota seçimi, yatay koridorda sefer, tehditler, fırtına, telgraf |
+| Market | Pazar panelinde yük alma ve sıralama; varışta otomatik teslimat |
+| Upgrade | Vagon Bakım panelinde yeni vagon, yakıt, mermi ve onarım |
+
+1. **İstasyon:** Oyun Alpha Dock'ta kenetli başlar. Alt ortadaki düğmeler **ROTA**, **PAZAR**, **VAGON ve GELİŞTİRME** ve **LİDERLİK TABLOSU** ekranlarını açar.
+2. **Rota:** Oyuncu haritada istasyonları tıklar, güvenli veya kestirme rotayı seçer. Hareket öncesi mesafe, süre, yakıt ve yağmur riski gösterilir. Rota yalnızca istasyonda değişir.
+3. **Sefer:** Tren yalnızca yatay eksende gaz ve fren yapar; dönüş veya serbest uçuş yoktur. Beklerken de az yakıt harcanır. Biyo yükün süresi sefer boyunca işler.
+4. **Varış:** Tren hedefte kendiliğinden kenetlenir. Hedefi o istasyon olan yükler ödenir, diğerleri vagonda kalır.
+
+**Tuşlar:** `A`/`D` fren ve gaz, `Shift` hızlan, `R` durunca tamir, `Z` (basılı tut) geri sar, sol tık hedefe odaklan, `T` istasyon, `M` harita, `ESC` geri veya duraklat. Haritada `Ctrl+Z` geri alır, `Ctrl+Y` yineler.
 
 ---
 
-## 2. PDF Rubric → Last Lifeline Sınıf Eşleme Tablosu
+## 2. Kazanma ve Kaybetme
 
-| Ders PDF / Rubric Kavramı | Last Lifeline Sınıfı / Yapısı | Veri Yapısı ve Rolü |
+- **Kazanma (`VictoryRules`):** İki hedef birlikte dolmalıdır:
+  1. 6 farklı istasyonun her birine en az bir ücretli teslimat,
+  2. teslimatlardan toplam **5.000 kr** kazanç.
+- Yolda veya yanlış istasyonda bırakılan yük hedefe sayılmaz. İlerleme istasyon ekranlarında `İstasyon 3/6 · 2100/5000 kr` biçiminde yazar.
+- Hedef dolunca **HAT YENİDEN KURULDU** ekranı açılır. Oyuncu devam edebilir, liderlik tablosuna bakabilir veya yeniden başlayabilir.
+- **Kaybetme:** Seferde yakıt biterse oyun durur ve **Acil Yakıt Tankeri** (`FuelRescue`, 500 kr) sorulur. Kabul edilirse tanker depoyu doldurur ve sefer sürer. Teklif reddedilirse oyun biter; kredisi yetmeyen oyuncu yalnızca reddedebilir. Oyunu bitiren tek durum budur.
+- **Liderlik tablosu (`Leaderboard`):** Oyuncu, sabit tohumla üretilen 10.000 rakiple birlikte teslimat kazancına göre sıralanır.
+
+---
+
+## 3. İstasyon Ekranları
+
+Pazar ve Vagon Bakım iki **ayrı paneldir**. Panelin yanındaki PAZAR, VAGON BAKIM ve ROTA düğmeleriyle aralarında geçilir.
+
+### 3.1 Pazar paneli
+- Her istasyonun kendi iş listesi vardır (`StationDefinition`). Her yükün bir hedef istasyonu bulunur; başka yerde bırakılan yük %40 öder.
+- **Sütunlar:** Ad, Teslim ücreti, Hedef, Kütle, Oran (değer/kütle), Kriz, **Nadirlik**, Vagon. İlk yedi sütun başlığına tıklanınca tablo o sütuna göre sıralanır. PDF'in istediği fiyat, ağırlık ve nadirlik sıralaması böylece karşılanır.
+- **Nadirlik (`CargoRarity`):** Yaygın, Az bulunur, Nadir; değeri her yükün `CargoDefinition` asset'inden gelir.
+- **Kriz etiketleri:** Salgın, inşaat, yakıt kıtlığı ve tahliye (`ColonyCrisisTag`).
+- **Otomatik Yükle:** Teklifleri değer/kütle oranına göre azalan sıralar ve uygun vagonlara yükler (`GreedyCargoLoader`).
+- **Peron sırası:** Yolcu grupları sırayla biner, sabrı biten grup ayrılır. VIP yolcu sıranın önüne geçer.
+- **Tamir kiti:** 150 kr, envanterde en fazla 5 adet.
+
+### 3.2 Vagon Bakım paneli
+- **Taktiksel Diz**, **Ters Çevir** ve vagonu ▲ / ▼ ile bir sıra taşıma.
+- Yakıt (birimi 2 kr), taret mermisi (tanesi 1 kr) ve arızalı vagonların toplu onarımı (vagon başına 40 kr).
+- 6 vagon tipini satın alma. Tren kokpit dahil en fazla **12** vagondur (`MaxChainLength`).
+- Sağlam vagon taban değerinin %60'ına satılır, hurda %15 öder. Kokpit satılamaz.
+
+### 3.3 Satış onayı
+- **Boş vagon:** Aynı düğmeye 4 saniye içinde ikinci kez tıklanmalıdır.
+- **Yüklü vagon:** Yükün adını yazan bir soru açılır: *"Bu vagonda … var. Satarsan yük de gider."* Düğmeler **YİNE DE SAT** (hurdada **YİNE DE AYIR**) ve **VAZGEÇ**'tir; `ESC` de vazgeçer.
+
+---
+
+## 4. Vagon Tipleri (`ModuleKind`)
+
+| # | Vagon | Rolü |
 | :--- | :--- | :--- |
-| `TrainChain` | `ShipChain` | `DoublyLinkedList<T>` (7 vagon tipi, `SplitAfter`, `Concat`, `Remove`, `ReverseTailAfterHead`, `SortInPlace`) |
-| `PlatformQueue` | `DockQueue` | `RingQueue<T>` (istasyon rıhtım yolcu/kolonist sırası, iptal bayraklı atlama) |
-| `TrackEditHistory` | `RouteEditHistory` | `ArrayStack<T>` (`INavigationCommand` Undo/Redo, 200 adım geri alma) |
-| `TimeCompass` | `BlackBoxRecorder` | Sabit kapasiteli `Deque` (`500` kayıt, `< 4 MB`, `PushBack` kayıt / `TryPopBack` geriye doğru tekrar oynatma/analiz) |
-| `TelegraphFeed` | `RadioSignalFeed` | `RingQueue<T>` + C# `event` (telsiz/telegraf ve tehdit sinyal akışı) |
-| `EventScheduler` | `EventScheduler` | `MinHeap<TItem, TPriority>` (`TryUpdatePriority` decrease-key + FIFO eşit öncelik bağı; zamanlanmış sektör olayları ve VIP kuyruk atlama) |
-| `RoutePlanner` | `RoutePlanner` | `RingQueue<T>` **BFS** (kaç atlama uzakta / ulaşılabilir istasyonlar) + **Dijkstra** (`< 1 ms`, 200 düğüm / 600 kenar benchmark) + **Top-5 Heap** |
-| `MarketBoard` | `MarketBoard` | `InsertionSort`, `StableMergeSort`, `HybridQuickSort`, `DoublyLinkedList.SortInPlace` + `GreedyCargoLoader` |
+| 1 | `Hull` (Kokpit) | Trenin başı, temel itki ve 100 birim yakıt. Kopmaz, patlamaz, satılmaz. |
+| 2 | `BioCargo` | Biyo yük; yalnızca doluyken 90 saniyelik bozulma süresi işler. Bozulan yük %25 öder. |
+| 3 | `Passenger` | Yolcu; doluyken arızalanırsa 18 saniyelik geri sayım başlar, süre biterse ödeme alınmaz. |
+| 4 | `Freight` | Ağır yük; bozulmaz ama kütlesiyle hızlanmayı ve frenlemeyi yavaşlatır. |
+| 5 | `Turret` | 7 m içindeki tehdide ateş eder; 60 mermi taşır. |
+| 6 | `FuelCryo` | 150 birim ek yakıt; komşu biyo vagonun bozulmasını yavaşlatır. Patlarsa komşularına hasar verir. |
+| 7 | `Thruster` | Ek itki ve azami hız; yakıt tüketimini artırır. |
 
-### `RingQueue<T>` 4 Zorunlu Kullanım Yeri
-1. `DockQueue` (istasyon rıhtım kuyruğu — iptal bayraklı).
-2. `RadioSignalFeed` (telegraf/telsiz ve olay akışı).
-3. `WaveQueue` (asteroid yağmuru dalga kuyruğu).
-4. `RoutePlanner` içi **BFS** kuyruğu (ulaşılabilirlik ve atlama mesafesi).
-
-### Veri Odaklı `ScriptableObject` Kartları (4 Tanım) ve Sahne Yapısı
-- **4 `ScriptableObject` (`Assets/_Project/Data/`):** `ModuleDefinition`, `CargoDefinition`, `StationDefinition`, `WaveDefinition`. (Çalışma zamanı durumları Play Mode kalıcılığını önlemek için asla `ScriptableObject` üzerinde tutulmaz, saf C# `struct` içinde saklanır.)
-- **Sahne Yapısı:** `Boot` ve `SectorFlight` (World / Station).
+Süre ve kapasite değerleri `Assets/_Project/Data/` altındaki asset'lerdedir.
 
 ---
 
-## 3. Kesinleşen 7 Vagon Tipi (`ModuleKind`)
+## 5. Sefer: Tehditler, Hasar ve Olaylar
 
-| # | Vagon Tipi (`ModuleKind`) | Rol ve Özellikler |
+- **Tek asteroit:** Üst veya alt kenardan uyarıyla gelir.
+- **Asteroit yağmuru:** Tek yönden, dalgalar hâlinde gelir. Güvenli hatta %20, kestirmede %70, fırtınalı hatta en az %90 olasılıkla çıkar. Taşların konumu, hızı, açısı ve boyutu `XorShift32` ile çeşitlenir.
+- **Korsan baskını:** Güvenli hatta %10, kestirmede %40 olasılıkla, en fazla 2 gemi. Gemiler yaklaşır, trenin yanında uçup ateş eder ve çekilir (`Approach`, `Escort`, `Withdraw`). Ağır akıncı hızlanan trenin gerisinde kalır, hızlı avcı yetişir.
+- **Güneş fırtınası:** Bir güvenli hatta uyarıyla başlar; o hatta asteroitler sıklaşır ve rota önerisi hattan kaçınır.
+- **Taret:** Menzildeki en yakın tehdide kendiliğinden ateş eder; sol tıkla seçilen hedef önceliklidir.
+
+**Hasar aşamaları (`ModuleHealthStage`):**
+- Can %30'un üstünde: vagon çalışır.
+- Can %30 ve altında: sarı arıza. Taret, itici ve kriyo durur; yüklü biyo 2 kat hızlı bozulur ve en geç 15 saniyede tamamen bozulur.
+- Can %0: vagon patlar ve zincirden silinir, arkasındakiler kopar.
+
+**Kopma ve kenetlenme:** Asteroit vagonun ön veya arka %20'lik ucuna çarparsa hasar vermeden bağlantıyı koparır. Oyuncu geri gelip kopan parçaya 3,5 m yaklaşınca parça trene yeniden bağlanır. Kopan parça hasar alabilir ama kendi içinde yeniden bölünmez.
+
+**Tamir:** Tren dururken `R` en hasarlı vagonu 5 saniyede %100'e onarır ve 1 tamir kiti harcar. Tren hareket ederse tamir iptal olur, kit harcanmaz.
+
+**Enkaz:** Güvenli hatta %20, kestirmede %60 olasılıkla yan şeritte kapalı bir vagon belirir. Üstünde yalnızca bir ipucu yazar: Soğutma Sızıntısı, Zayıf Yaşam Sinyali veya Ağır Metal. Oyuncu yanında durup 3 saniyede çeker; içerik istasyonda açılır.
+
+**Zaman Pusulası:** `Z` basılı tutulunca son 10 saniye geri sarılır. Sefer başına bir kez, 300 kr. Konum, hız, yakıt, yol, vagonlar, hasar, yük süreleri, fırtına ve VIP saati birlikte geri döner; kopan veya patlayan vagon yerine gelir.
+
+### 5.1 Sistem uyarıları (`SystemAlerts`)
+Vagon çubuğunun altında yanıp sönen kırmızı şeritler. Aynı anda en acil 3 uyarı görünür; her uyarı başladığında ses bir kez çalar.
+
+| Öncelik | Uyarı | Koşul |
 | :--- | :--- | :--- |
-| 1 | **`Hull` (Kokpit / Head)** | Komuta, temel itki ve `ChronoDrive`; yüksek zırhlı, asla kopmaz. Ayrı yükseltme ağacı yoktur; hız/itki artışı `Thruster` vagonlarıyla sağlanır. |
-| 2 | **`BioCargo` (Biyo-Kargo)** | Organik dokular; yüksek ödül, kırılgan, yalnızca içinde aktif yük varken (`HasPayload == true`) Bozulma Sayacı (`Decay Timer`) işler. |
-| 3 | **`Passenger` (Yolcu)** | Kolonistler; sabit kredi/itibar sağlar, hasarda yalnızca yolcu varken (`HasPayload == true`) kritik geri sayım / kayıp cezası doğar, koparsa kurtarılmalıdır. |
-| 4 | **`Freight` (Yük & Yedek Parça)** | Sanayi tüpleri ve `SpareParts`; bozulma süresi yok, yüksek hacim, ancak ağırdır (hızlanma ve fren mesafesini artırır; yağmurlarda ön/arka tampon olabilir). |
-| 5 | **`Turret` (Taret)** | Kendi konumu merkezli sınırlı yarıçap (`7m`, ~3–4 vagonluk alan) içindeki yan tehditlere ateş eder; uzun trenlerde kör noktalar oluşur. |
-| 6 | **`FuelCryo` (Yakıt / Kriyo)** | Ek yakıt kapasitesi sağlar ve `DoublyLinkedList` üzerindeki bitişik (`Prev` / `Next`) `BioCargo` vagonlarının bozulma hızını **O(1)** düşürür; patlarsa `Prev`/`Next` alan hasarı verir. |
-| 7 | **`Thruster` (İtki / Motor)** | Kokpite ek itki ve azami hız bonusu verir, yakıt tüketim çarpanını artırır. Koptuğunda bonus düşer, `Concat` ile geri kenetlenince geri gelir. |
+| 1 | Vagon patladı | Patlamadan sonra 5 saniye |
+| 2 | Vagon koptu | Kopan parça sahada durdukça |
+| 3 | Yakıt kritik | Depo %25'in altında |
+| 4 | Vagon canı düşük | Can %30 veya altında |
+| 5 | Biyo süresi az | Bozulmaya 20 saniyeden az |
+| 6 | Taret mermisi az | Mermi %20'nin altında |
+
+Telgraf (`RadioSignalFeed`) bunlardan ayrıdır: korsan, fırtına, VIP, enkaz ve teslimat haberlerini sırayla gösterir.
+
+### 5.2 Sesler (`AudioFeedback`)
+- **Tek seferlik:** taret atışı, düşman atışı, darbe, vagon kopması, patlama, asteroit parçalanması, uyarı, sistem uyarısı, para, tamir bitti, kenetlenme, tıklama.
+- **Döngü:** tren motoru, tamir, enkaz çekme, asteroit, düşman motoru, tanker motoru.
+- Tren motorunun sesi hıza göre değişir. Döngüler duraklatmada susar; duraklatma menüsündeki **Ses: Açık / Kapalı** düğmesi tüm sesleri kapatır.
+- 10 ses kaynağı baştan kurulur. Aynı ses üst üste binmesin diye her türün kısa bir bekleme süresi vardır.
 
 ---
 
-## 3. Yan Tehditler, 3 Aşamalı Hasar, Bölünme ve Enkaz (`Salvage`)
+## 6. PDF → Last Lifeline Veri Yapısı Eşlemesi
 
-- **Tehdit Tipleri (`ThreatKind`):** **Tekli Asteroidler** (`SingleAsteroid`), **Korsan Gemileri** (`Pirate`) ve özellikle Kestirme (`Shortcut`) hatlarında yoğunlaşan **Karışık, Tek Yönlü Asteroid Yağmurları** (`ShowerAsteroid` — `WaveTimer` + `WaveGap`). Tüm tehditler üst/alt kenarlardan uyarı işaretleriyle belirip sabit yan hatlardan saldırır (NavMesh/steering AI kapsam dışıdır; sabit boyutlu diziler + `ObjectPool`, 0 GC).
-- **Karışık, Tek Yönlü Asteroid Yağmuru (Aktif):** Yağmurlar düzenli satırlar halinde değil, olay başına tek bir yan yön (`+Z` veya `-Z`) seçilerek düzensiz bir küme (`Cluster`) olarak üretilir. Her taşın merkez yoğunluklu `OffsetX` (iki rastgele örneğin ortalaması), düzensiz kısa `SpawnDelay`, `SpeedJitter` (yaklaşık `±%15–25`), dar `AngleJitter` (yaklaşık `±8–12°`) ve boyut/can (`SizeScale`/`HP`) çeşitliliği `Game.Simulation` içindeki deterministik `XorShift32` `struct` PRNG ile hesaplanır (0 GC).
-- **Asteroid Yağmuru Üçlü Taktiği:** (1) Durup yağmurun bitmesini bekleme (rölanti yakıt + `BioCargo` bozulması), (2) `Turret` + `Freight` tamponuyla savaşarak geçme veya (3) dalga aralarındaki boşluklardan gaz/frenle sıyrılma.
-- **Taret Savunması:** Sınırlı `7m` yarıçapta en yakın tehdide otomatik kilitlenir; sol tıkla **Tıkla-Odaklan** seçilen hedef menzildeki taretlerde öncelik alır.
-- **3 Aşamalı Vagon Hasarı (`ModuleHealthStage`):**
-  - `%100–%31` **Aktif (`Active`)**
-  - `<= %30` **Sarı Arıza (`Malfunctioning`):** `Turret` ateş etmez, `Thruster` itki vermez, `FuelCryo` soğutmaz/yakıt vermez; `BioCargo` ve `Passenger` vagonlarında ise yalnızca aktif yük/yolcu bulunanlarda (`HasPayload == true`) kritik geri sayım (ve bozulma) işler — boş taşınan yeni alınmış veya boşaltılmış vagonlarda sayaç çalışmaz.
-  - `%0` **Patlama (`Destroyed`):** `DoublyLinkedList.Remove` ile silinir, arkasındaki sağlam vagonlar `SplitAfter` ile kopar; `FuelCryo` ise bitişik `Prev`/`Next` vagonlara alan hasarı uygular.
-- **Ana Gövde Bölünmesi vs. Kopuk Parça Sadeleştirmesi:**
-  - Ana bağlı gövdede iki tür `SplitAfter` tetiklenir: (a) vagonun ön/arka `%20` uç bağlantı bölgesine darbe (patlama olmadan) ve (b) orta vagonun `%0` patlaması. Sabit boyutlu kopuk/enkaz slot dizisiyle ana gövde art arda bölünebilir; oyuncu koridor ekseninde geri dönüp `Concat` ile kenetler (`MaxChainLength = 12` sınırı aşılmışsa enkaz `Concat` işlemi uyarı vererek engellenir).
-  - **Kopuk Parça Sadeleştirmesi:** Kopan parçalar uzayda yan tehditlerden hasar alıp arızalanabilir veya `%0` canda yok olabilir ve belirli bir sürüklenme süresinden sonra kaybolur; **ancak kendi içinde tekrar `SplitAfter` yapmaz**.
-- **Sabit Durarak Tamir (`StationarySpeedThreshold = 0.05f`, `|Speed| <= 0.05f`):** Yalnızca mekik sabit dururken `Freight` vagonundan `SpareParts` harcanarak sarı arızalı vagon onarılır (`R`).
-- **Kokpit Hariç Dizilimi Ters Çevir (`ReverseTailAfterHead` — `DoublyLinkedList.Reverse`):** İstasyonda (`IsDocked == true`) tek komutla kokpit arkasındaki tüm vagonların sırasını O(n), 0 GC sürede tersine çevirir.
-- **Üst HUD Parçalı Vagon Telemetri Çubuğu (`FillTelemetryOrder`):** Sabit boyutlu yuvalarda Yeşil–Kırmızı can, Sarı + `[REPAIR]` ve Açık Gri + `[?]` gösterilir; her kare önce `Head → Tail` bağlı vagonları, ardından koridor ekseninde önden arkaya fiziksel sırayla kopuk/sürüklenen parçaları listeler (0 GC).
-- **Enkaz Avcılığı & Zayıf Telemetri İpucu (`DerelictHintKind`):** Kestirme/tehlikeli rotalarda `HasDerelictSignal` ile beliren enkazlarda tam kör RNG yerine üzerine gelindiğinde tek kelimelik zayıf telemetri ipucu gösterilir:
-  - `CoolingLeak` — *"Soğutma Sızıntısı"* (`BioCargo` sinyali)
-  - `FaintLifeSign` — *"Zayıf Yaşam Sinyali"* (`Passenger` sinyali)
-  - `HeavyMetal` — *"Ağır Metal"* (`Freight` sinyali)
+| PDF'de oyuncunun gördüğü | PDF sınıfı | Bizdeki sınıf | Veri yapısı |
+| :--- | :--- | :--- | :--- |
+| Kopan, araya giren, dönen vagonlar | `TrainChain` | `ShipChain` | `DoublyLinkedList<T>` |
+| Peron sırası | `PlatformQueue` | `DockQueue` | `RingQueue<T>`; VIP için `MinHeap` |
+| Telgraf mesajları | `TelegraphFeed` | `RadioSignalFeed`, `RadioSignalChannel` | `RingQueue<T>` + C# `event` |
+| Haydut dalgaları | `PlatformQueue` | `RaidQueue` (korsan), `WaveQueue` (asteroit) | `RingQueue<T>` |
+| Ray döşerken geri al / yinele | `TrackEditHistory` | `RouteEditHistory` | İki `ArrayStack<T>` + Command |
+| Menüde Geri düğmesi | `UIScreenStack` | `UIScreenStack` | `ArrayStack<T>` |
+| Nesne havuzu | `ObjectPool` | `ObjectPool` | `ArrayStack<T>` |
+| Son 10 saniyeyi geri sarma | `TimeCompass` | `TimeCompassController`, `BlackBoxRecorder` | Sabit kapasiteli `Deque<T>` |
+| Pazar tablosu | `MarketBoard` | `MarketBoard` | Insertion Sort + Merge Sort |
+| Auto-Arrange | `MarketBoard` | `ShipChain.ApplyTacticalOrder` | Bağlı liste üzerinde Merge Sort |
+| Auto-Load | — | `GreedyCargoLoader` | Azalan sıralama + greedy |
+| 10.000+ satırlı liderlik tablosu | `MarketBoard` | `Leaderboard` | Hybrid Quick Sort |
+| VIP yolcu, zamanlı olaylar | `EventScheduler` | `EventScheduler`, `WorldEvents` | `MinHeap<TItem, TPriority>` |
+| Rota önerisi | `RoutePlanner` | `RoutePlanner` | BFS + Dijkstra + en iyi 5 için heap |
 
----
+**`RingQueue<T>` kullanım yerleri:** PDF dört yer ister: peron (`DockQueue`), telgraf (`RadioSignalChannel`), dalgalar (`WaveQueue`, `RaidQueue`) ve rota BFS'i (`RoutePlanner.ComputeHops`).
 
-## 4. Ekonomi, İtibar (`Reputation`) ve Game Over / İflas Kuralları
-
-- **İtibar (`Reputation`) Etkisi:**
-  - Yüksek itibar VIP ve yüksek ödemeli kontratların kilidini açar.
-  - Düşük itibar istasyonlardaki yakıt, onarım ve yedek parça (`SpareParts`) fiyatlarına zam uygular.
-- **Başarısızlık (Game Over / İflas) Koşulları:**
-  - Uzayda yakıt `0` olduğunda oyun durur ve oyuncuya **Acil Yakıt Tankeri** sorulur (varsayılan `500 kr`; ücret ve dolum oranı Inspector'dan ayarlanır). Kabul edilirse tek yakıt vagonlu bir tren yan şeritten gelir, depoyu doldurur ve sefer kaldığı yerden sürer; tanker yanımızdayken tehdit gelmez, yük ve kontratlar korunur.
-  - Oyuncu tankeri reddederse ya da kredisi ücrete yetmediği için seferi bitirirse **VEYA** tüm yük/yolcu vagonları yok olup eldeki kredi yeni vagon satın almaya yetmiyorsa **İflas (Game Over)** gerçekleşir.
+**Rota hesapları oyunda nerede çalışır:**
+- **Önerilen Rota:** `RoutePlanner` Dijkstra ile fırtınalı hattı pahalı sayar, adayları kâra göre karşılaştırır ve en iyi 5'i saklar.
+- **Haritadaki durak sayıları:** `RoutePlanner.ComputeHops` (BFS).
+- **Güvenli rota düğmesi:** `SafePathFinder`; yalnızca güvenli hatlarda, dizi tabanlı Dijkstra.
+- **Kestirme düğmesi:** İki istasyon arasındaki doğrudan hattı seçer; arama yapmaz.
 
 ---
 
-## 5. Dikey Dilim Kapsamı, Sprint 5 & Sprint 6 Kesinleşen Teknik Kurallar
+## 7. Big-O ve Bellek Notları
 
-- **Dikey Dilim İçerik Kapsamı:** Oynanabilir içerik **8–12 istasyonluk 1 sektör** olarak sabitlenir; performans hedefi (`< 1 ms`) ayrıca `200` istasyon / `600` kenar `EditMode` benchmark testinde doğrulanır.
+n = eleman, V = istasyon, E = hat, k = saklanan sonuç, S = kopuk parça yuvası (8).
 
-### Sprint 5: Galaktik Pazar, Kargo & Sıralama (`Game.Collections` & `Game.Simulation`)
-- `Game.Collections` içinde sıfırdan 4 sıralama algoritması (0 hazır `Array.Sort`/`List.Sort`/LINQ):
-  1. `InsertionSort` (envantere tek tek eklemede O(n) yakın-sıralı)
-  2. `StableMergeSort` (çoklu sütunlu pazar tablosu, kararlı; yardımcı tamponlar `Pre-allocated`, `Update` içinde bellek tahsisi/büyüme yok)
-  3. `HybridQuickSort` (10.000+ satırlı tablolar, ortalama O(n log n))
-  4. `DoublyLinkedList<T>.SortInPlace` (Linked List Merge Sort — düğüm yeniden bağlama, kopyasız)
-- **Tek Tuş `Taktiksel Diz` (`TacticalOrderKey` + `SortInPlace`):** UI'da tek butonla çalıştırılır. `DoublyLinkedList<T>.SortInPlace` çağrılmadan önce vagonlar tek geçişte ($O(n)$, 0 GC) taranarak ön/arka `Freight` tamponu, `Turret` aralığı ve `FuelCryo–BioCargo` bitişik eşleşmesine göre sabit bir **`TacticalOrderKey`** atanır; ardından `SortInPlace` düğümlerin `Prev`/`Next` işaretçilerini bu anahtar üzerinden $O(n \log n)$ sürede kopyasız yeniden bağlar (`Kokpit -> Freight -> Turret -> BioCargo + Bitişik FuelCryo + Passenger -> Turret -> Freight`).
-- **İstasyonda Vagon Satma / Hurdaya Ayırma (`Sell / Scrap`) & Ters Çevir:** İstasyonda (`IsDocked == true`) sağlam vagonlar değerinin belirli bir yüzdesine satılabilir; enkaz avcılığından (`Salvage`) çıkan boş veya bozuk içerikli vagonlar düşük bir hurda bedeliyle `DoublyLinkedList.Remove` kullanılarak zincirden çıkarılabilir; `ReverseTailAfterHead` ile kokpit hariç dizilim ters çevrilebilir.
-- **Sprint 5 Çekirdek Kapsamı vs. Ek Hedefler (Stretch Goals):** Sprint 5 çekirdeğinde sabit `TacticalOrderKey` + `DoublyLinkedList.SortInPlace`, `GreedyCargoLoader`, `MarketBoard`, `Sell / Scrap`, `MaxChainLength = 12`, `HasPayload == true`, basit `Reputation` çarpanı ve yakıt `0` Game Over yer alır. **Acil Yakıt Tankeri** (`FuelRescue`) sonradan eklendi. Ekstra **enkaz telemetri ipucu UI'ları** vakit kalırsa Sprint 6 sonrasına bırakılır.
+### 7.1 Koleksiyonlar (`Game.Collections`)
 
-### Sprint 6: `BlackBoxRecorder`, `ChronoDrive`, `MinHeap` & `RoutePlanner`
-- **`BlackBoxRecorder` (500 Kayıtlık Sabit Kapasiteli `Deque`):** `PushBack` ile son 10 saniyenin (50 Hz × 10 sn, `< 4 MB`, 0 GC) fizik ve hasar durumunu kaydeder; `TryPopBack` ile istasyonda veya çarpışma anında geriye doğru tekrar oynatma ve telemetri analizi sunar.
-- **`ChronoDrive` (`SimulationTimeScale = 0.5f`):** Oynanışta basılı tutulduğunda zamanı `%50` yavaşlatan, saniyede ekstra yakıt tüketen ve soğuma süreli (`Cooldown`) taktiksel sistemdir; `UnityEngine.Time.timeScale` yerine `Game.Simulation` içindeki **`SimulationTimeScale`** çarpanıyla uygulanır.
-- **`EventScheduler` (`MinHeap<TItem, TPriority>`):** `TryUpdatePriority` (decrease-key O(log n)) + eşit öncelikte FIFO sıra numarası bağıyla zamanlanmış sektör olaylarını ve VIP kuyruk atlama mekaniğini yönetir.
-- **`RoutePlanner` (`BFS` + `Dijkstra` + `Top-5 Heap`):** `RingQueue` tabanlı **BFS** ile istasyonların kaç atlama uzakta olduğu/ulaşılabilirliği hesaplanır; **Dijkstra** haritada **Mavi (En Güvenli)** ve **Turuncu (En Kestirme)** rotaları aynı anda önizler (`200` düğüm / `600` kenar `EditMode` benchmark testinde `< 1 ms`); en kârlı ilk 5 rota **Top-5 Heap** ile kısmi sıralanır.
-- **2–3 Gemilik Yabancı Uzay Aracı Baskını & Kaçış Mekaniği (Sprint 6 — Çekirdek Rubrik Yapıları Sonrası):** `BlackBoxRecorder`, `EventScheduler` ve `RoutePlanner` tamamlandıktan sonra eklenir. Baskınlar 2–3 gemilik sabit dizi grubu halinde gelir; NavMesh/steering olmadan yalnızca 1B yatay eksende takip + sabit yan kulvar konumlandırmasıyla (`Approaching`, `Engaging`, `Retreating`) çalışır. Tren duruyorsa (`Speed ≈ 0`) gemiler yan hizada kalıp ateş açar. `TrainSpeed > RaiderMaxSpeed` ise oyuncu yüksek yakıt bedeliyle `EscapeDistance` (~45–60 m) açıp kaçabilir; ağır/yavaş trenlerde veya `Shortcut` ön pusularında `7m` taret + Tıkla-Odaklan + `ChronoDrive` gerekir.
-- **Telsiz Anonsu, Büyük Uyarı ve 4 Slotlu Ekran Dışı Gösterge (Sprint 6):** Tehdit uyarıları mevcut `RadioSignalFeed` (`RingQueue`) üzerinden telsiz anonsu ve üst telemetri barı altında 2–3 saniyelik uyarı şeridi olarak gösterilir. Kamera dışındaki aktif yağmur kümesi merkezi (`1` slot — `HasActiveShowerCluster` / `ActiveShowerClusterCenter`) ve baskın gemileri (en fazla `3` slot) için sabit `4` UI slotlu ekran kenarı yön + metre göstergesi kullanılır. `Update` içinde string birleştirme yasaktır; mevcut UI metin bileşenine göre `TMP_Text.SetText` veya yalnızca tam sayı metre değiştiğinde güncellenen önceden ayrılmış `StringBuilder`/`char[]` tamponu kullanılır.
+| Yapı | Zaman | Alan ve bellek |
+| :--- | :--- | :--- |
+| `ArrayStack<T>` | `Push` amortize O(1), `Pop`/`Peek` O(1), `Clear` O(n) | O(n); dolunca 2 kat büyür. Çıkan yuva temizlenir. |
+| `RingQueue<T>` | `Enqueue` ve `Dequeue` amortize O(1); iptal edilenler atlanır | O(n); dolunca 2 kat büyür, sıra korunur. Çıkan yuva temizlenir. |
+| `Deque<T>` | Ekleme ve çıkarma O(1) | O(kapasite); büyümez, dolunca en eskiyi ezer. |
+| `DoublyLinkedList<T>` | `AddLast`, `InsertAfter`, `Remove`, `SplitAfter`, `Concat` O(1); `Reverse` O(n) | O(n). `SplitAfter` sonrasında ilk `Count` okuması O(n), sonra O(1). |
+| `MinHeap<TItem, TPriority>` | `Push`, `Pop` O(log n); `TryUpdatePriority` elemanı ortalama O(1) bulur, toplam O(log n) | O(n); eşit öncelikte ilk gelen önce çıkar. |
+| `ObjectPool<T>` | `Rent` O(1), `Return` amortize O(1) | O(n); havuz doluyken `Rent` bellek ayırmaz. |
+
+### 7.2 Sıralamalar
+
+| Algoritma | Kullanıldığı yer | Neden | Zaman | Ek alan |
+| :--- | :--- | :--- | :--- | :--- |
+| `InsertionSort` | Pazara tek teklif ekleme | Neredeyse sıralı veri | En iyi O(n), en kötü O(n²) | O(1) |
+| `StableMergeSort` | Pazar sütunları, Otomatik Yükle | Kararlı: önceki sıra korunur | O(n log n) | O(n), baştan ayrılan tampon |
+| `HybridQuickSort` | 10.001 satırlı liderlik tablosu | Yerinde ve hızlı | Ortalama O(n log n), en kötü O(n²) | O(log n) çağrı yığını |
+| `DoublyLinkedList.SortInPlace` | Taktiksel Diz | Düğümler yeniden bağlanır, kopyalanmaz | O(n log n) | O(1) |
+
+`HybridQuickSort` ortanca-üçlü pivot kullanır ve 16 elemandan kısa parçaları `InsertionSort` ile bitirir.
+
+### 7.3 Oyun sistemleri
+
+| Sistem | Zaman | Bellek |
+| :--- | :--- | :--- |
+| Vagon takibi (`UpdateFollow`) | O(n) | 0 GC |
+| Kopma ve kenetlenme (`TryBreakAfter`, `TryRecouple`) | O(S); liste işlemi O(1) | 0 GC |
+| Taktiksel Diz | O(C(n,t) · 2^(n−t) · n), n ≤ 11 vagon, t taret | Yaklaşık 48 KB çalışma tablosu, bir kez ayrılır |
+| `BlackBoxRecorder` kaydı | O(n + S) | 500 kayıt × 5.336 bayt ≈ 2,5 MB; PDF sınırı 4 MB |
+| `ComputeHops` (BFS) | O(V + E) | O(V) |
+| `RoutePlanner` Dijkstra | O((V + E) log V) | O(V + E) |
+| En iyi 5 rota seçimi | O(n log k), k = 5, n = aday rota | O(k) rota |
+| `SafePathFinder` | O(V² + V·E); haritada V = 6 | O(V) |
+| `EventScheduler` | Ekleme, erteleme, iptal O(log n) | O(n) |
+| Savaş adımı (`CorridorCombatSimulation.Step`) | O(C × M + C²), C = tehdit yuvası, M = vagon; C² asteroitlerin birbirine çarpması | Sabit diziler |
+| `SystemAlerts.Evaluate` | O(n + a²), a ≤ 48 aktif uyarı | Sabit diziler |
+
+Taktiksel Diz önce `SortInPlace` ile soğutma gruplarını kurar, sonra taretlerin yerini alt küme taramasıyla seçer. Üstel kısım vagon sınırı (12) sayesinde küçük kalır.
+
+**Bellek kuralı:** `Update`, `FixedUpdate` ve `LateUpdate` içinde bellek ayrılmaz. Tamponlar baştan ayrılır, sefer yazıları sahne açılırken hazırlanır. Kopma, varış ve enkaz çıkması gibi tek seferlik olaylar yeni yazı veya nesne oluşturabilir.
 
 ---
 
-## 6. Katmanlı Mimari ve Mühendislik Kuralları
+## 8. Mimari
 
-- `Game.Collections` (`noEngineReferences: true`) → hiç kimseye bağımlı değil.
+- `Game.Collections` (`noEngineReferences: true`) → hiçbir katmana bağlı değil.
 - `Game.Simulation` (`noEngineReferences: true`) → yalnızca `Game.Collections`.
-- `Game.Runtime` → ince `MonoBehaviour` köprüleri, `ScriptableObject` veri aktarımı, UI ve görselleştirme (`0 GC` sıcak döngüler).
-- **`BannedApiTests` Kapsamı:** Yasaklı API (`System.Linq`, `Array.Sort`, `List.Sort`, `OrderBy`, hazır `Stack`/`Queue`/`LinkedList`/`PriorityQueue`) denetimi `Game.Collections` ve `Game.Simulation` yanında **`Game.Runtime`** katmanında da geçerlidir (`using UnityEngine;` yalnızca `Game.Runtime` ve testlerde serbesttir).
-- **Zero-GC Kapasite Kuralı:** `RingQueue` ve `MergeSort` yardımcı tamponları başlangıçta yeterli kapasiteyle önceden ayrılır (`Pre-allocated`); `Update`/`FixedUpdate` döngüsünde `Grow()` asla çağrılmaz.
-- `Game.Tests.EditMode` & `PlayMode` → NUnit + `BannedApiTests` + `Is.Not.AllocatingGCMemory()` + `200/600` rota benchmark'ı + Unity Profiler doğrulaması.
+- `Game.Runtime` → `MonoBehaviour` bileşenleri: girdi, görsel, ses, arayüz. İki ekran sınıfı (`StarMapAndHudController`, `StationScreenController`) büyüktür; yağmur ve baskın zamanlaması da bu katmandadır.
+- **Yasaklı API'ler:** `Stack`, `Queue`, `LinkedList`, `PriorityQueue`, `List.Sort`, `Array.Sort` ve LINQ üç katmanda da yasaktır.
+
+**Veri asset'leri (`ScriptableObject`):** Vagon (`ModuleDefinition`), yük (`CargoDefinition`), istasyon (`StationDefinition`), asteroit dalgası (`WaveDefinition`) ve korsan baskını (`RaiderWaveDefinition`); ayrıca uçuş (`ShipFlightConfig`) ve renk (`VisualPaletteConfig`) ayarları. Oyun sırasında değişen durum asset'e yazılmaz, saf C# tarafında tutulur.
+
+**Sahneler:**
+- `Boot` derleme listesinde ilk sahnedir; yalnızca `SectorFlight`'ı yükler.
+- `SectorFlight` hem dünyayı hem istasyonu içerir.
+- **PDF'den fark:** PDF `Boot`, `World` ve `Station` sahnelerini gösterir. Bizde World ve Station aynı sahnededir, çünkü istasyon ekranları aynı trenin, cüzdanın, pazarın ve rotanın üstüne açılan panellerdir. Ayrı sahne bu durumun taşınmasını gerektirirdi; teslime yakın hata riskine karşı tek sahne korundu.
+
+**İstasyon ve fiyat verisi:** İstasyonun adı, harita konumu, yakıt ve onarım fiyatı `StationDefinition`'dan; vagon fiyatı `ModuleDefinition`'dan okunur. Hat mesafeleri konumlardan hesaplanır (`StarMap.CreateRing`).
+
+**Harita:** 6 istasyon: Alpha Dock, Ceres Outpost, Helios BioLab, Kepler Refinery, Vega Colony, Titan Relay. Komşu istasyonlar güvenli hatla, diğerleri kestirmeyle bağlıdır.
+
+---
+
+## 9. Testler
+
+### 9.1 EditMode (`Game.Tests.EditMode`, 36 test dosyası)
+Saf C# kuralları ve veri yapılarını denetler. PDF hedeflerinin testleri:
+
+| PDF hedefi | Test |
+| :--- | :--- |
+| Sarma ve büyüme sırayı korur | `RingQueueTests.Enqueue_AfterWrap_GrowKeepsOrder` |
+| 200 adım geri alma haritayı ilk hâline döndürür | `RouteEditHistoryTests.TwoHundredSteps_…` |
+| 500 kayıt, 4 MB altı | `BlackBoxRecorderTests.Recorder_Holds500Records_Under4Megabytes` |
+| 200 istasyon / 600 hatta arama 1 ms altı | `RoutePlannerTests.FastestPath_On200Stations600Lines_…` |
+| 10.000+ satır sıralama | `SortTests.HybridQuickSort_TenThousand_…`, `LeaderboardTests` |
+| Hazır koleksiyon ve sıralama yasağı | `BannedApiTests` |
+| Sıfır bellek ayırma | Koleksiyon ve sıralama testlerinde `Is.Not.AllocatingGCMemory()` |
+
+### 9.2 PlayMode (`Game.Tests.PlayMode`, 7 test)
+PDF'in PlayMode tanımı: "Scenes, physics and rewind consistency".
+
+| Konu | Ne denetleniyor |
+| :--- | :--- |
+| Sahne | `Boot`, `SectorFlight`'ı açar; tren istasyonda hazırdır |
+| Vagon ekleme | Yeni vagon sona bağlanır ve seferde treni izler |
+| Kopma ve kenetlenme | Kopan vagonlar geride kalır, geri gelince aynı sırayla bağlanır |
+| Geri sarma | Geri sarılan her adım, seferde yaşanmış durumla birebir aynıdır |
+| GC Alloc (3 test) | Ölçer doğru sayar; sakin ve asteroitli seferde `Update`, `FixedUpdate`, `LateUpdate` bellek ayırmaz |
+
+GC testleri `OnGUI`'yi denetlemez.

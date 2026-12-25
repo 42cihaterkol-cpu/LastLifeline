@@ -31,53 +31,15 @@ namespace Game.Runtime
         [SerializeField, Min(1f)] private float tracerSpeed = 48f;
         [SerializeField, Min(0.5f)] private float clickSelectRadius = 3f;
 
-        [Header("Side-Lane Wave & Shower Spawner")]
+        [Header("Dalga Tanımları")]
+        [SerializeField] private WaveDefinition asteroidWaves;
+        [SerializeField] private RaiderWaveDefinition raiderWaves;
+
+        [Header("Yan Hat Üretimi")]
         [SerializeField] private bool autoSpawnThreats = true;
-        [SerializeField, Min(1f)] private float spawnIntervalSeconds = 4f;
         [SerializeField, Min(4f)] private float laneEdgeOffsetZ = 24f;
         [SerializeField, Min(0.5f)] private float spawnOffscreenMargin = 2.0f;
-        [SerializeField, Min(0.2f)] private float warningSeconds = 1.2f;
-        [SerializeField, Min(1f)] private float threatSpeed = 7.5f;
-        [SerializeField, Min(1f)] private float threatHitPoints = 60f;
-        [SerializeField, Min(1f)] private float threatDamage = 45f;
-        [SerializeField, Min(1f)] private float showerHazardFactor = 2.0f;
-
-        [Header("Rastgele Asteroit Yağmuru (etap başına)")]
-        [SerializeField, Range(0f, 1f)] private float safeShowerChance = 0.2f;
-        [SerializeField, Range(0f, 1f)] private float shortcutShowerChance = 0.7f;
-        [SerializeField, Min(0f)] private float showerGraceSeconds = 10f;
         [SerializeField] private bool showWarningOverlay = true;
-
-        [Header("Güneş Fırtınası (fırtınalı hatta)")]
-        [SerializeField, Range(0f, 1f)] private float stormShowerChance = 0.9f;
-        [Tooltip("Tekil asteroitlerin geliş aralığı bu oranla çarpılır; 0.5 iki kat sık demektir.")]
-        [SerializeField, Range(0.2f, 1f)] private float stormSpawnIntervalScale = 0.5f;
-
-        [Header("Korsan Baskını (etap başına)")]
-        [SerializeField, Range(0f, 1f)] private float safeRaidChance = 0.1f;
-        [SerializeField, Range(0f, 1f)] private float shortcutRaidChance = 0.4f;
-        [Tooltip("Aynı anda en fazla gemi. Baskında 1 ile bu sayı arasında gemi gelir.")]
-        [SerializeField, Range(1, 4)] private int raidMaxShips = 2;
-        [Tooltip("Gelen geminin ağır akıncı olma olasılığı; kalanı hızlı avcıdır.")]
-        [SerializeField, Range(0f, 1f)] private float heavyRaiderShare = 0.7f;
-        [Tooltip("Trenin Shift'siz hızına oranı. Trenin Shift hızı 1.5 kattır; altında kalan gemi geride kalır.")]
-        [SerializeField, Min(1f)] private float heavySpeedFactor = 1.15f;
-        [SerializeField, Min(1f)] private float hunterSpeedFactor = 1.9f;
-        [SerializeField, Min(1f)] private float raiderHitPoints = 60f;
-        [SerializeField, Min(0f)] private float raiderShotDamage = 8f;
-        [SerializeField, Min(0.1f)] private float raiderFireInterval = 2f;
-        [SerializeField, Min(1f)] private float raiderFireRange = 7f;
-        [SerializeField, Min(1f)] private float raiderShotSpeed = 26f;
-        [Tooltip("Gemi bu süre içinde yok edilemezse çekilip gider.")]
-        [SerializeField, Min(1f)] private float raidDurationSeconds = 20f;
-        [SerializeField, Min(2f)] private float raiderSideDistance = 4.5f;
-        [SerializeField, Min(1f)] private float raiderApproachSpeed = 12f;
-        [SerializeField, Min(0.1f)] private float heavyRaiderScale = 1.25f;
-        [SerializeField, Min(0.1f)] private float hunterRaiderScale = 0.85f;
-        [Tooltip("Kalkıştan sonra baskın gelmeyen süre (sn).")]
-        [SerializeField, Min(0f)] private float raidGraceSeconds = 2.5f;
-        [Tooltip("İstasyon bölgesine bu mesafe kala korsanlar çekilir.")]
-        [SerializeField, Min(0f)] private float raidStationMargin = 10f;
 
         [Header("İstasyon Güvenli Bölgesi")]
         [SerializeField, Min(0f)] private float stationShatterDistance = 60f;
@@ -111,15 +73,15 @@ namespace Game.Runtime
         public CorridorCombatSimulation Combat => _combat;
 
         /// <summary>Güvenli etapta yağmur olasılığı (yüzde). O(1).</summary>
-        public int SafeShowerPercent => Mathf.RoundToInt(safeShowerChance * 100f);
+        public int SafeShowerPercent => Mathf.RoundToInt(asteroidWaves.SafeShowerChance * 100f);
 
         /// <summary>Kestirme etapta yağmur olasılığı (yüzde). O(1).</summary>
-        public int ShortcutShowerPercent => Mathf.RoundToInt(shortcutShowerChance * 100f);
+        public int ShortcutShowerPercent => Mathf.RoundToInt(asteroidWaves.ShortcutShowerChance * 100f);
 
         /// <summary>Fırtınalı hatta yağmur olasılığı (yüzde); hattın kendi riskinden düşük olamaz. O(1).</summary>
         public int GetStormShowerPercent(bool shortcut)
         {
-            return Mathf.RoundToInt(Mathf.Max(stormShowerChance, shortcut ? shortcutShowerChance : safeShowerChance) * 100f);
+            return Mathf.RoundToInt(Mathf.Max(asteroidWaves.StormShowerChance, shortcut ? asteroidWaves.ShortcutShowerChance : asteroidWaves.SafeShowerChance) * 100f);
         }
 
         /// <summary>
@@ -141,15 +103,15 @@ namespace Game.Runtime
                 return;
             }
 
-            _spawnTimer = Mathf.Min(_spawnTimer, spawnIntervalSeconds * stormSpawnIntervalScale);
+            _spawnTimer = Mathf.Min(_spawnTimer, asteroidWaves.SpawnIntervalSeconds * asteroidWaves.StormSpawnIntervalScale);
             if (_showerPending || _combat == null || _combat.IsAsteroidShowerActive)
             {
                 return;
             }
 
             // Kalkışta yağmur çıkmadıysa yalnızca aradaki fark kadar yeniden şans verilir
-            float baseChance = _showerOnShortcut ? shortcutShowerChance : safeShowerChance;
-            float extra = baseChance >= 1f ? 0f : (stormShowerChance - baseChance) / (1f - baseChance);
+            float baseChance = _showerOnShortcut ? asteroidWaves.ShortcutShowerChance : asteroidWaves.SafeShowerChance;
+            float extra = baseChance >= 1f ? 0f : (asteroidWaves.StormShowerChance - baseChance) / (1f - baseChance);
             _showerPending = _showerFromStorm = _showerRng.NextFloat01() < extra;
         }
 
@@ -174,10 +136,17 @@ namespace Game.Runtime
                 mainCamera = Camera.main;
             }
 
+            if (asteroidWaves == null || raiderWaves == null)
+            {
+                Debug.LogError("CorridorDefenseController: dalga tanımı bağlı değil, varsayılan değerler kullanılıyor.", this);
+                asteroidWaves = asteroidWaves != null ? asteroidWaves : ScriptableObject.CreateInstance<WaveDefinition>();
+                raiderWaves = raiderWaves != null ? raiderWaves : ScriptableObject.CreateInstance<RaiderWaveDefinition>();
+            }
+
             _combat = new CorridorCombatSimulation(maxThreats, turretRange, turretDamage, turretFireInterval);
             _threatViews = new PooledEntity[maxThreats];
             _threatViewIds = new int[maxThreats];
-            _spawnTimer = spawnIntervalSeconds;
+            _spawnTimer = asteroidWaves.SpawnIntervalSeconds;
             _showerRng = new XorShift32((uint)System.Environment.TickCount);
             _raidRng = new XorShift32((uint)System.Environment.TickCount * 0x9E3779B9u);
             ApplyRaiderSettings();
@@ -276,7 +245,7 @@ namespace Game.Runtime
 
             _clickRequested = false;
             _spawnRequested = false;
-            _spawnTimer = spawnIntervalSeconds * (_legStorm ? stormSpawnIntervalScale : 1f);
+            _spawnTimer = asteroidWaves.SpawnIntervalSeconds * (_legStorm ? asteroidWaves.StormSpawnIntervalScale : 1f);
         }
 
         /// <summary>
@@ -293,7 +262,7 @@ namespace Game.Runtime
 
             _clickRequested = false;
             _spawnRequested = false;
-            _spawnTimer = spawnIntervalSeconds * (_legStorm ? stormSpawnIntervalScale : 1f);
+            _spawnTimer = asteroidWaves.SpawnIntervalSeconds * (_legStorm ? asteroidWaves.StormSpawnIntervalScale : 1f);
         }
 
         /// <summary>İstasyon güvenli bölgesi: açıkken tehditler temizlenir ve yenisi üretilmez. O(n), 0 GC.</summary>
@@ -318,9 +287,9 @@ namespace Game.Runtime
             _legStorm = false;
             _showerFromStorm = false;
             _showerOnShortcut = shortcut;
-            _showerPending = _showerRng.NextFloat01() < (shortcut ? shortcutShowerChance : safeShowerChance);
+            _showerPending = _showerRng.NextFloat01() < (shortcut ? asteroidWaves.ShortcutShowerChance : asteroidWaves.SafeShowerChance);
             _showerAtProgress = _showerRng.NextRange(0.2f, 0.6f);
-            _raidPending = _raidRng.NextFloat01() < (shortcut ? shortcutRaidChance : safeRaidChance);
+            _raidPending = _raidRng.NextFloat01() < (shortcut ? raiderWaves.ShortcutRaidChance : raiderWaves.SafeRaidChance);
             _raidAtFraction = _raidRng.NextRange(0.1f, 0.45f);
         }
 
@@ -335,7 +304,7 @@ namespace Game.Runtime
                 return;
             }
 
-            float usable = legLength - stationShatterDistance - raidStationMargin;
+            float usable = legLength - stationShatterDistance - raiderWaves.StationMargin;
             if (progress >= usable)
             {
                 _raidPending = false;
@@ -343,7 +312,7 @@ namespace Game.Runtime
                 return;
             }
 
-            if (!_raidPending || _legSeconds < raidGraceSeconds || progress < usable * _raidAtFraction
+            if (!_raidPending || _legSeconds < raiderWaves.GraceSeconds || progress < usable * _raidAtFraction
                 || _combat.IsAsteroidShowerActive || chainController == null || chainController.Chain == null)
             {
                 return;
@@ -351,14 +320,15 @@ namespace Game.Runtime
 
             _raidPending = false;
             ApplyRaiderSettings();
-            int ships = 1 + Mathf.Min(raidMaxShips - 1, (int)(_raidRng.NextFloat01() * raidMaxShips));
+            int ships = 1 + Mathf.Min(raiderWaves.MaxShips - 1, (int)(_raidRng.NextFloat01() * raiderWaves.MaxShips));
             bool top = _raidRng.NextBool();
             for (int i = 0; i < ships; i++)
             {
                 // İkinci gemi karşı yandan gelir
                 ThreatSide side = top == (i % 2 == 0) ? ThreatSide.Top : ThreatSide.Bottom;
-                RaiderType type = _raidRng.NextFloat01() < heavyRaiderShare ? RaiderType.Heavy : RaiderType.Hunter;
-                _combat.SpawnRaider(chainController.Chain, type, side, warningSeconds + (i * 0.6f));
+                RaiderType type = _raidRng.NextFloat01() < raiderWaves.HeavyShare ? RaiderType.Heavy : RaiderType.Hunter;
+                // Gemiler kuyruğa girer; sonraki gemi aralık kadar sonra çıkar, saldırı anı değişmez
+                _combat.QueueRaider(type, side, raiderWaves.WarningSeconds, i == 0 ? 0f : raiderWaves.ShipStaggerSeconds);
             }
         }
 
@@ -366,21 +336,7 @@ namespace Game.Runtime
         {
             // Hız sınırları trenin o anki dizilimine göre hesaplanır; ağır trende de Shift aynı işe yarar
             float cruise = Mathf.Max(1f, shipController != null ? shipController.EstimateCruiseSpeed() : 0f);
-            _combat.ConfigureRaiders(new RaiderSettings
-            {
-                MaxShips = raidMaxShips,
-                HitPoints = raiderHitPoints,
-                ShotDamage = raiderShotDamage,
-                FireInterval = raiderFireInterval,
-                FireRange = raiderFireRange,
-                DurationSeconds = raidDurationSeconds,
-                SideDistance = raiderSideDistance,
-                ApproachSpeed = raiderApproachSpeed,
-                HeavyMaxSpeed = cruise * heavySpeedFactor,
-                HunterMaxSpeed = cruise * hunterSpeedFactor,
-                HeavySizeScale = heavyRaiderScale,
-                HunterSizeScale = hunterRaiderScale,
-            });
+            _combat.ConfigureRaiders(raiderWaves.ToSettings(cruise));
         }
 
         private const float AsteroidAudioRange = 22f;
@@ -506,8 +462,8 @@ namespace Game.Runtime
         /// </summary>
         public void TryStartLegShower(float travelled)
         {
-            if (!_showerPending || _safeZone || _nearStation || _sheltered || _legSeconds < showerGraceSeconds || travelled < _showerAtProgress
-                || _combat.CountRaiders() > 0)
+            if (!_showerPending || _safeZone || _nearStation || _sheltered || _legSeconds < asteroidWaves.ShowerGraceSeconds || travelled < _showerAtProgress
+                || _combat.CountRaiders() > 0 || _combat.PendingRaiderCount > 0)
             {
                 return;
             }
@@ -542,7 +498,7 @@ namespace Game.Runtime
                 _spawnTimer -= Time.fixedDeltaTime;
                 if (_spawnTimer <= 0f)
                 {
-                    _spawnTimer = spawnIntervalSeconds * (_legStorm ? stormSpawnIntervalScale : 1f);
+                    _spawnTimer = asteroidWaves.SpawnIntervalSeconds * (_legStorm ? asteroidWaves.StormSpawnIntervalScale : 1f);
                     _spawnRequested = true;
                 }
             }
@@ -727,8 +683,8 @@ namespace Game.Runtime
             ThreatSide side = (_spawnCounter % 2 == 0) ? ThreatSide.Top : ThreatSide.Bottom;
 
             float sideSign = side == ThreatSide.Top ? 1f : -1f;
-            _combat.GetSidePacing(side, warningSeconds, out float spawnOffsetZ, out float pacedWarning, out float speedMult);
-            float effectiveSpeed = threatSpeed * speedMult;
+            _combat.GetSidePacing(side, asteroidWaves.WarningSeconds, out float spawnOffsetZ, out float pacedWarning, out float speedMult);
+            float effectiveSpeed = asteroidWaves.ThreatSpeed * speedMult;
             float speedLeadX = hull.Speed > 0.1f
                 ? Mathf.Clamp(hull.Speed * (pacedWarning + (spawnOffsetZ / Mathf.Max(1f, effectiveSpeed))) * 0.80f, 0f, 80f)
                 : 0f;
@@ -743,8 +699,8 @@ namespace Game.Runtime
                 velocity,
                 pacedWarning,
                 lifetimeSeconds: (spawnOffsetZ * 2.5f) / Mathf.Max(1f, effectiveSpeed),
-                hitPoints: threatHitPoints,
-                damage: threatDamage);
+                hitPoints: asteroidWaves.ThreatHitPoints,
+                damage: asteroidWaves.ThreatDamage);
         }
 
         /// <summary>Mekiğin ilerisindeki koridor bölgesinde çok dalgalı Asteroid Yağmuru başlatır. O(W × C), 0 GC.</summary>
@@ -757,14 +713,21 @@ namespace Game.Runtime
 
             ShipFlightState hull = shipController.CurrentState;
             float baseAheadX = hull.Speed > 0.5f ? 2f : 6f;
+            _combat.ConfigureShower(asteroidWaves.Scaling);
             _combat.TriggerAsteroidShower(
                 zoneCenterX: hull.Position.X + baseAheadX,
                 zoneCenterZ: hull.Position.Z,
                 laneEdgeOffsetZ: -1f, // Seçilen üst/alt kenara göre simülasyondaki asimetrik doğuş mesafesi kullanılır
-                hazardFactor: showerHazardFactor,
+                hazardFactor: asteroidWaves.ShowerHazardFactor,
+                baseWaves: asteroidWaves.WaveCount,
+                baseAsteroidsPerWave: asteroidWaves.AsteroidsPerWave,
+                baseWaveGapSeconds: asteroidWaves.WaveGapSeconds,
+                hitPoints: asteroidWaves.ShowerHitPoints,
+                damage: asteroidWaves.ShowerDamage,
+                zoneHalfWidth: asteroidWaves.ShowerZoneHalfWidth,
                 isShortcutRoute: shortcut,
-                warningSeconds: warningSeconds,
-                asteroidSpeed: threatSpeed * 1.1f,
+                warningSeconds: asteroidWaves.WarningSeconds,
+                asteroidSpeed: asteroidWaves.ThreatSpeed * asteroidWaves.ShowerSpeedFactor,
                 trainSpeed: hull.Speed);
         }
 
@@ -1012,8 +975,8 @@ namespace Game.Runtime
 
             // Mermi trenle birlikte ilerler ki hareket halindeki vagona ulaşsın
             Vector3 dir = delta / distance;
-            Vector3 velocity = (dir * raiderShotSpeed) + new Vector3(_combat.TrainVelocityX, 0f, 0f);
-            poolManager.SpawnRaiderShot(origin, Quaternion.LookRotation(dir, Vector3.up), velocity, distance / raiderShotSpeed);
+            Vector3 velocity = (dir * raiderWaves.ShotSpeed) + new Vector3(_combat.TrainVelocityX, 0f, 0f);
+            poolManager.SpawnRaiderShot(origin, Quaternion.LookRotation(dir, Vector3.up), velocity, distance / raiderWaves.ShotSpeed);
         }
     }
 }

@@ -47,6 +47,8 @@ namespace Game.Runtime
         private ModuleDefinition[] _knownDefinitions = new ModuleDefinition[8];
         private int _knownDefinitionCount;
 
+        // FixedUpdate içinde yazı birleştirmemek için baştan kurulur; dizin = kalan kit
+        private readonly string[] _repairDoneTexts = new string[ShipChain.MaxRepairKits + 1];
         private bool _repairRequested;
         private bool _wasRepairing;
         private bool _rewinding;
@@ -59,6 +61,11 @@ namespace Game.Runtime
 
         private void Awake()
         {
+            for (int i = 0; i < _repairDoneTexts.Length; i++)
+            {
+                _repairDoneTexts[i] = "Tamir tamamlandı (%100). Kalan tamir kiti: " + i + "/" + ShipChain.MaxRepairKits;
+            }
+
             if (shipController == null)
             {
                 shipController = GetComponent<ShipController>();
@@ -192,10 +199,10 @@ namespace Game.Runtime
             if (_chain.StepRepair(dt, speed, out RepairResult repairDone))
             {
                 _wasRepairing = false;
-                LastRepairMessage = $"Tamir tamamlandı (%100). Kalan tamir kiti: {repairDone.RemainingSpareParts}/{ShipChain.MaxRepairKits}";
+                LastRepairMessage = _repairDoneTexts[Mathf.Clamp(repairDone.RemainingSpareParts, 0, ShipChain.MaxRepairKits)];
                 if (logEvents)
                 {
-                    Debug.Log($"[ShipChainController] {LastRepairMessage}");
+                    Debug.Log(LastRepairMessage, this);
                 }
             }
             else if (_wasRepairing && !_chain.IsRepairing)
@@ -206,7 +213,7 @@ namespace Game.Runtime
                     : "Tamir iptal edildi (kit harcanmadı).";
                 if (logEvents)
                 {
-                    Debug.Log($"[ShipChainController] {LastRepairMessage}");
+                    Debug.Log(LastRepairMessage, this);
                 }
             }
 
@@ -388,7 +395,7 @@ namespace Game.Runtime
 
             if (logEvents && !string.IsNullOrEmpty(LastRepairMessage))
             {
-                Debug.Log($"[ShipChainController] {LastRepairMessage}");
+                Debug.Log(LastRepairMessage, this);
             }
 
             return result;

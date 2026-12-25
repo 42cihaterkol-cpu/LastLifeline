@@ -16,6 +16,40 @@ namespace Game.Tests.EditMode
         // ================================================================== DockQueue
 
         [Test]
+        public void DockQueue_VipJumpsLine_AndVipsKeepArrivalOrder()
+        {
+            var dock = new DockQueue(8);
+            PassengerTicket normal = dock.Enqueue(PassengerRole.Colonist, 60f);
+            var first = new PassengerTicket(101, PassengerRole.Colonist, 60f);
+            var second = new PassengerTicket(102, PassengerRole.Colonist, 60f);
+            dock.Enqueue(first, priority: true);
+            dock.Enqueue(second, priority: true);
+
+            Assert.That(dock.TryBoardNext(out PassengerTicket a), Is.True);
+            Assert.That(dock.TryBoardNext(out PassengerTicket b), Is.True);
+            Assert.That(dock.TryBoardNext(out PassengerTicket c), Is.True);
+            Assert.That(a, Is.SameAs(first));
+            Assert.That(b, Is.SameAs(second));
+            Assert.That(c, Is.SameAs(normal));
+        }
+
+        [Test]
+        public void DockQueue_CanceledOrExpiredVip_LeavesHeap_AndTicketCanBeReused()
+        {
+            var dock = new DockQueue(8);
+            var vip = new PassengerTicket(101, PassengerRole.Colonist, 5f);
+            dock.Enqueue(vip, priority: true);
+            Assert.That(dock.CancelPassenger(vip), Is.True);
+            Assert.That(dock.BufferedCount, Is.EqualTo(0));
+
+            vip.Reset(102, PassengerRole.Colonist, 5f);
+            dock.Enqueue(vip, priority: true);
+            Assert.That(dock.Tick(10f), Is.EqualTo(1));
+            Assert.That(dock.BufferedCount, Is.EqualTo(0));
+            Assert.That(dock.TryPeekNext(out _), Is.False);
+        }
+
+        [Test]
         public void DockQueue_BoardsPassengersInFifoOrder_AndFiresEvents()
         {
             var dock = new DockQueue(4);

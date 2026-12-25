@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
+using Game.Simulation;
 
 namespace Game.Runtime
 {
@@ -37,12 +38,8 @@ namespace Game.Runtime
 
         private static readonly Vector3 Origin = new Vector3(0f, 500f, 0f);
 
-        // Halka sırasıyla 6 istasyonun harita konumu; mesafeler bu noktalardan hesaplanır
-        private static readonly Vector2[] Positions =
-        {
-            new Vector2(-8f, 0.5f), new Vector2(-5.5f, 6f), new Vector2(3.5f, 6.8f),
-            new Vector2(7.8f, 3f), new Vector2(2.5f, -2f), new Vector2(-4f, -5f),
-        };
+        // Halka sırasıyla 6 istasyonun harita konumu; StationDefinition asset'lerinden gelir
+        private readonly Vector2[] _positions = new Vector2[StationCount];
 
         // Modeldeki özgün istasyon konumları (istasyonları yeni yerine taşımak için)
         private static readonly Vector2[] ModelPositions =
@@ -75,26 +72,31 @@ namespace Game.Runtime
         private Camera _camera;
         private bool _ready;
 
-        private static Vector3 IconCenter(int index)
+        private Vector3 IconCenter(int index)
         {
-            return Origin + new Vector3(Positions[index].x, 0.9f, Positions[index].y);
+            return Origin + new Vector3(_positions[index].x, 0.9f, _positions[index].y);
         }
 
         /// <summary>İstasyonun (0 tabanlı) harita konumu. O(1).</summary>
-        public static Vector2 StationPosition(int index) => Positions[index];
+        public Vector2 StationPosition(int index) => _positions[index];
 
         /// <summary>Halkada yan yana olan istasyonlar güvenli hatla bağlıdır. O(1).</summary>
-        public static bool AreNeighbours(int a, int b)
-        {
-            int gap = Mathf.Abs(a - b);
-            return gap == 1 || gap == StationCount - 1;
-        }
+        public static bool AreNeighbours(int a, int b) => StarMap.AreRingNeighbours(a, b, StationCount);
 
         /// <summary>Model yüklendiyse <c>true</c>.</summary>
         public bool IsReady => _ready;
 
-        private void Awake()
+        /// <summary>
+        /// İstasyonları haritadaki konumlarına yerleştirip görünümü kurar; HUD, <c>Awake</c> içinde bir kez çağırır. O(V²).
+        /// </summary>
+        public void Initialize(StarMap map)
         {
+            for (int i = 0; i < StationCount; i++)
+            {
+                StarNode node = map.GetNodeAt(i);
+                _positions[i] = new Vector2(node.MapX, node.MapY);
+            }
+
             var prefab = Resources.Load<GameObject>("RouteMap/RouteMap");
             if (prefab == null)
             {
@@ -124,7 +126,7 @@ namespace Game.Runtime
 
             for (int i = 0; i < StationCount; i++)
             {
-                Vector2 delta = Positions[i] - ModelPositions[i];
+                Vector2 delta = _positions[i] - ModelPositions[i];
                 var offset = new Vector3(delta.x, 0f, delta.y);
                 if (_selects[i] != null) _selects[i].transform.position += offset;
                 ReplaceStationIcon(i, offset);
@@ -227,7 +229,7 @@ namespace Game.Runtime
         {
             if (_ready && (uint)index < StationCount && _markerSpin != null)
             {
-                _markerSpin.position = Origin + new Vector3(Positions[index].x, 0f, Positions[index].y);
+                _markerSpin.position = Origin + new Vector3(_positions[index].x, 0f, _positions[index].y);
             }
         }
 
@@ -509,7 +511,7 @@ namespace Game.Runtime
                     bool safe = AreNeighbours(a, b);
                     var lane = new GameObject(safe ? "SafeLane" : "ShortLane");
                     lane.transform.SetParent(transform, false);
-                    lane.AddComponent<MeshFilter>().sharedMesh = BuildStrip(Positions[a], Positions[b], !safe);
+                    lane.AddComponent<MeshFilter>().sharedMesh = BuildStrip(_positions[a], _positions[b], !safe);
                     var meshRenderer = lane.AddComponent<MeshRenderer>();
                     meshRenderer.sharedMaterial = safe ? _safeDimMaterial : _shortGlowMaterial;
                     meshRenderer.enabled = safe;

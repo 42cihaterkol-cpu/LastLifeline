@@ -30,9 +30,10 @@ namespace Game.Runtime
         [SerializeField] private string stationName = "Alpha Dock";
         [SerializeField] private Vector2 mapPosition;
         [SerializeField] private bool hasDerelictSignal;
-        [SerializeField] private ColonyCrisisTag activeCrisis = ColonyCrisisTag.None;
-        [SerializeField, Min(0.1f)] private float fuelPriceMultiplier = 1f;
-        [SerializeField, Min(0.1f)] private float repairPriceMultiplier = 1f;
+        [Tooltip("Bu istasyonda yakıt biriminin fiyatı (kr).")]
+        [SerializeField, Min(1)] private int fuelPricePerUnit = StationPriceList.BaseFuelPricePerUnit;
+        [Tooltip("Bu istasyonda arızalı vagon başına onarım fiyatı (kr).")]
+        [SerializeField, Min(0)] private int repairPricePerModule = StationPriceList.BaseRepairPricePerModule;
         [Tooltip("Pazarda satılan işler. Yolcular peronda bu sırayla bekler. Biyo yükü en fazla iki durak uzağa gönder.")]
         [SerializeField] private ContractEntry[] contracts = Array.Empty<ContractEntry>();
 
@@ -40,9 +41,8 @@ namespace Game.Runtime
         public string StationName => stationName;
         public Vector2 MapPosition => mapPosition;
         public bool HasDerelictSignal => hasDerelictSignal;
-        public ColonyCrisisTag ActiveCrisis => activeCrisis;
-        public float FuelPriceMultiplier => fuelPriceMultiplier;
-        public float RepairPriceMultiplier => repairPriceMultiplier;
+        public int FuelPricePerUnit => fuelPricePerUnit;
+        public int RepairPricePerModule => repairPricePerModule;
 
         /// <summary>
         /// İş listesini saf C# <see cref="StationContract"/> dizisine çevirir; yükü veya hedefi boş satırları atlar. O(k).
@@ -92,11 +92,65 @@ namespace Game.Runtime
         }
 
         /// <summary>Statik istasyon verisini saf C# <see cref="StarNode"/> değer tipine dönüştürür. O(1), 0 GC.</summary>
-        public StarNode ToStarNode(int nodeId) => new StarNode(
+        public StarNode ToStarNode() => new StarNode(
             nodeId,
             string.IsNullOrEmpty(stationName) ? name : stationName,
             mapPosition.x,
             mapPosition.y,
             hasDerelictSignal);
+
+        /// <summary>
+        /// Haritanın istasyonlarını numara sırasıyla (1-6) asset'lerden kurar. O(istasyon).
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Bir istasyonun asset'i bağlı değilse; haritasız oyun başlatılamaz.</exception>
+        public static StarNode[] BuildNodes(StationDefinition[] stations)
+        {
+            var nodes = new StarNode[StationContracts.StationCount];
+            for (int i = 0; stations != null && i < stations.Length; i++)
+            {
+                if (stations[i] != null)
+                {
+                    nodes[stations[i].nodeId - 1] = stations[i].ToStarNode();
+                }
+            }
+
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                if (nodes[i].NodeId == 0)
+                {
+                    throw new InvalidOperationException("İstasyon asset'i bağlı değil, numara: " + (i + 1));
+                }
+            }
+
+            return nodes;
+        }
+
+        /// <summary>
+        /// Her istasyonun fiyat listesini kurar (dizin = istasyon numarası, 0 boş). Vagon fiyatları
+        /// <paramref name="wagons"/>, yakıt ve onarım fiyatı istasyon asset'inden gelir. O(istasyon × vagon türü).
+        /// </summary>
+        public static StationPrices[] BuildPrices(StationDefinition[] stations, ModuleDefinition[] wagons)
+        {
+            var values = new int[StationPrices.KindCount];
+            for (int i = 0; wagons != null && i < wagons.Length; i++)
+            {
+                if (wagons[i] != null)
+                {
+                    values[(int)wagons[i].Kind] = wagons[i].BasePrice;
+                }
+            }
+
+            var prices = new StationPrices[StationContracts.StationCount + 1];
+            for (int i = 0; stations != null && i < stations.Length; i++)
+            {
+                if (stations[i] != null)
+                {
+                    prices[stations[i].nodeId] = new StationPrices(
+                        values, stations[i].fuelPricePerUnit, stations[i].repairPricePerModule);
+                }
+            }
+
+            return prices;
+        }
     }
 }

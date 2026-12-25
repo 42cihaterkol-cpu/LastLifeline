@@ -262,12 +262,18 @@ namespace Game.Simulation
         /// <summary>Tek etapta harcanabilecek en fazla yakıt.</summary>
         public readonly float TankCapacity;
 
-        public RouteCostModel(float secondsPerUnit, float secondsPerLeg, float fuelPerSecond, float tankCapacity)
+        /// <summary>Yakıt biriminin kalkış istasyonundaki fiyatı.</summary>
+        public readonly float FuelPrice;
+
+        public RouteCostModel(
+            float secondsPerUnit, float secondsPerLeg, float fuelPerSecond, float tankCapacity,
+            float fuelPrice = StationPriceList.BaseFuelPricePerUnit)
         {
             SecondsPerUnit = secondsPerUnit;
             SecondsPerLeg = secondsPerLeg;
             FuelPerSecond = fuelPerSecond;
             TankCapacity = tankCapacity;
+            FuelPrice = fuelPrice;
         }
 
         public float LegSeconds(float distance) => (distance * SecondsPerUnit) + SecondsPerLeg;
@@ -608,7 +614,7 @@ namespace Game.Simulation
                     fuel += costs.LegFuel(distance);
                 }
 
-                float fuelCost = reputation.CalculatePrice(fuel * StationPriceList.BaseFuelPricePerUnit);
+                float fuelCost = reputation.CalculatePrice(fuel * costs.FuelPrice);
                 OfferCheapest(new RouteSuggestion(0f, fuelCost, seconds, length));
             }
 
@@ -708,7 +714,7 @@ namespace Game.Simulation
                 float newFuel = fuel + legFuel;
                 float newIncome = income + reputation.CalculateReward(IncomeAt(chain, _destinations[d], newSeconds));
                 Offer(new RouteSuggestion(
-                    newIncome, reputation.CalculatePrice(newFuel * StationPriceList.BaseFuelPricePerUnit), newSeconds, newEdgeCount));
+                    newIncome, reputation.CalculatePrice(newFuel * costs.FuelPrice), newSeconds, newEdgeCount));
 
                 if (stops + 1 < MaxDeliveryStops)
                 {

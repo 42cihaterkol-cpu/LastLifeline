@@ -37,6 +37,45 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void CreateRing_GivesSameLinesAsTheOldMap()
+        {
+            // Koddan asset'e taşınan harita: konumlar ve o zamanki yuvarlanmış mesafeler
+            var ring = new[]
+            {
+                new StarNode(1, "A", -8f, 0.5f), new StarNode(2, "B", -5.5f, 6f), new StarNode(3, "C", 3.5f, 6.8f),
+                new StarNode(4, "D", 7.8f, 3f), new StarNode(5, "E", 2.5f, -2f), new StarNode(6, "F", -4f, -5f),
+            };
+            int[,] expected =
+            {
+                { 0, 133, 288, 352, 237, 150 }, { 133, 0, 199, 300, 249, 244 }, { 288, 199, 0, 126, 195, 308 },
+                { 352, 300, 126, 0, 160, 314 }, { 237, 249, 195, 160, 0, 157 }, { 150, 244, 308, 314, 157, 0 },
+            };
+
+            StarMap map = StarMap.CreateRing(ring, unitsPerMapUnit: 22f, shortcutHazard: 2.3f);
+
+            Assert.That(map.NodeCount, Is.EqualTo(6));
+            Assert.That(map.EdgeCount, Is.EqualTo(30));
+            for (int a = 1; a <= 6; a++)
+            {
+                for (int b = 1; b <= 6; b++)
+                {
+                    if (a == b)
+                    {
+                        continue;
+                    }
+
+                    int gap = System.Math.Abs(a - b);
+                    bool safe = gap == 1 || gap == 5;
+                    Assert.That(map.TryFindEdge(a, b, safe ? RouteEdgeKind.Safe : RouteEdgeKind.Shortcut, out RouteEdge edge), Is.True);
+                    Assert.That(edge.EdgeId, Is.EqualTo((a * 100) + (b * 10) + (safe ? 1 : 2)));
+                    Assert.That(edge.Distance, Is.EqualTo((float)expected[a - 1, b - 1]));
+                    Assert.That(edge.HazardFactor, Is.EqualTo(safe ? 1f : 2.3f));
+                    Assert.That(edge.HasDerelictSignal, Is.EqualTo(!safe));
+                }
+            }
+        }
+
+        [Test]
         public void Estimate_IsCloseToRealFlight()
         {
             ShipFlightSpec spec = ShipFlightSpec.Default;

@@ -28,6 +28,8 @@ namespace Game.Runtime
         [SerializeField, Min(0)] private int spareParts;
         [SerializeField, Min(0f)] private float cryoExplosionSplashDamage = 35f;
         [SerializeField, Min(0f)] private float criticalCountdownSeconds = 15f;
+        [Tooltip("Alış fiyatı; satış ve hurda bedeli de bundan hesaplanır (kr). 0 = alınıp satılmaz.")]
+        [SerializeField, Min(0)] private int basePrice;
         [SerializeField, Min(0.5f)] private float spacing = 2.5f;
         [SerializeField] private GameObject prefab;
 
@@ -45,6 +47,7 @@ namespace Game.Runtime
         public int SpareParts => spareParts;
         public float CryoExplosionSplashDamage => cryoExplosionSplashDamage;
         public float CriticalCountdownSeconds => criticalCountdownSeconds;
+        public int BasePrice => basePrice;
         public float Spacing => spacing;
         public GameObject Prefab => prefab;
 

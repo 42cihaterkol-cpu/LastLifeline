@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 904a7cacd8ea4c6dbfea8cde92297a81, type: 3}
+  m_Name: RaiderWaveDef
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.RaiderWaveDefinition
+  safeRaidChance: 0.1
+  shortcutRaidChance: 0.4
+  maxShips: 2
+  heavyShare: 0.7
+  graceSeconds: 2.5
+  stationMargin: 10
+  warningSeconds: 1.2
+  shipStaggerSeconds: 0.6
+  durationSeconds: 20
+  hitPoints: 60
+  shotDamage: 8
+  fireInterval: 2
+  fireRange: 7
+  shotSpeed: 26
+  sideDistance: 4.5
+  approachSpeed: 12
+  heavySpeedFactor: 1.15
+  hunterSpeedFactor: 1.9
+  heavyScale: 1.25
+  hunterScale: 0.85

@@ -599,6 +599,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 66e994ec42a86cb48ac7304deaf5015f, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.CorridorDefenseController
+  asteroidWaves: {fileID: 11400000, guid: 7bcb7bceaafb482795583e20c075e819, type: 2}
+  raiderWaves: {fileID: 11400000, guid: 8a36490c714947469d2963df2977958c, type: 2}
   shipController: {fileID: 81423151609131398}
   chainController: {fileID: 81423151609131399}
   poolManager: {fileID: 1530177287}

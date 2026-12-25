@@ -21,6 +21,7 @@ namespace Game.Simulation
     /// toplu onarım ve vagon sat/hurda işlemlerini yöneten saf C# servis katmanı.
     /// Katman: <c>Game.Simulation</c> (saf C#).
     /// <para>
+    /// Fiyatlar <c>prices</c> ile verilir; verilmezse <see cref="StationPrices.Default"/> geçerlidir.
     /// Başarısız işlemlerde cüzdan bakiyesi ve tren zinciri asla değiştirilmez.
     /// Karmaşıklık: <see cref="BuyModule"/> ve <see cref="RefuelShip"/> O(1);
     /// <see cref="RepairAllMalfunctioning"/>, <see cref="SellModule"/> ve <see cref="ScrapModule"/> O(n); 0 GC.
@@ -39,7 +40,8 @@ namespace Game.Simulation
             ReputationModel reputation,
             in ModuleSpec spec,
             out DLNode<ShipModuleState> addedNode,
-            out int creditsSpent)
+            out int creditsSpent,
+            StationPrices prices = null)
         {
             if (wallet == null)
             {
@@ -64,7 +66,7 @@ namespace Game.Simulation
                 return StationServiceStatus.NotDocked;
             }
 
-            if (!StationPriceList.TryGetBaseValue(spec.Kind, out int baseValue))
+            if (!(prices ?? StationPrices.Default).TryGetBaseValue(spec.Kind, out int baseValue))
             {
                 return StationServiceStatus.InvalidModule;
             }
@@ -86,7 +88,7 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// İstasyonda birim başı <c>2 * PriceMultiplier</c> bedelle yakıt deposunu doldurur.
+        /// İstasyonda birim başı <c>yakıt fiyatı * PriceMultiplier</c> bedelle yakıt deposunu doldurur.
         /// Bakiye tamamına yetmezse yettiği kadar doldurup <see cref="StationServiceStatus.Partial"/> döner. O(1), 0 GC.
         /// </summary>
         public static StationServiceStatus RefuelShip(
@@ -95,7 +97,8 @@ namespace Game.Simulation
             ShipFlightSimulation flight,
             ReputationModel reputation,
             out float fuelAdded,
-            out int creditsSpent)
+            out int creditsSpent,
+            StationPrices prices = null)
         {
             if (wallet == null)
             {
@@ -126,7 +129,7 @@ namespace Game.Simulation
                 return StationServiceStatus.NothingToDo;
             }
 
-            double unitCost = (double)StationPriceList.BaseFuelPricePerUnit * reputation.PriceMultiplier;
+            double unitCost = (double)(prices ?? StationPrices.Default).FuelPricePerUnit * reputation.PriceMultiplier;
             int fullCost = (int)Math.Ceiling((missing * unitCost) - StationPriceList.RoundingTolerance);
             if (fullCost <= 0)
             {
@@ -161,7 +164,7 @@ namespace Game.Simulation
         }
 
         /// <summary>Depoyu tamamen doldurmanın kredi bedeli. O(1), 0 GC.</summary>
-        public static int GetRefuelCost(ShipFlightSimulation flight, ReputationModel reputation)
+        public static int GetRefuelCost(ShipFlightSimulation flight, ReputationModel reputation, StationPrices prices = null)
         {
             float missing = flight.State.MaxFuel - flight.State.Fuel;
             if (missing <= 0.0001f)
@@ -169,7 +172,7 @@ namespace Game.Simulation
                 return 0;
             }
 
-            double unitCost = (double)StationPriceList.BaseFuelPricePerUnit * reputation.PriceMultiplier;
+            double unitCost = (double)(prices ?? StationPrices.Default).FuelPricePerUnit * reputation.PriceMultiplier;
             return (int)Math.Ceiling((missing * unitCost) - StationPriceList.RoundingTolerance);
         }
 
@@ -256,7 +259,7 @@ namespace Game.Simulation
 
         /// <summary>
         /// İstasyonda sarı arızalı (<see cref="ModuleHealthStage.Malfunctioning"/>) bağlı vagonları
-        /// baştan sona (<c>Head → Tail</c>) sırayla, her biri <c>ceil(40 * PriceMultiplier)</c> bedelle
+        /// baştan sona (<c>Head → Tail</c>) sırayla, her biri <c>ceil(onarım fiyatı * PriceMultiplier)</c> bedelle
         /// bakiye yettiği kadar onarır. O(n), 0 GC.
         /// </summary>
         public static StationServiceStatus RepairAllMalfunctioning(
@@ -265,7 +268,8 @@ namespace Game.Simulation
             ShipChain chain,
             ReputationModel reputation,
             out int repairedCount,
-            out int creditsSpent)
+            out int creditsSpent,
+            StationPrices prices = null)
         {
             if (wallet == null)
             {
@@ -291,7 +295,7 @@ namespace Game.Simulation
             }
 
             int costPerModule = StationPriceList.ScalePrice(
-                StationPriceList.BaseRepairPricePerModule,
+                (prices ?? StationPrices.Default).RepairPricePerModule,
                 reputation.PriceMultiplier);
 
             int totalMalfunctioning = 0;
@@ -344,7 +348,8 @@ namespace Game.Simulation
             ShipChain chain,
             DLNode<ShipModuleState> node,
             out int creditsEarned,
-            out ModuleTradeResult tradeResult)
+            out ModuleTradeResult tradeResult,
+            StationPrices prices = null)
         {
             if (wallet == null)
             {
@@ -368,7 +373,7 @@ namespace Game.Simulation
                 return StationServiceStatus.NotDocked;
             }
 
-            if (!StationPriceList.TryGetBaseValue(node.Value.Kind, out int baseValue))
+            if (!(prices ?? StationPrices.Default).TryGetBaseValue(node.Value.Kind, out int baseValue))
             {
                 tradeResult = ModuleTradeResult.HullNotTradable;
                 return StationServiceStatus.InvalidModule;
@@ -395,7 +400,8 @@ namespace Game.Simulation
             ShipChain chain,
             DLNode<ShipModuleState> node,
             out int creditsEarned,
-            out ModuleTradeResult tradeResult)
+            out ModuleTradeResult tradeResult,
+            StationPrices prices = null)
         {
             if (wallet == null)
             {
@@ -419,7 +425,7 @@ namespace Game.Simulation
                 return StationServiceStatus.NotDocked;
             }
 
-            if (!StationPriceList.TryGetBaseValue(node.Value.Kind, out int baseValue))
+            if (!(prices ?? StationPrices.Default).TryGetBaseValue(node.Value.Kind, out int baseValue))
             {
                 tradeResult = ModuleTradeResult.HullNotTradable;
                 return StationServiceStatus.InvalidModule;

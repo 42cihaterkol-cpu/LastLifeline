@@ -95,7 +95,16 @@ namespace Game.Simulation
         private float _trainVelocityX;
 
         /// <summary>Bir korsan vagona ateş ettiğinde tetiklenir.</summary>
+        private readonly RaidQueue _raid = new RaidQueue();
+
         public event Action<RaiderShotEvent> RaiderFired;
+
+        /// <summary>Kuyrukta sırasını bekleyen korsan gemisi sayısı. O(1).</summary>
+        public int PendingRaiderCount => _raid.PendingCount;
+
+        /// <summary>Baskın gemisini kuyruğa ekler; <paramref name="delaySeconds"/> öncekinden sonraki bekleme. O(1), 0 GC.</summary>
+        public void QueueRaider(RaiderType type, ThreatSide side, float warningSeconds, float delaySeconds)
+            => _raid.Enqueue(new RaidOrder(type, side, warningSeconds, delaySeconds));
 
         /// <summary>Son adımda ölçülen tren hızı (+X). O(1).</summary>
         public float TrainVelocityX => _trainVelocityX;
@@ -181,6 +190,8 @@ namespace Game.Simulation
         /// <summary>Sahadaki korsanları geri çeker; henüz görünmeyenleri siler (istasyona yaklaşırken). O(C), 0 GC.</summary>
         public void WithdrawRaiders()
         {
+            _raid.Clear();
+
             for (int i = 0; i < _threats.Length; i++)
             {
                 ref SideThreatState threat = ref _threats[i];
@@ -197,6 +208,14 @@ namespace Game.Simulation
                 {
                     BeginWithdraw(ref threat);
                 }
+            }
+        }
+
+        private void StepRaidQueue(ShipChain chain, float deltaTime)
+        {
+            if (_raid.Step(deltaTime, out RaidOrder order))
+            {
+                SpawnRaider(chain, order.Type, order.Side, order.WarningSeconds);
             }
         }
 

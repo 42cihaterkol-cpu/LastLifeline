@@ -20,5 +20,6 @@ MonoBehaviour:
   fuelCapacity: 0
   baseDecaySeconds: 60
   cryoCoolingFactor: 0
+  basePrice: 350
   spacing: 2.5
   prefab: {fileID: 4573265008204481476, guid: 40c5a9b6a42b696418ec8dc15e3843fe, type: 3}

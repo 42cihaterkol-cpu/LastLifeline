@@ -77,6 +77,48 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void Assets_GiveSameMapPositions_AsTheOldCode()
+        {
+            float[] x = { -8f, -5.5f, 3.5f, 7.8f, 2.5f, -4f };
+            float[] y = { 0.5f, 6f, 6.8f, 3f, -2f, -5f };
+            StarNode[] nodes = StationDefinition.BuildNodes(LoadStations());
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                Assert.That(nodes[i].NodeId, Is.EqualTo(i + 1));
+                Assert.That(nodes[i].MapX, Is.EqualTo(x[i]));
+                Assert.That(nodes[i].MapY, Is.EqualTo(y[i]));
+                Assert.That(nodes[i].HasDerelictSignal, Is.EqualTo(i == 2 || i == 4));
+            }
+
+            Assert.Throws<InvalidOperationException>(() => StationDefinition.BuildNodes(new StationDefinition[0]));
+        }
+
+        [Test]
+        public void Assets_GiveSamePrices_AsTheOldList()
+        {
+            string[] files = { "CargoModuleDef", "PassengerModuleDef", "FreightModuleDef", "TurretModuleDef", "FuelCryoModuleDef", "ThrusterModuleDef" };
+            var wagons = new ModuleDefinition[files.Length];
+            for (int i = 0; i < files.Length; i++)
+            {
+                wagons[i] = AssetDatabase.LoadAssetAtPath<ModuleDefinition>("Assets/_Project/Data/" + files[i] + ".asset");
+                Assert.That(wagons[i] != null, Is.True, files[i] + " bulunamadı");
+            }
+
+            StationPrices[] prices = StationDefinition.BuildPrices(LoadStations(), wagons);
+            for (int station = 1; station <= StationContracts.StationCount; station++)
+            {
+                Assert.That(prices[station].FuelPricePerUnit, Is.EqualTo(StationPriceList.BaseFuelPricePerUnit));
+                Assert.That(prices[station].RepairPricePerModule, Is.EqualTo(StationPriceList.BaseRepairPricePerModule));
+                for (int kind = 0; kind < StationPrices.KindCount; kind++)
+                {
+                    StationPriceList.TryGetBaseValue((ModuleKind)kind, out int expected);
+                    prices[station].TryGetBaseValue((ModuleKind)kind, out int actual);
+                    Assert.That(actual, Is.EqualTo(expected));
+                }
+            }
+        }
+
+        [Test]
         public void Scene_ReferencesAllStationAssets()
         {
             string scene = File.ReadAllText(ScenePath);

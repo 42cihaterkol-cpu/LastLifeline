@@ -16,9 +16,8 @@ MonoBehaviour:
   stationName: Kepler Refinery
   mapPosition: {x: 7.8, y: 3}
   hasDerelictSignal: 0
-  activeCrisis: 0
-  fuelPriceMultiplier: 1
-  repairPriceMultiplier: 1
+  fuelPricePerUnit: 2
+  repairPricePerModule: 40
   contracts:
   - cargo: {fileID: 11400000, guid: c3000005c8a34d6e9a1f5c2b8e0d4c05, type: 2}
     destination: {fileID: 11400000, guid: d4000006c8a34d6e9a1f5c2b8e0d4d06, type: 2}

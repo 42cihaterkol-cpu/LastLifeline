@@ -87,6 +87,31 @@ namespace Game.Simulation
         public uint Seed;
     }
 
+    /// <summary>
+    /// Asteroid yağmurunun Kestirme ve yüksek tehlikede nasıl yoğunlaştığı; değerler asset'ten aktarılır.
+    /// Katman: <c>Game.Simulation</c> (saf C#).
+    /// </summary>
+    public struct ShowerScaling
+    {
+        public int ShortcutExtraWaves;
+        public int ShortcutExtraAsteroids;
+        public float HighHazardThreshold;
+        public int HighHazardExtraAsteroids;
+        public float ShortcutGapScale;
+        public float MinWaveGapSeconds;
+
+        /// <summary>Varsayılan yoğunlaşma değerleri. O(1).</summary>
+        public static ShowerScaling Default => new ShowerScaling
+        {
+            ShortcutExtraWaves = 2,
+            ShortcutExtraAsteroids = 2,
+            HighHazardThreshold = 2f,
+            HighHazardExtraAsteroids = 1,
+            ShortcutGapScale = 0.75f,
+            MinWaveGapSeconds = 0.8f,
+        };
+    }
+
     /// <summary>Bir taret vagonunun ateşleme olayı verisi. Katman: <c>Game.Simulation</c> (saf C#). O(1), 0 GC.</summary>
     public readonly struct TurretShotEvent
     {
@@ -252,6 +277,20 @@ namespace Game.Simulation
 
         /// <summary>Asteroid Yağmurunun tüm dalgaları tamamlandığında tetiklenir.</summary>
         public event Action AsteroidShowerEnded;
+
+        private ShowerScaling _showerScaling = ShowerScaling.Default;
+
+        /// <summary>Sonraki yağmurlarda kullanılacak yoğunlaşma değerlerini ayarlar. O(1), 0 GC.</summary>
+        public void ConfigureShower(in ShowerScaling scaling)
+        {
+            if (scaling.ShortcutExtraWaves < 0 || scaling.ShortcutExtraAsteroids < 0 || scaling.HighHazardExtraAsteroids < 0
+                || scaling.ShortcutGapScale <= 0f || scaling.MinWaveGapSeconds <= 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(scaling), "Yağmur yoğunlaşma ayarları geçersiz.");
+            }
+
+            _showerScaling = scaling;
+        }
 
         public CorridorCombatSimulation(
             int maxThreats = 64,
@@ -581,11 +620,13 @@ namespace Game.Simulation
             float effectiveLaneOffsetZ = laneEdgeOffsetZ > 0f ? laneEdgeOffsetZ : sideSpawnDist;
 
             // Kestirme rotalarda ve yüksek HazardFactor'da dalga sayısı ve yoğunluğu artar, boşluk daralır
-            int extraWaves = (isShortcutRoute ? 2 : 0) + (int)MathF.Floor(hazardFactor - 1f);
+            int extraWaves = (isShortcutRoute ? _showerScaling.ShortcutExtraWaves : 0) + (int)MathF.Floor(hazardFactor - 1f);
             int totalWaves = baseWaves + extraWaves;
-            int asteroidsPerWave = baseAsteroidsPerWave + (isShortcutRoute ? 2 : 0) + (hazardFactor >= 2f ? 1 : 0);
-            float gapScale = isShortcutRoute ? 0.75f : 1f;
-            float waveGap = MathF.Max(0.8f, (baseWaveGapSeconds * gapScale) / MathF.Sqrt(hazardFactor));
+            int asteroidsPerWave = baseAsteroidsPerWave
+                + (isShortcutRoute ? _showerScaling.ShortcutExtraAsteroids : 0)
+                + (hazardFactor >= _showerScaling.HighHazardThreshold ? _showerScaling.HighHazardExtraAsteroids : 0);
+            float gapScale = isShortcutRoute ? _showerScaling.ShortcutGapScale : 1f;
+            float waveGap = MathF.Max(_showerScaling.MinWaveGapSeconds, (baseWaveGapSeconds * gapScale) / MathF.Sqrt(hazardFactor));
 
             float effectiveBaseSpeed = asteroidSpeed * ShowerSpeedScale * sideSpeedMult;
 
@@ -743,6 +784,9 @@ namespace Game.Simulation
             // 0. Asteroid Yağmuru: sırası gelen dalga WaveQueue'dan çıkar
             StepAsteroidShower(deltaTime);
 
+            // Korsan baskını: sırası gelen gemi RaidQueue'dan çıkar
+            StepRaidQueue(chain, deltaTime);
+
             // 1. Yan tehdit fazları, doğrusal hareket ve vagon çarpışma kontrolü
             FlightVector2 hullPos = chain.Hull.Value.Position;
             TrackTrainVelocity(hullPos, deltaTime);
@@ -865,6 +909,7 @@ namespace Game.Simulation
             _detachedBufferSyncedExternally = false;
             _shower = default;
             _waves.Clear();
+            _raid.Clear();
             _hasLastHullX = false;
             _trainVelocityX = 0f;
             _activeThreatCount = 0;

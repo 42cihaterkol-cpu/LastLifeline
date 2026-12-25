@@ -21,7 +21,10 @@ namespace Game.Runtime
         [SerializeField] private ModuleKind requiredModuleKind = ModuleKind.BioCargo;
         [SerializeField] private ColonyCrisisTag crisisTag = ColonyCrisisTag.None;
 
+        [SerializeField] private CargoRarity rarity = CargoRarity.Common;
+
         public string DisplayName => displayName;
+        public CargoRarity Rarity => rarity;
         public float BaseValue => baseValue;
         public float Mass => mass;
         public int Volume => volume;
@@ -36,6 +39,7 @@ namespace Game.Runtime
             mass,
             volume,
             requiredModuleKind,
-            crisisTag);
+            crisisTag,
+            rarity: rarity);
     }
 }

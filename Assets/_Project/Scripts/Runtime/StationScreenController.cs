@@ -69,7 +69,7 @@ namespace Game.Runtime
         private const string LabelAskScrap = "YİNE DE AYIR";
         private const string LabelAskCancel = "VAZGEÇ";
         private const float ConfirmSeconds = 4f;
-        private const int ColumnCount = 7;
+        private const int ColumnCount = 8;
         private const float BuyColumnWidth = 0.10f;
         private const int MaxHeldCargo = 96;
         private const int AllWagons = -1;
@@ -103,8 +103,8 @@ namespace Game.Runtime
         private static readonly Color Danger = new Color(0.55f, 0.2f, 0.2f, 1f);
         private static readonly Color StormOrange = new Color(1f, 0.48f, 0.12f, 1f);
 
-        private static readonly string[] ColumnTitles = { "Ad", "Teslim ücreti", "Hedef", "Kütle", "Oran", "Kriz", "Vagon" };
-        private static readonly float[] ColumnWidths = { 0.24f, 0.12f, 0.145f, 0.055f, 0.055f, 0.15f, 0.135f };
+        private static readonly string[] ColumnTitles = { "Ad", "Teslim ücreti", "Hedef", "Kütle", "Oran", "Kriz", "Nadirlik", "Vagon" };
+        private static readonly float[] ColumnWidths = { 0.2f, 0.12f, 0.13f, 0.055f, 0.055f, 0.12f, 0.095f, 0.125f };
 
         [SerializeField] private StarMapAndHudController hudController;
         [SerializeField] private ShipController shipController;
@@ -183,6 +183,7 @@ namespace Game.Runtime
 
         private StationContractBook _contractBook;
         private MarketBoard _marketBoard;
+        private StationPrices[] _pricesByStation;
         private GreedyCargoLoader _greedyLoader;
         private readonly string[,] _marketCells = new string[MaxMarketOffers, ColumnCount];
         private readonly string[] _marketBuyLabels = new string[MaxMarketOffers];
@@ -246,6 +247,19 @@ namespace Game.Runtime
             public Texture2D Icon;
             public float Value;
             public int Volume;
+        }
+
+        /// <summary>Haritanın istasyonlarını bağlı asset'lerden kurar. HUD, <c>Awake</c> içinde bir kez çağırır. O(istasyon).</summary>
+        public StarNode[] BuildMapNodes() => StationDefinition.BuildNodes(stations);
+
+        /// <summary>Bulunulan istasyonun fiyatları; seferdeyse son kalkılan istasyonunkiler. O(1), 0 GC.</summary>
+        public StationPrices Prices
+        {
+            get
+            {
+                _pricesByStation ??= StationDefinition.BuildPrices(stations, purchasableModules);
+                return _pricesByStation[hudController.Plan.StartNodeId] ?? StationPrices.Default;
+            }
         }
 
         /// <summary>Satılan vagonlardan verilen türdeki ilk tanım; yoksa <c>null</c>. O(n), 0 GC.</summary>
@@ -401,7 +415,7 @@ namespace Game.Runtime
             {
                 var offer = new CargoOffer(
                     VipOfferId, VipName, source.BaseValue * vipRewardFactor, source.Mass, source.Volume,
-                    source.RequiredModuleKind, source.CrisisTag, events.VipDestinationId, station);
+                    source.RequiredModuleKind, source.CrisisTag, events.VipDestinationId, station, source.Rarity);
                 _marketBoard.TryAddOffer(in offer);
                 if (dockController != null)
                 {
@@ -1100,7 +1114,7 @@ namespace Game.Runtime
                     float cw = innerWidth * ColumnWidths[c];
                     float indent = c == 0 ? IconSize + 18f : 12f;
                     Text(new Rect(tx + indent, rowY + (ticket != null && c == 5 ? -3f : 6f), cw - indent - 2f, 36f), _marketCells[i, c],
-                        c == 5 ? _smallStyle : _textStyle, isVip ? Turquoise : OffWhite);
+                        c == 5 || c == 6 ? _smallStyle : _textStyle, isVip ? Turquoise : OffWhite);
                     if (isVip && c == 5)
                     {
                         // Kriz sütununda VIP'in kalan süresi
@@ -1156,6 +1170,7 @@ namespace Game.Runtime
                     3 => "-",
                     4 => "-",
                     5 => LabelRepairKitNote,
+                    6 => "-",
                     _ => _repairKitStockText,
                 };
                 Text(new Rect(tx + indent, rowY + 6f, cw - indent - 2f, 36f), cell, c == 5 ? _smallStyle : _textStyle, Turquoise);
@@ -1294,7 +1309,7 @@ namespace Game.Runtime
                 Icon(new Rect(8f, rowY + 2f, IconSize, IconSize), _itemIcons[i], Color.white);
                 float feeX = innerWidth * ColumnWidths[0];
                 float targetX = feeX + (innerWidth * ColumnWidths[1]);
-                float unitX = innerWidth * (1f - BuyColumnWidth - ColumnWidths[6]);
+                float unitX = innerWidth * (1f - BuyColumnWidth - ColumnWidths[ColumnCount - 1]);
                 Text(new Rect(IconSize + 18f, rowY + 6f, feeX - IconSize - 20f, 36f), _itemNames[i], _textStyle, OffWhite);
                 Text(new Rect(feeX + 12f, rowY + 6f, targetX - feeX - 14f, 36f), _itemRewards[i], _textStyle, OffWhite);
                 Text(new Rect(targetX + 12f, rowY + 6f, unitX - targetX - 14f, 36f), _itemTarget, _textStyle, OffWhite);
@@ -1326,7 +1341,8 @@ namespace Game.Runtime
             2 => MarketSortColumn.Destination,
             3 => MarketSortColumn.Mass,
             4 => MarketSortColumn.ValuePerMass,
-            _ => MarketSortColumn.CrisisTag,
+            5 => MarketSortColumn.CrisisTag,
+            _ => MarketSortColumn.Rarity,
         };
 
         private void ArmConfirm(int moduleId, bool scrap, bool drop = false)
@@ -1520,7 +1536,8 @@ namespace Game.Runtime
                 shipController.Simulation,
                 rep,
                 out float added,
-                out int spent);
+                out int spent,
+                Prices);
 
             _statusMessage = FormatRefuelStatus(status, added, spent);
             _cacheDirty = true;
@@ -1555,7 +1572,8 @@ namespace Game.Runtime
                 chain,
                 rep,
                 out int repaired,
-                out int spent);
+                out int spent,
+                Prices);
 
             _statusMessage = FormatRepairStatus(status, repaired, spent);
             _cacheDirty = true;
@@ -1576,7 +1594,8 @@ namespace Game.Runtime
                 rep,
                 in spec,
                 out DLNode<ShipModuleState> addedNode,
-                out int spent);
+                out int spent,
+                Prices);
 
             if (status == StationServiceStatus.Success && addedNode != null)
             {
@@ -1605,7 +1624,8 @@ namespace Game.Runtime
                 chain,
                 node,
                 out int earned,
-                out ModuleTradeResult tradeResult);
+                out ModuleTradeResult tradeResult,
+                Prices);
 
             if (status == StationServiceStatus.Success && earned > 0)
             {
@@ -1630,7 +1650,8 @@ namespace Game.Runtime
                 chain,
                 node,
                 out int earned,
-                out ModuleTradeResult tradeResult);
+                out ModuleTradeResult tradeResult,
+                Prices);
 
             if (status == StationServiceStatus.Success && earned > 0)
             {
@@ -1668,6 +1689,7 @@ namespace Game.Runtime
                 return;
             }
 
+            _cacheDirty = true; // fiyatlar istasyona göre değişebilir
             _marketBoard.Clear();
             ClearPlatform();
             int station = hudController.Plan.StartNodeId;
@@ -1693,7 +1715,8 @@ namespace Game.Runtime
                     source.RequiredModuleKind,
                     source.CrisisTag,
                     contract.DestinationNodeId,
-                    station);
+                    station,
+                    source.Rarity);
                 _marketBoard.TryAddOfferUnsorted(in offer);
                 if (dockController != null && offer.RequiredModuleKind == ModuleKind.Passenger)
                 {
@@ -1739,7 +1762,8 @@ namespace Game.Runtime
             else
             {
                 _sortColumn = column;
-                _sortDescending = column == MarketSortColumn.Value || column == MarketSortColumn.ValuePerMass;
+                _sortDescending = column == MarketSortColumn.Value || column == MarketSortColumn.ValuePerMass
+                    || column == MarketSortColumn.Rarity;
             }
 
             _marketBoard.SortBy(_sortColumn, _sortDescending);
@@ -2035,7 +2059,8 @@ namespace Game.Runtime
                 _marketCells[i, 3] = offer.Mass.ToString("F1");
                 _marketCells[i, 4] = offer.ValuePerMass.ToString("F0");
                 _marketCells[i, 5] = offer.OfferId == VipOfferId ? string.Empty : GetCrisisLabel(offer.CrisisTag);
-                _marketCells[i, 6] = GetKindLabel(offer.RequiredModuleKind) + " x" + offer.Volume;
+                _marketCells[i, 6] = GetRarityLabel(offer.Rarity);
+                _marketCells[i, 7] = GetKindLabel(offer.RequiredModuleKind) + " x" + offer.Volume;
 
                 CargoFit fit = !GreedyCargoLoader.IsAtFront(in offer, Platform) ? CargoFit.Waiting
                     : filtered ? CheckWagonFit(in _wagonNodes[_selectedRow].Value, in offer)
@@ -2160,6 +2185,13 @@ namespace Game.Runtime
             };
         }
 
+        private static string GetRarityLabel(CargoRarity rarity) => rarity switch
+        {
+            CargoRarity.Rare => "Nadir",
+            CargoRarity.Uncommon => "Az bulunur",
+            _ => "Yaygın",
+        };
+
         private static string GetCrisisLabel(ColonyCrisisTag tag) => tag switch
         {
             ColonyCrisisTag.OutbreakAlert => "Salgın Uyarısı",
@@ -2242,7 +2274,7 @@ namespace Game.Runtime
                 for (int i = 0; i < limit; i++)
                 {
                     ModuleDefinition def = purchasableModules[i];
-                    if (def == null || !StationPriceList.TryGetBaseValue(def.Kind, out int baseVal))
+                    if (def == null || !Prices.TryGetBaseValue(def.Kind, out int baseVal))
                     {
                         continue;
                     }
@@ -2272,7 +2304,7 @@ namespace Game.Runtime
             }
 
             int fuelCost = shipController != null && shipController.Simulation != null
-                ? StationServices.GetRefuelCost(shipController.Simulation, rep)
+                ? StationServices.GetRefuelCost(shipController.Simulation, rep, Prices)
                 : 0;
             _canRefuel = fuelCost > 0 && credits > 0;
             _refuelLabel = fuelCost <= 0 ? "Yakıt Dolu"
@@ -2294,7 +2326,7 @@ namespace Game.Runtime
                 }
             }
 
-            int each = StationPriceList.ScalePrice(StationPriceList.BaseRepairPricePerModule, rep.PriceMultiplier);
+            int each = StationPriceList.ScalePrice(Prices.RepairPricePerModule, rep.PriceMultiplier);
             _canRepair = broken > 0 && credits >= each;
             int affordable = each > 0 ? Mathf.Min(broken, credits / each) : broken;
             _repairLabel = broken == 0 ? "Onarım Gerekmiyor"
@@ -2314,7 +2346,7 @@ namespace Game.Runtime
             {
                 int i = _wagonRowCount;
                 ShipModuleState state = n.Value;
-                StationPriceList.TryGetBaseValue(state.Kind, out int baseValue);
+                Prices.TryGetBaseValue(state.Kind, out int baseValue);
                 int sellValue = (int)((long)baseValue * ShipChain.SellRatePercent / 100L);
                 int scrapValue = (int)((long)baseValue * ShipChain.ScrapRatePercent / 100L);
 
