@@ -149,7 +149,7 @@ namespace Game.Simulation
 
             // 2. Kütle ölçekleme (ağır Freight vagonları hızlanma ve fren mesafesini artırır)
             float massScale = totalMass > 0f
-                ? MathF.Min(1.5f, _spec.ReferenceMass / totalMass)
+                ? MathF.Min(_spec.MaxMassScale, _spec.ReferenceMass / totalMass)
                 : 1f;
 
             // 3. Gaz / Fren, Thruster çarpanları ve rölanti/itki yakıt tüketimi

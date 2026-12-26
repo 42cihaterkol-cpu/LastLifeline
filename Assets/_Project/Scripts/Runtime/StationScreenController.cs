@@ -41,7 +41,7 @@ namespace Game.Runtime
         private string _fuelText = string.Empty;
         private string _capacityText = string.Empty;
         private string _repairKitCardText = string.Empty;
-        private readonly string[] _repairKitCardTexts = new string[ShipChain.MaxRepairKits + 1];
+        private string[] _repairKitCardTexts;
 
         private GUIStyle _titleStyle;
         private GUIStyle _cardValueStyle;
@@ -158,13 +158,15 @@ namespace Game.Runtime
             _marketActions = new MarketActions(_market, _offerLabels, cargo, Platform, hudController.Tracks);
             _marketTexts = new MarketPanelTexts(
                 _market, _offerLabels, cargo, MaxHeldCargo, _wagonTexts, Platform, _silhouettes, hudController.Economy,
-                hudController.Tracks);
+                hudController.Tracks, hudController.Rules.Wagons.MaxRepairKits);
             _marketPanel = new MarketPanel(_marketTexts, _wagonTexts, _market, _confirm, _silhouettes,
                 Resources.Load<Texture2D>(RepairKitIconPath), SecondsText);
 
+            int maxKits = hudController.Rules.Wagons.MaxRepairKits;
+            _repairKitCardTexts = new string[maxKits + 1];
             for (int i = 0; i < _repairKitCardTexts.Length; i++)
             {
-                _repairKitCardTexts[i] = i + " / " + ShipChain.MaxRepairKits;
+                _repairKitCardTexts[i] = i + " / " + maxKits;
             }
 
             _repairKitCardText = _repairKitCardTexts[0];
@@ -767,7 +769,8 @@ namespace Game.Runtime
                 out int spent,
                 Prices);
 
-            _statusMessage = WagonMessages.Repair(status, repaired, spent);
+            _statusMessage = WagonMessages.Repair(
+                status, repaired, spent, hudController.Rules.Wagons.MalfunctionPercent);
             _cacheDirty = true;
         }
 
@@ -794,7 +797,8 @@ namespace Game.Runtime
                 chainController.RegisterPurchasedModule(addedNode, definition);
             }
 
-            _statusMessage = WagonMessages.Buy(status, WagonPanelTexts.KindLabel(definition.Kind), spent);
+            _statusMessage = WagonMessages.Buy(status, WagonPanelTexts.KindLabel(definition.Kind), spent,
+                hudController.Rules.Wagons.MaxWagons);
             _cacheDirty = true;
         }
 
@@ -944,8 +948,8 @@ namespace Game.Runtime
 
             _creditText = credits + " kr";
             _fuelText = fuelInt + " / " + maxFuelInt;
-            _capacityText = attachedCount + " / " + ShipChain.MaxChainLength;
-            _repairKitCardText = _repairKitCardTexts[Mathf.Clamp(repairKits, 0, ShipChain.MaxRepairKits)];
+            _capacityText = attachedCount + " / " + hudController.Rules.Wagons.MaxWagons;
+            _repairKitCardText = _repairKitCardTexts[Mathf.Clamp(repairKits, 0, _repairKitCardTexts.Length - 1)];
             _marketTexts.RefreshRepairKit(chain, credits);
 
             ShipFlightSimulation flight = shipController != null ? shipController.Simulation : null;

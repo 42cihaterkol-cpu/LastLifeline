@@ -27,6 +27,8 @@ namespace Game.Runtime
         [SerializeField, Min(0f)] private float idleFuelBurnPerSecond = 0.4f;
         [Tooltip("İtki ve tüketimin ölçüldüğü kütle; tren bundan ağırsa yavaşlar.")]
         [SerializeField, Min(0.1f)] private float referenceMass = 25f;
+        [Tooltip("Hafif tren, ölçü kütleye göre en fazla bu kadar kat çevik olur.")]
+        [SerializeField, Min(0.1f)] private float maxMassScale = 1.5f;
 
         [Header("Kokpit")]
         [SerializeField, Min(0.1f)] private float hullMass = 25f;
@@ -52,7 +54,8 @@ namespace Game.Runtime
             fuelBurnPerSecond,
             boostFuelMultiplier,
             referenceMass,
-            idleFuelBurnPerSecond);
+            idleFuelBurnPerSecond,
+            maxMassScale);
 
         /// <summary>Kokpitin kütlesini, canını, deposunu ve aralığını simülasyonun tanımına çevirir. O(1), 0 GC.</summary>
         public ModuleSpec ToHullSpec() => ModuleSpec.CreateHull(hullMass, hullIntegrity, hullFuelCapacity, hullSpacing);

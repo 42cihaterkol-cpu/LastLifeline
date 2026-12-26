@@ -197,7 +197,7 @@ namespace Game.Simulation
         /// <summary>Normal gazla ulaşılan sabit hız (boost'suz). O(1), 0 GC.</summary>
         public static float CruiseSpeed(in ShipFlightSpec spec, float totalMass, float thrustMultiplier, float maxSpeedMultiplier)
         {
-            float massScale = totalMass > 0f ? MathF.Min(1.5f, spec.ReferenceMass / totalMass) : 1f;
+            float massScale = totalMass > 0f ? MathF.Min(spec.MaxMassScale, spec.ReferenceMass / totalMass) : 1f;
             float cruise = spec.MaxSpeed * maxSpeedMultiplier;
             return spec.LinearDrag > 0f
                 ? MathF.Min(cruise, spec.MainThrust * thrustMultiplier * massScale / spec.LinearDrag)
@@ -809,7 +809,7 @@ namespace Game.Simulation
                 if (n.Value.HasDecayTimer && !n.Value.IsSpoiled)
                 {
                     float rate = n.Value.HealthStage == ModuleHealthStage.Malfunctioning
-                        ? 2f
+                        ? chain.FaultyDecayRate
                         : chain.GetBioCargoDecayRateMultiplier(n);
                     if (n.Value.RemainingDecaySeconds <= seconds * rate)
                     {

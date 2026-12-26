@@ -20,6 +20,12 @@ MonoBehaviour:
   fuelCapacity: 0
   baseDecaySeconds: 60
   cryoCoolingFactor: 0
+  extraThrust: 0
+  maxSpeedBonus: 0
+  fuelBurnMultiplier: 0
+  spareParts: 0
+  cryoExplosionSplashDamage: 35
+  criticalCountdownSeconds: 15
   basePrice: 350
   spacing: 2.5
   turret:

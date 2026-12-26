@@ -365,11 +365,11 @@ namespace Game.Simulation
                 raider.PatrolTime += deltaTime;
                 float along = 0.5f + (0.5f * MathF.Sin(raider.PatrolTime * (2f * MathF.PI / flight.PatrolSeconds)));
                 float targetX = minX + ((maxX - minX) * along);
-                desiredX = _trainVelocityX + Clamp((targetX - raider.Position.X) * 1.5f, approach);
+                desiredX = _trainVelocityX + Clamp((targetX - raider.Position.X) * flight.AlongGain, approach);
 
                 float gapZ = hull.Z + (sideSign * (_raiderSettings.SideDistance + (raider.Lane * _raiderSettings.LaneGap))) - raider.Position.Z;
-                desiredZ = Clamp(gapZ * 2.5f, approach);
-                if (raider.Stage == RaiderStage.Approach && MathF.Abs(gapZ) < 0.5f)
+                desiredZ = Clamp(gapZ * flight.SideGain, approach);
+                if (raider.Stage == RaiderStage.Approach && MathF.Abs(gapZ) < flight.ArriveDistance)
                 {
                     raider.Stage = RaiderStage.Escort;
                     raider.FireCooldown = flight.FirstShotDelay;

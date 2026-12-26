@@ -39,7 +39,7 @@ namespace Game.Simulation
         private readonly int[] _telemetrySlotOrderBuffer;
         private readonly float[] _telemetrySlotProjBuffer;
 
-        /// <summary>Ana trende izin verilen en fazla vagon sayısı (kokpit dahil).</summary>
+        /// <summary>Ekranların ve dizilerin kurulduğu en uzun tren (kokpit dahil); geçerli sınır <see cref="WagonLimit"/>.</summary>
         public const int MaxChainLength = 12;
 
         /// <summary>Sağlam vagon satış bedeli, taban değerin yüzdesi; varsayılan, oyunda <see cref="EconomyRules.SellRatePercent"/> okunur.</summary>
@@ -48,7 +48,7 @@ namespace Game.Simulation
         /// <summary>Hurdaya ayırma bedeli, taban değerin yüzdesi; varsayılan, oyunda <see cref="EconomyRules.ScrapRatePercent"/> okunur.</summary>
         public const int ScrapRatePercent = 15;
 
-        /// <summary>Envanterde taşınabilecek en fazla tamir kiti sayısı.</summary>
+        /// <summary>Varsayılan tamir kiti sınırı; oyunda asset'ten gelen <see cref="KitLimit"/> geçerlidir.</summary>
         public const int MaxRepairKits = 5;
 
         /// <summary>Tek bir tamir kitinin bedeli (kr); varsayılan, oyunda <see cref="EconomyRules.RepairKitPrice"/> okunur.</summary>
@@ -86,7 +86,7 @@ namespace Game.Simulation
         /// <summary>Taktiksel Diz sonrasında tetiklenir.</summary>
         public event Action ModulesReordered;
 
-        /// <summary><see cref="MaxChainLength"/> dolu olduğu için vagon ekleme reddedildiğinde tetiklenir.</summary>
+        /// <summary><see cref="WagonLimit"/> dolu olduğu için vagon ekleme reddedildiğinde tetiklenir.</summary>
         public event Action AttachBlocked;
 
         /// <summary>Bir <see cref="ModuleKind.BioCargo"/> vagonunun bozulma sayacı 0'a indiğinde tetiklenir.</summary>
@@ -269,19 +269,19 @@ namespace Game.Simulation
         public bool CanRecouple => FindBestRecoupleSlotIndex(onlyFitting: true) >= 0;
 
         /// <summary>
-        /// Menzilde kopuk/enkaz parça var ama hiçbiri <see cref="MaxChainLength"/> sınırına sığmıyorsa <c>true</c>.
+        /// Menzilde kopuk/enkaz parça var ama hiçbiri <see cref="WagonLimit"/> sınırına sığmıyorsa <c>true</c>.
         /// O(S), 0 GC (parça uzunluğu ilk okumada O(k)).
         /// </summary>
         public bool IsRecoupleBlockedByLength => !CanRecouple && FindBestRecoupleSlotIndex(onlyFitting: false) >= 0;
 
         /// <summary>Ana trende en az bir vagonluk yer varsa <c>true</c>. O(1).</summary>
-        public bool HasRoomForModule => _attached.Count < MaxChainLength;
+        public bool HasRoomForModule => _attached.Count < WagonLimit;
 
-        /// <summary>Envanterdeki tamir kiti sayısı (vagona yük girmez, en fazla <see cref="MaxRepairKits"/>). O(1).</summary>
+        /// <summary>Envanterdeki tamir kiti sayısı (vagona yük girmez, en fazla <see cref="KitLimit"/>). O(1).</summary>
         public int RepairKits => _repairKits;
 
         /// <summary>Envantere yeni tamir kiti eklenebilirse <c>true</c>. O(1).</summary>
-        public bool CanAddRepairKit => _repairKits < MaxRepairKits;
+        public bool CanAddRepairKit => _repairKits < KitLimit;
 
         /// <summary>Şu anda devam eden bir tamir işlemi varsa <c>true</c>. O(1).</summary>
         public bool IsRepairing => _repairTarget != null;
@@ -308,7 +308,7 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// Envantere <paramref name="count"/> adet tamir kiti ekler; <see cref="MaxRepairKits"/> aşılırsa değişiklik
+        /// Envantere <paramref name="count"/> adet tamir kiti ekler; <see cref="KitLimit"/> aşılırsa değişiklik
         /// yapmadan <c>false</c> döner. O(1), 0 GC.
         /// </summary>
         public bool TryAddRepairKit(int count = 1)
@@ -318,7 +318,7 @@ namespace Game.Simulation
                 throw new ArgumentOutOfRangeException(nameof(count), count, "Tamir kiti adedi pozitif olmalıdır.");
             }
 
-            if (_repairKits + count > MaxRepairKits)
+            if (_repairKits + count > KitLimit)
             {
                 return false;
             }
@@ -328,7 +328,7 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// İstasyondayken envantere 1 tamir kiti (<paramref name="price"/> kr, en fazla <see cref="MaxRepairKits"/>)
+        /// İstasyondayken envantere 1 tamir kiti (<paramref name="price"/> kr, en fazla <see cref="KitLimit"/>)
         /// satın alır. Vagona yük olarak girmez; başarısızsa cüzdan değişmez. O(1), 0 GC.
         /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="wallet"/> null ise.</exception>
@@ -344,7 +344,7 @@ namespace Game.Simulation
                 return StationServiceStatus.NotDocked;
             }
 
-            if (_repairKits >= MaxRepairKits)
+            if (_repairKits >= KitLimit)
             {
                 return StationServiceStatus.NothingToDo;
             }
@@ -1790,6 +1790,7 @@ namespace Game.Simulation
                 Mass = spec.Mass,
                 CargoCapacity = spec.CargoCapacity,
                 TurretAmmo = spec.TurretAmmo,
+                MalfunctionRatio = _malfunctionRatio,
                 CurrentLoad = 0,
                 Integrity = spec.MaxIntegrity * (_salvage.HealthPercent / 100f),
                 MaxIntegrity = spec.MaxIntegrity,
@@ -1857,7 +1858,7 @@ namespace Game.Simulation
                         n.Value.IsCriticalLost = false;
                         break;
                     case DerelictRevealOutcome.SparePartsFreight:
-                        _repairKits = Math.Min(MaxRepairKits, _repairKits + _salvage.RepairKits);
+                        _repairKits = Math.Min(KitLimit, _repairKits + _salvage.RepairKits);
                         break;
                 }
 
@@ -2056,7 +2057,7 @@ namespace Game.Simulation
                     continue;
                 }
 
-                if (onlyFitting && _attached.Count + slot.List.Count > MaxChainLength)
+                if (onlyFitting && _attached.Count + slot.List.Count > WagonLimit)
                 {
                     continue;
                 }
@@ -2102,9 +2103,9 @@ namespace Game.Simulation
 
                 if (n.Value.HasDecayTimer && !n.Value.IsSpoiled)
                 {
-                    // Arızalı BioCargo kriyo koruması olmadan 2x hızla bozulur
+                    // Arızalı BioCargo kriyo koruması olmadan hızlanarak bozulur
                     float rate = stage == ModuleHealthStage.Malfunctioning
-                        ? 2f
+                        ? FaultyDecayRate
                         : GetBioCargoDecayRateMultiplier(n);
                     float nextRemaining = MathF.Max(0f, n.Value.RemainingDecaySeconds - (deltaTime * rate));
                     n.Value.RemainingDecaySeconds = nextRemaining;
@@ -2137,7 +2138,7 @@ namespace Game.Simulation
             return spoiled;
         }
 
-        private static ShipModuleState CreateTrailingState(int moduleId, in ModuleSpec spec, in ShipModuleState previous)
+        private ShipModuleState CreateTrailingState(int moduleId, in ModuleSpec spec, in ShipModuleState previous)
         {
             FlightVector2 prevForward = previous.Forward;
             return new ShipModuleState
@@ -2148,6 +2149,7 @@ namespace Game.Simulation
                 Mass = spec.Mass,
                 CargoCapacity = spec.CargoCapacity,
                 TurretAmmo = spec.TurretAmmo,
+                MalfunctionRatio = _malfunctionRatio,
                 CurrentLoad = 0,
                 Integrity = spec.MaxIntegrity,
                 MaxIntegrity = spec.MaxIntegrity,

@@ -80,3 +80,12 @@ MonoBehaviour:
     FragmentLifeMax: 6
     CouplingZone: 0.6
     CouplingDrift: 1.5
+    CollisionMassShareMin: 0.5
+    FragmentScatterMin: 0.9
+    FragmentScatterMax: 1.2
+    FragmentAngle: 0.22
+    FragmentSideways: 0.8
+    FragmentForward: 0.6
+    CrowdedDelay: 0.4
+    LeadShare: 0.9
+    LeadMax: 120

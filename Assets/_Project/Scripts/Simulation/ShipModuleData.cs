@@ -308,7 +308,13 @@ namespace Game.Simulation
         /// <summary>Kalan bütünlük oranı ([0, 1]). O(1).</summary>
         public float IntegrityRatio => MaxIntegrity > 0f ? Integrity / MaxIntegrity : 0f;
 
-        /// <summary>3 aşamalı can durumu (%100–%31 Aktif, &lt;= %30 Sarı Arıza, %0 Patlama). O(1).</summary>
+        /// <summary>Oranı yazılmamış vagonun arıza sınırı; oyunda <c>GameRules</c> asset'indeki sayı geçerlidir.</summary>
+        public const float DefaultMalfunctionRatio = 0.30f;
+
+        /// <summary>Canı bu orana inen vagon arızalanır; <c>ShipChain</c> yazar. 0 = yazılmamış.</summary>
+        public float MalfunctionRatio;
+
+        /// <summary>3 aşamalı can durumu (aktif, arıza sınırında ve altında Sarı Arıza, %0 Patlama). O(1).</summary>
         public ModuleHealthStage HealthStage
         {
             get
@@ -318,7 +324,7 @@ namespace Game.Simulation
                     return ModuleHealthStage.Destroyed;
                 }
 
-                return IntegrityRatio <= 0.30f
+                return IntegrityRatio <= (MalfunctionRatio > 0f ? MalfunctionRatio : DefaultMalfunctionRatio)
                     ? ModuleHealthStage.Malfunctioning
                     : ModuleHealthStage.Active;
             }

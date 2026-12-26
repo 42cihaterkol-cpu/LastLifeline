@@ -39,6 +39,9 @@ namespace Game.Simulation
         /// <summary>Rölanti / yağmur beklerken saniyelik taban yakıt tüketimi.</summary>
         public readonly float IdleFuelBurnPerSecond;
 
+        /// <summary>Hafif tren, referans kütleye göre en fazla bu kadar kat çevik olur.</summary>
+        public readonly float MaxMassScale;
+
         public ShipFlightSpec(
             float mainThrust,
             float reverseThrust,
@@ -49,7 +52,8 @@ namespace Game.Simulation
             float fuelBurnPerSecond = 2.5f,
             float boostFuelMultiplier = 2f,
             float referenceMass = 25f,
-            float idleFuelBurnPerSecond = 0.4f)
+            float idleFuelBurnPerSecond = 0.4f,
+            float maxMassScale = 1.5f)
         {
             if (mainThrust <= 0f)
             {
@@ -101,6 +105,11 @@ namespace Game.Simulation
                 throw new ArgumentOutOfRangeException(nameof(idleFuelBurnPerSecond), "Rölanti yakıt tüketimi negatif olamaz.");
             }
 
+            if (!(maxMassScale > 0f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(maxMassScale), "Kütle çarpanı sınırı pozitif olmalıdır.");
+            }
+
             MainThrust = mainThrust;
             ReverseThrust = reverseThrust;
             TurnSpeedRadians = turnSpeedRadians;
@@ -111,6 +120,7 @@ namespace Game.Simulation
             BoostFuelMultiplier = boostFuelMultiplier;
             ReferenceMass = referenceMass;
             IdleFuelBurnPerSecond = idleFuelBurnPerSecond;
+            MaxMassScale = maxMassScale;
         }
 
         /// <summary>Varsayılan başlangıç mekiği itici ve yakıt değerleri.</summary>

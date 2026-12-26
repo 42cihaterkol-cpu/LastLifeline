@@ -565,9 +565,10 @@ namespace Game.Simulation
         /// Tamir kiti şu an alınabilir mi; nedenlerin sırası <see cref="ShipChain.TryBuyRepairKit"/> ile aynıdır,
         /// para alınmaz. O(1), 0 GC.
         /// </summary>
-        public static StationServiceStatus CheckBuyRepairKit(int repairKits, int credits, EconomyRules economy = null)
+        public static StationServiceStatus CheckBuyRepairKit(
+            int repairKits, int credits, EconomyRules economy = null, int kitLimit = ShipChain.MaxRepairKits)
         {
-            if (repairKits >= ShipChain.MaxRepairKits)
+            if (repairKits >= kitLimit)
             {
                 return StationServiceStatus.NothingToDo;
             }

@@ -137,6 +137,7 @@ namespace Game.Tests.EditMode
                 0.14f, 0.15f, 0.78f, 1.22f, 10f, 2.5f, 4.5f, 0.85f,
                 1.15f, 0.55f, 0.65f, 0.9f, 3.5f, 0.25f, 8f, 0.35f, 6f, 0.8f, 2.5f, 6f,
                 0.6f, 1.5f,
+                0.5f, 0.9f, 1.2f, 0.22f, 0.8f, 0.6f, 0.4f, 0.9f, 120f,
             };
             Assert.That(Values(waves.Asteroid), Is.EqualTo(old));
             Assert.That(Values(AsteroidTuning.Default), Is.EqualTo(old));
@@ -149,7 +150,7 @@ namespace Game.Tests.EditMode
         public void RaiderAsset_KeepsTheOldValues()
         {
             RaiderWaveDefinition raids = Load<RaiderWaveDefinition>("RaiderWaveDef");
-            float[] old = { 14f, 16f, 5f, 0.5f, 6f, 0.6f, 1.3f, 1.5f };
+            float[] old = { 14f, 16f, 5f, 0.5f, 6f, 0.6f, 1.3f, 1.5f, 1.5f, 2.5f, 0.5f };
             Assert.That(Values(raids.ToSettings(1f).Flight), Is.EqualTo(old));
             Assert.That(Values(RaiderFlight.Default), Is.EqualTo(old));
             Assert.That(new[] { raids.EarliestStart, raids.LatestStart }, Is.EqualTo(new[] { 0.1f, 0.45f }));
@@ -159,6 +160,8 @@ namespace Game.Tests.EditMode
         public void GameRulesAsset_KeepsTheOldValues()
         {
             GameRulesDefinition rules = Load<GameRulesDefinition>("GameRules");
+            Assert.That(Values(rules.Wagons), Is.EqualTo(new[] { 12f, 5f, 30f, 2f }));
+            Assert.That(rules.Wagons, Is.EqualTo(WagonTuning.Default));
             Assert.That(Values(rules.Tanker), Is.EqualTo(new[] { 4f, 2f, 3f, 42f, 55f }));
             Assert.That(Values(rules.Wreck), Is.EqualTo(new[] { 40f, 70f, 25f, 20f, 20f, 20f }));
             Assert.That(Values(rules.Salvage), Is.EqualTo(new[] { 3f, 1f, 5f, 3f, 60f, 4f, 80f, 2f }));
@@ -188,8 +191,8 @@ namespace Game.Tests.EditMode
             ShipFlightConfig config = Load<ShipFlightConfig>("DefaultShipFlightConfig");
             ShipFlightSpec spec = config.ToSpec();
             Assert.That(
-                new[] { spec.FuelBurnPerSecond, spec.BoostFuelMultiplier, spec.IdleFuelBurnPerSecond, spec.ReferenceMass },
-                Is.EqualTo(new[] { 2.5f, 2f, 0.4f, 25f }));
+                new[] { spec.FuelBurnPerSecond, spec.BoostFuelMultiplier, spec.IdleFuelBurnPerSecond, spec.ReferenceMass, spec.MaxMassScale },
+                Is.EqualTo(new[] { 2.5f, 2f, 0.4f, 25f, 1.5f }));
             Assert.That(config.ToHullSpec(), Is.EqualTo(ModuleSpec.CreateHull()));
             Assert.That(
                 new[] { config.ToHullSpec().Mass, config.ToHullSpec().MaxIntegrity, config.ToHullSpec().FuelCapacity, config.ToHullSpec().Spacing },
@@ -222,7 +225,7 @@ namespace Game.Tests.EditMode
                     if (i % 500 == 0)
                     {
                         combat.TriggerAsteroidShower(
-                            x, 0f, hazardFactor: 2f, isShortcutRoute: true, zoneHalfWidth: 5f, seed: seed + (uint)i);
+                            x, 0f, hazardFactor: 2f, trainSpeed: i == 0 ? 5f : 60f, isShortcutRoute: true, zoneHalfWidth: 5f, seed: seed + (uint)i);
                     }
 
                     if (i % 200 == 50)
@@ -586,6 +589,168 @@ namespace Game.Tests.EditMode
                 () => new ModuleSpec(1, ModuleKind.Turret, 1f, 0, maxIntegrity: 1f, turretAmmo: 0));
         }
 
+        // ------------------------------------------------------------------ Vagon sınırı, kit sınırı, arıza
+
+        private static WagonTuning Wagons(int wagons = 12, int kits = 5, int malfunction = 30, float decay = 2f) => new WagonTuning
+        {
+            MaxWagons = wagons, MaxRepairKits = kits, MalfunctionPercent = malfunction, FaultyDecayRate = decay,
+        };
+
+        [Test]
+        public void WagonLimit_FollowsTheRules_AlsoWhenRecoupling()
+        {
+            ShipChain chain = Train(ModuleKind.Freight, ModuleKind.Freight, ModuleKind.Freight);
+            chain.ConfigureWagons(Wagons(wagons: 4));
+            Assert.That(chain.WagonLimit, Is.EqualTo(4));
+            Assert.That(chain.HasRoomForModule, Is.False);
+            var extra = new ModuleSpec(1, ModuleKind.Freight, 10f, 20, maxIntegrity: 100f);
+            Assert.That(chain.AddModuleLast(in extra), Is.Null);
+
+            // Kopan vagon dolu trene geri kenetlenemez
+            chain.TryBreakAfter(chain.Attached.Tail.Prev);
+            Assert.That(chain.AddModuleLast(in extra), Is.Not.Null);
+            Assert.That(chain.TryRecouple(), Is.False);
+            chain.ConfigureWagons(Wagons(wagons: 5));
+            Assert.That(chain.TryRecouple(), Is.True);
+
+            Assert.That(
+                WagonMessages.Buy(StationServiceStatus.ChainFull, "Taret", 0, 4), Is.EqualTo("Tren dolu (en fazla 4 vagon): yeni vagon alınamadı."));
+        }
+
+        [Test]
+        public void RepairKitLimit_FollowsTheRules_InBuyingWrecksRewindAndTexts()
+        {
+            ShipChain chain = Train(ModuleKind.Freight);
+            chain.ConfigureWagons(Wagons(kits: 7));
+            Assert.That(chain.TryAddRepairKit(7), Is.True);
+            Assert.That(chain.TryAddRepairKit(), Is.False);
+            Assert.That(chain.CanAddRepairKit, Is.False);
+            var wallet = new CreditWallet(1000);
+            Assert.That(chain.TryBuyRepairKit(true, wallet), Is.EqualTo(StationServiceStatus.NothingToDo));
+            Assert.That(MarketActions.BuyRepairKit(chain, true, wallet), Is.EqualTo("Tamir kiti stoğu dolu (en fazla 7 adet)."));
+            Assert.That(StationServices.CheckBuyRepairKit(6, 1000, null, 7), Is.EqualTo(StationServiceStatus.Success));
+            Assert.That(StationServices.CheckBuyRepairKit(7, 1000, null, 7), Is.EqualTo(StationServiceStatus.NothingToDo));
+            Assert.That(new HudTexts(7).Kits(7), Is.EqualTo("7/7"));
+
+            // Geri sarma 5'e kırpmaz
+            var recorder = new BlackBoxRecorder();
+            var flight = new ShipFlightState(new FlightVector2(0f, 0f), default, East, 0f, 50f, 100f);
+            recorder.Record(chain, in flight, 0f);
+            recorder.TryRewind(chain, 1, out _, out _);
+            Assert.That(chain.RepairKits, Is.EqualTo(7));
+
+            // Enkazdan çıkan kitler sınırı aşmaz
+            var spec = new ModuleSpec(9, ModuleKind.Freight, 10f, 20, maxIntegrity: 100f);
+            chain.SpawnWreckInLane(
+                in spec, new FlightVector2(0f, 0f), East, 0f, DerelictRevealOutcome.SparePartsFreight, DerelictHintKind.HeavyMetal);
+            chain.TryStartSalvage(0f);
+            for (int i = 0; i < 200; i++)
+            {
+                chain.StepSalvage(Dt, 0f);
+            }
+
+            Assert.That(chain.InspectDerelictsOnDock(), Is.EqualTo(1));
+            Assert.That(chain.RepairKits, Is.EqualTo(7));
+        }
+
+        [Test]
+        public void MalfunctionPercent_AppliesToOldNewAndDetachedWagons()
+        {
+            ShipChain chain = Train(ModuleKind.Freight, ModuleKind.Freight);
+            DLNode<ShipModuleState> attached = chain.Attached.Tail.Prev;
+            DLNode<ShipModuleState> detached = chain.Attached.Tail;
+            chain.TryBreakAfter(attached);
+            attached.Value.Integrity = detached.Value.Integrity = 200f; // %50
+            Assert.That(attached.Value.HealthStage, Is.EqualTo(ModuleHealthStage.Active));
+
+            chain.ConfigureWagons(Wagons(malfunction: 50));
+            var spec = new ModuleSpec(1, ModuleKind.Freight, 10f, 20, maxIntegrity: 100f);
+            DLNode<ShipModuleState> added = chain.AddModuleLast(in spec);
+            added.Value.Integrity = 50f;
+            Assert.That(attached.Value.HealthStage, Is.EqualTo(ModuleHealthStage.Malfunctioning));
+            Assert.That(detached.Value.HealthStage, Is.EqualTo(ModuleHealthStage.Malfunctioning));
+            Assert.That(added.Value.HealthStage, Is.EqualTo(ModuleHealthStage.Malfunctioning));
+            added.Value.Integrity = 51f;
+            Assert.That(added.Value.HealthStage, Is.EqualTo(ModuleHealthStage.Active));
+
+            Assert.That(
+                WagonMessages.Repair(StationServiceStatus.NothingToDo, 0, 0, 50), Is.EqualTo("Arızalı (<= %50) vagon bulunmuyor."));
+        }
+
+        [TestCase(2f)]
+        [TestCase(4f)]
+        public void FaultyDecayRate_FollowsTheRules(float rate)
+        {
+            ShipChain chain = Train();
+            chain.ConfigureWagons(Wagons(decay: rate));
+            DLNode<ShipModuleState> bio = chain.AddModuleLast(
+                new ModuleSpec(1, ModuleKind.BioCargo, 10f, 20, maxIntegrity: 100f, baseDecaySeconds: 60f));
+            chain.LoadPayload(bio, 5);
+            float start = bio.Value.RemainingDecaySeconds;
+            bio.Value.Integrity = 30f;
+            chain.TickCargoDecay(1f);
+            Assert.That(bio.Value.RemainingDecaySeconds, Is.EqualTo(start - rate).Within(1e-4f));
+        }
+
+        [Test]
+        public void RouteSuggestion_UsesTheSameFaultyDecayRate()
+        {
+            // Yol 10 saniye, yükün ömrü 15 saniye: 1 katta sağlam varır, 2 katta yolda bozulur (ücretin %25'i)
+            float Income(float rate)
+            {
+                var map = new StarMap(2, 2);
+                map.AddNode(new StarNode(1, "A", 0f, 0f));
+                map.AddNode(new StarNode(2, "B", 1f, 0f));
+                map.AddEdge(new RouteEdge(1, 1, 2, RouteEdgeKind.Safe, 100f, 1f));
+                map.AddEdge(new RouteEdge(2, 2, 1, RouteEdgeKind.Safe, 100f, 1f));
+                ShipChain chain = Train();
+                chain.ConfigureWagons(Wagons(decay: rate));
+                DLNode<ShipModuleState> bio = chain.AddModuleLast(
+                    new ModuleSpec(1, ModuleKind.BioCargo, 10f, 20, maxIntegrity: 100f, baseDecaySeconds: 60f));
+                chain.LoadPayload(bio, 10);
+                bio.Value.CargoValue = 4000f;
+                bio.Value.CargoDestinationId = 2;
+                bio.Value.Integrity = 30f;
+                bio.Value.RemainingDecaySeconds = 15f;
+                var costs = new RouteCostModel(0.1f, 0f, 1f, 100f);
+                var planner = new RoutePlanner(map);
+                Assert.That(planner.FindTopRoutes(1, chain, new ReputationModel(100f), in costs), Is.GreaterThan(0));
+                return planner.GetSuggestion(0).Income;
+            }
+
+            Assert.That(Income(1f), Is.EqualTo(Income(2f) * 4f).Within(0.1f));
+        }
+
+        [Test]
+        public void MaxMassScale_LimitsTheLightShip_InFlightAndEstimate()
+        {
+            float SpeedAfterOneSecond(float limit)
+            {
+                var spec = new ShipFlightSpec(18f, 10f, 2.8f, 100f, 0.5f, referenceMass: 100f, maxMassScale: limit);
+                var flight = new ShipFlightSimulation(spec, new ShipFlightState(default, default, East, 0f, 100f, 100f));
+                for (int i = 0; i < 50; i++)
+                {
+                    flight.Step(new ShipFlightInput(1f), Dt, 10f);
+                }
+
+                return flight.State.Speed;
+            }
+
+            Assert.That(SpeedAfterOneSecond(3f) / SpeedAfterOneSecond(1.5f), Is.EqualTo(2f).Within(0.01f));
+            var slow = new ShipFlightSpec(18f, 10f, 2.8f, 500f, 0.5f, referenceMass: 100f);
+            var quick = new ShipFlightSpec(18f, 10f, 2.8f, 500f, 0.5f, referenceMass: 100f, maxMassScale: 3f);
+            Assert.That(TravelEstimator.CruiseSpeed(in quick, 10f, 1f, 1f), Is.EqualTo(2f * TravelEstimator.CruiseSpeed(in slow, 10f, 1f, 1f)));
+        }
+
+        [TestCase(1, 5, 30, 2f)]
+        [TestCase(13, 5, 30, 2f)]
+        [TestCase(12, -1, 30, 2f)]
+        [TestCase(12, 5, 0, 2f)]
+        [TestCase(12, 5, 100, 2f)]
+        [TestCase(12, 5, 30, -1f)]
+        public void BadWagonNumbers_AreRejected(int wagons, int kits, int malfunction, float decay)
+            => Assert.Throws<ArgumentOutOfRangeException>(() => Train().ConfigureWagons(Wagons(wagons, kits, malfunction, decay)));
+
         // ------------------------------------------------------------------ Zero-GC
 
         [Test]
@@ -608,6 +773,7 @@ namespace Game.Tests.EditMode
                 combat.ConfigureRaiders(in raider);
                 combat.ConfigureTurrets(TurretSpec.Default);
                 chain.ConfigureService(5f, SalvageTuning.Default);
+                chain.ConfigureWagons(WagonTuning.Default);
                 combat.TriggerAsteroidShower(x, 0f, damage: 0f, seed: 5u);
                 combat.QueueRaider(RaiderType.Heavy, ThreatSide.Top, 0.4f, 0f);
                 wrecks.BeginLeg(1f, 300f);

@@ -52,6 +52,49 @@ namespace Game.Simulation
         /// <summary>Bir tamirin süresi (sn). O(1).</summary>
         public float RepairSeconds { get; private set; } = RepairDurationSeconds;
 
+        private float _malfunctionRatio = ShipModuleState.DefaultMalfunctionRatio;
+
+        /// <summary>Trende izin verilen en fazla vagon (kokpit dahil). O(1).</summary>
+        public int WagonLimit { get; private set; } = MaxChainLength;
+
+        /// <summary>Taşınabilecek en fazla tamir kiti. O(1).</summary>
+        public int KitLimit { get; private set; } = MaxRepairKits;
+
+        /// <summary>Arızalı vagonda biyo yükün bozulma hızı çarpanı. O(1).</summary>
+        public float FaultyDecayRate { get; private set; } = WagonTuning.Default.FaultyDecayRate;
+
+        /// <summary>
+        /// Vagon ve kit sınırını, arıza sınırını ve arızalı bozulma hızını asset'ten alır; bağlı ve kopuk bütün vagonlara
+        /// uygular. Oyun açılırken bir kez çağrılır. O(n + S), 0 GC.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">Vagon sınırı 2-12, arıza yüzdesi 1-99 dışındaysa veya kit ya da hız negatifse.</exception>
+        public void ConfigureWagons(in WagonTuning wagons)
+        {
+            if (wagons.MaxWagons < 2 || wagons.MaxWagons > MaxChainLength || wagons.MaxRepairKits < 0
+                || wagons.MalfunctionPercent < 1 || wagons.MalfunctionPercent > 99 || !(wagons.FaultyDecayRate >= 0f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(wagons), "Vagon ayarları geçersiz.");
+            }
+
+            WagonLimit = wagons.MaxWagons;
+            KitLimit = wagons.MaxRepairKits;
+            FaultyDecayRate = wagons.FaultyDecayRate;
+            _malfunctionRatio = wagons.MalfunctionPercent / 100f;
+            ApplyMalfunctionRatio(_attached);
+            for (int s = 0; s < _detachedSlots.Length; s++)
+            {
+                ApplyMalfunctionRatio(_detachedSlots[s].List);
+            }
+        }
+
+        private void ApplyMalfunctionRatio(DoublyLinkedList<ShipModuleState> list)
+        {
+            for (DLNode<ShipModuleState> n = list.Head; n != null; n = n.Next)
+            {
+                n.Value.MalfunctionRatio = _malfunctionRatio;
+            }
+        }
+
         /// <summary>Tamir ve enkaz çekme değerlerini asset'ten alır; oyun açılırken bir kez çağrılır. O(1), 0 GC.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Süre, can veya hız pozitif değilse ya da mesafe negatifse.</exception>
         public void ConfigureService(float repairSeconds, in SalvageTuning salvage)

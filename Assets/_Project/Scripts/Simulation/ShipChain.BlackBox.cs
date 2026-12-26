@@ -80,7 +80,7 @@ namespace Game.Simulation
 
             Span<BlackBoxModule> modules = BlackBoxFrame.ModulesOf(ref frame);
             _repairKits = frame.ModuleCount > 0
-                ? Math.Clamp(modules[0].State.SpareParts, 0, MaxRepairKits)
+                ? Math.Clamp(modules[0].State.SpareParts, 0, KitLimit)
                 : 0;
             for (int i = 0; i < frame.ModuleCount; i++)
             {

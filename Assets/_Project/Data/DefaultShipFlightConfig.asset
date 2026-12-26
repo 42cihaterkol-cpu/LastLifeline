@@ -22,6 +22,7 @@ MonoBehaviour:
   boostFuelMultiplier: 2
   idleFuelBurnPerSecond: 0.4
   referenceMass: 25
+  maxMassScale: 1.5
   hullMass: 25
   hullIntegrity: 200
   hullFuelCapacity: 100

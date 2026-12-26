@@ -34,7 +34,9 @@ namespace Game.Runtime
         [SerializeField, Range(0.05f, 1f)] private float tankerFillRatio = 1f;
         [SerializeField] private TankerTuning tanker = TankerTuning.Default;
 
-        [Header("Tamir")]
+        [Header("Vagonlar ve Tamir")]
+        [Tooltip("En fazla vagon (kokpit dahil) 12'yi aşamaz: ekranlar 12 vagona göre kuruludur.")]
+        [SerializeField] private WagonTuning wagons = WagonTuning.Default;
         [Tooltip("Durarak yapılan bir tamirin süresi (sn).")]
         [SerializeField, Min(0.1f)] private float repairSeconds = ShipChain.RepairDurationSeconds;
 
@@ -91,6 +93,7 @@ namespace Game.Runtime
         public float StormRouteCostFactor => stormRouteCostFactor;
         public float VipRewardFactor => vipRewardFactor;
         public TankerTuning Tanker => tanker;
+        public WagonTuning Wagons => wagons;
         public float RepairSeconds => repairSeconds;
         public WreckTuning Wreck => wreck;
         public SalvageTuning Salvage => salvage;

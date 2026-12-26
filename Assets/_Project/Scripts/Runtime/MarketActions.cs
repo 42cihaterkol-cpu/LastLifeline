@@ -109,8 +109,8 @@ namespace Game.Runtime
             return chain.TryBuyRepairKit(isDocked, wallet, price) switch
             {
                 StationServiceStatus.Success => "Tamir Kiti satın alındı (-" + price + " kr). Envanter: "
-                    + chain.RepairKits + "/" + ShipChain.MaxRepairKits + ".",
-                StationServiceStatus.NothingToDo => "Tamir kiti stoğu dolu (en fazla 5 adet).",
+                    + chain.RepairKits + "/" + chain.KitLimit + ".",
+                StationServiceStatus.NothingToDo => "Tamir kiti stoğu dolu (en fazla " + chain.KitLimit + " adet).",
                 StationServiceStatus.InsufficientCredits => "Tamir Kiti için yetersiz kredi (" + price + " kr).",
                 _ => "Tamir Kiti yalnızca istasyonda satın alınabilir.",
             };

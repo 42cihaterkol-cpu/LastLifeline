@@ -95,6 +95,23 @@ namespace Game.Simulation
         /// <summary>Kopan vagonun geriye kayma hızı.</summary>
         public float CouplingDrift;
 
+        /// <summary>Hafif taş, ağır taşa çarpınca hasarın en az bu payını verir.</summary>
+        public float CollisionMassShareMin;
+
+        // Parçaların saçılması: hız payı aralığı, en büyük sapma açısı (radyan; 0,22 ≈ 13°), yana ve ileri itilme
+        public float FragmentScatterMin;
+        public float FragmentScatterMax;
+        public float FragmentAngle;
+        public float FragmentSideways;
+        public float FragmentForward;
+
+        /// <summary>Boş yer bulamayan taş bu kadar geç çıkar (sn).</summary>
+        public float CrowdedDelay;
+
+        /// <summary>Yağmur, trenin gideceği yolun bu payı kadar önüne düşer.</summary>
+        public float LeadShare;
+        public float LeadMax;
+
         /// <summary>Oyunun değerleri. O(1).</summary>
         public static AsteroidTuning Default => new AsteroidTuning
         {
@@ -137,6 +154,15 @@ namespace Game.Simulation
             FragmentLifeMax = 6f,
             CouplingZone = 0.6f,
             CouplingDrift = 1.5f,
+            CollisionMassShareMin = 0.5f,
+            FragmentScatterMin = 0.9f,
+            FragmentScatterMax = 1.2f,
+            FragmentAngle = 0.22f,
+            FragmentSideways = 0.8f,
+            FragmentForward = 0.6f,
+            CrowdedDelay = 0.4f,
+            LeadShare = 0.9f,
+            LeadMax = 120f,
         };
     }
 
@@ -170,6 +196,15 @@ namespace Game.Simulation
         /// <summary>Korsanın kopardığı vagonun geriye kayma hızı.</summary>
         public float CutDrift;
 
+        /// <summary>Tren boyunca hedefine ne kadar sert yöneldiği.</summary>
+        public float AlongGain;
+
+        /// <summary>Yandaki sırasına ne kadar sert yöneldiği.</summary>
+        public float SideGain;
+
+        /// <summary>Sırasına bu kadar yaklaşınca yerini almış sayılır ve ateşe hazırlanır.</summary>
+        public float ArriveDistance;
+
         /// <summary>Oyunun değerleri. O(1).</summary>
         public static RaiderFlight Default => new RaiderFlight
         {
@@ -181,6 +216,9 @@ namespace Game.Simulation
             WithdrawForwardScale = 0.6f,
             WithdrawSideScale = 1.3f,
             CutDrift = 1.5f,
+            AlongGain = 1.5f,
+            SideGain = 2.5f,
+            ArriveDistance = 0.5f,
         };
     }
 }

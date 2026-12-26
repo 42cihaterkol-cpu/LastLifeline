@@ -17,10 +17,11 @@ namespace Game.Runtime
         public static string Move(bool towardFront)
             => towardFront ? "Vagon bir sıra öne alındı." : "Vagon bir sıra arkaya alındı.";
 
-        public static string Buy(StationServiceStatus status, string name, int spent) => status switch
+        public static string Buy(
+            StationServiceStatus status, string name, int spent, int maxWagons = ShipChain.MaxChainLength) => status switch
         {
             StationServiceStatus.Success => name + " satın alındı (-" + spent + " kr).",
-            StationServiceStatus.ChainFull => "Tren dolu (en fazla 12 vagon): yeni vagon alınamadı.",
+            StationServiceStatus.ChainFull => "Tren dolu (en fazla " + maxWagons + " vagon): yeni vagon alınamadı.",
             StationServiceStatus.InsufficientCredits => "Yetersiz kredi: vagon satın alınamadı.",
             StationServiceStatus.NotDocked => "Vagon alımı yalnızca istasyonda yapılabilir.",
             _ => "Geçersiz vagon seçimi.",
@@ -45,11 +46,12 @@ namespace Game.Runtime
             _ => "Cephane için kredi yetersiz.",
         };
 
-        public static string Repair(StationServiceStatus status, int repaired, int spent) => status switch
+        public static string Repair(
+            StationServiceStatus status, int repaired, int spent, int malfunctionPercent = 30) => status switch
         {
             StationServiceStatus.Success => repaired + " arızalı vagon onarıldı (-" + spent + " kr).",
             StationServiceStatus.Partial => "Kısmi onarım: " + repaired + " vagon onarıldı (-" + spent + " kr).",
-            StationServiceStatus.NothingToDo => "Arızalı (<= %30) vagon bulunmuyor.",
+            StationServiceStatus.NothingToDo => "Arızalı (<= %" + malfunctionPercent + ") vagon bulunmuyor.",
             StationServiceStatus.InsufficientCredits => "Onarım için yetersiz kredi.",
             _ => "Onarım yalnızca istasyonda yapılabilir.",
         };

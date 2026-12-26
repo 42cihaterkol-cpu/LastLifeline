@@ -13,8 +13,15 @@ namespace Game.Runtime
     {
         private const float Width = 210f;
 
+        private readonly string _trainFullText;
         private GUIStyle _textStyle;
         private GUIStyle _buttonStyle;
+
+        /// <param name="maxWagons">Trende izin verilen en fazla vagon.</param>
+        public WreckPanel(int maxWagons)
+        {
+            _trainFullText = "Tren dolu: en fazla " + maxWagons + " vagon";
+        }
 
         /// <summary>Yazı stillerini verir; ilk çizimden önce bir kez çağrılır.</summary>
         public void SetStyles(GUIStyle text, GUIStyle button)
@@ -65,7 +72,7 @@ namespace Game.Runtime
                     return false;
                 case SalvageBlock.TrainFull:
                     Button(action, "Enkazı Çek", false, Turquoise, _buttonStyle);
-                    Label(new Rect(x, action.y - 30f, Width, 26f), "Tren dolu: en fazla 12 vagon", Warning);
+                    Label(new Rect(x, action.y - 30f, Width, 26f), _trainFullText, Warning);
                     return false;
                 case SalvageBlock.None:
                     return Button(action, "Enkazı Çek", true, Turquoise, _buttonStyle);

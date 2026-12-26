@@ -72,7 +72,7 @@ namespace Game.Runtime
         private readonly string _vegaHint;
         private readonly string _heliosHint;
         private readonly string _hint;
-        private readonly string[] _kitStockTexts = new string[ShipChain.MaxRepairKits + 1];
+        private readonly string[] _kitStockTexts;
 
         /// <param name="market">Bulunulan istasyonun pazarı.</param>
         /// <param name="labels">Tekliflerin adı ve ikonu.</param>
@@ -83,10 +83,13 @@ namespace Game.Runtime
         /// <param name="silhouettes">Adı bilinmeyen yükün ikonu için vagon siluetleri.</param>
         /// <param name="economy">Tamir kiti fiyatı ve ödeme oranları.</param>
         /// <param name="tracks">Kilitli istasyonlar; <c>null</c> ise hepsi açıktır.</param>
+        /// <param name="maxRepairKits">Taşınabilecek en fazla tamir kiti.</param>
         public MarketPanelTexts(
             StationMarket market, OfferLabels labels, CargoManifest<CargoLabel> cargo, int maxCargo, WagonPanelTexts wagons,
-            DockQueue platform, Texture2D[] silhouettes, EconomyRules economy = null, TrackNetwork tracks = null)
+            DockQueue platform, Texture2D[] silhouettes, EconomyRules economy = null, TrackNetwork tracks = null,
+            int maxRepairKits = ShipChain.MaxRepairKits)
         {
+            _kitStockTexts = new string[maxRepairKits + 1];
             _market = market;
             _labels = labels;
             _cargo = cargo;
@@ -104,7 +107,7 @@ namespace Game.Runtime
             _items = new CargoItem[maxCargo + 1];
             for (int i = 0; i < _kitStockTexts.Length; i++)
             {
-                _kitStockTexts[i] = "Stok " + i + "/" + ShipChain.MaxRepairKits;
+                _kitStockTexts[i] = "Stok " + i + "/" + maxRepairKits;
             }
 
             KitStockText = _kitStockTexts[0];
@@ -151,9 +154,10 @@ namespace Game.Runtime
         public void RefreshRepairKit(ShipChain chain, int credits)
         {
             int kits = chain != null ? chain.RepairKits : 0;
-            StationServiceStatus status = StationServices.CheckBuyRepairKit(kits, credits, _economy);
+            StationServiceStatus status = StationServices.CheckBuyRepairKit(
+                kits, credits, _economy, _kitStockTexts.Length - 1);
             CanBuyKit = chain != null && status == StationServiceStatus.Success;
-            KitStockText = _kitStockTexts[Mathf.Clamp(kits, 0, ShipChain.MaxRepairKits)];
+            KitStockText = _kitStockTexts[Mathf.Clamp(kits, 0, _kitStockTexts.Length - 1)];
             KitBuyLabel = status == StationServiceStatus.NothingToDo ? LabelKitFull
                 : status == StationServiceStatus.InsufficientCredits ? LabelKitNoCredit
                 : LabelKitBuy;

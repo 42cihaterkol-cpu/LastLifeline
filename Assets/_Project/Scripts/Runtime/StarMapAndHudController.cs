@@ -212,7 +212,7 @@ namespace Game.Runtime
                 throw new System.InvalidOperationException("Oyun kuralları asset'i bağlı değil (Data/GameRules).");
             }
 
-            _hudTexts = new HudTexts();
+            _hudTexts = new HudTexts(rules.Wagons.MaxRepairKits);
 
             // Aynı nesnedeki bileşen: istasyon ve fiyat asset'leri oradadır
             _stationScreen = GetComponent<StationScreenController>();
@@ -230,7 +230,7 @@ namespace Game.Runtime
             AlertTuning alerts = rules.Alerts;
             _systemAlerts = new SystemAlerts(in alerts);
             _flightHud = new FlightHudScreen(_hudTexts, new WagonBar(_hudTexts, LoadSilhouettes(), Turret.Ammo),
-                new AlertBanners(WagonTexts.BuildKindLabels(), in alerts), _telegraphBanner, Economy.RewindPrice);
+                new AlertBanners(WagonTexts.BuildKindLabels(), in alerts), _telegraphBanner, Economy.RewindPrice, rules.Wagons.MaxWagons);
             _routePlan = new RoutePlan(_starMap, startNodeId: StartStation, initialCapacity: 32, isDocked: true);
             _voyage = new Voyage(_routePlan);
             _history = new RouteEditHistory(initialCapacity: 64);
@@ -311,7 +311,7 @@ namespace Game.Runtime
             // Zincir ve savaş kendi Awake'lerinde kurulur; asset değerleri ilk adımdan önce burada verilir
             if (chainController != null)
             {
-                chainController.Chain.ConfigureService(rules.RepairSeconds, rules.Salvage);
+                chainController.Configure(rules);
             }
 
             if (defenseController != null)

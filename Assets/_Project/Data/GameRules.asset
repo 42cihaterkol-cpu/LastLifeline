@@ -26,6 +26,11 @@ MonoBehaviour:
     LeaveSeconds: 3
     StartDistance: 42
     ExitDistance: 55
+  wagons:
+    MaxWagons: 12
+    MaxRepairKits: 5
+    MalfunctionPercent: 30
+    FaultyDecayRate: 2
   repairSeconds: 5
   safeWreckChance: 0.2
   shortcutWreckChance: 0.6

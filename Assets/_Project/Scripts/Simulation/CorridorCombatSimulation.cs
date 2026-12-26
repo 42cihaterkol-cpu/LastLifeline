@@ -222,8 +222,6 @@ namespace Game.Simulation
         private const float MaxThreatLifetimeSeconds = 30f;
         private const float MaxHorizontalCullDistance = 150f;
         private const float LateralCullMargin = 18f;
-        private const float MaxTrainSpeedLeadX = 120f;
-        private const float TrainSpeedLeadFactor = 0.90f;
 
         private struct DetachedCollisionTarget
         {
@@ -306,7 +304,7 @@ namespace Game.Simulation
                 && tuning.SpeedMin > 0f && tuning.SpeedMax >= tuning.SpeedMin && tuning.SpawnDelayMax >= 0f
                 && tuning.TopWarningSeconds >= 0f && tuning.DamageBase >= 0f && tuning.FragmentDamageMin >= 0f
                 && tuning.FragmentSize > 0f && tuning.FragmentRadius > 0f && tuning.FragmentHitPointsMin > 0f
-                && tuning.FragmentLifeMin > 0f && tuning.FragmentLifeMax > 0f))
+                && tuning.CrowdedDelay >= 0f && tuning.FragmentLifeMin > 0f && tuning.FragmentLifeMax > 0f))
             {
                 throw new ArgumentOutOfRangeException(nameof(tuning), "Asteroit ayarları geçersiz.");
             }
@@ -672,10 +670,10 @@ namespace Game.Simulation
             {
                 float avgSpawnDelay = MathF.Min(_tuning.SpawnDelayMax, waveGap * _tuning.SpawnDelayGapShare) * 0.5f;
                 float showerEta = effectiveWarningSeconds + avgSpawnDelay + (effectiveLaneOffsetZ / MathF.Max(1f, effectiveBaseSpeed));
-                leadX = trainSpeed * showerEta * TrainSpeedLeadFactor;
-                if (leadX > MaxTrainSpeedLeadX)
+                leadX = trainSpeed * showerEta * _tuning.LeadShare;
+                if (leadX > _tuning.LeadMax)
                 {
-                    leadX = MaxTrainSpeedLeadX;
+                    leadX = _tuning.LeadMax;
                 }
             }
 
@@ -1019,7 +1017,7 @@ namespace Game.Simulation
                 if (overlaps)
                 {
                     // Yine yer bulunamazsa gecikmeyi hafifçe artırarak üst üste doğmayı engelle
-                    spawnDelay += 0.40f;
+                    spawnDelay += _tuning.CrowdedDelay;
                     effectiveWarning = _shower.WarningSeconds + spawnDelay;
                 }
 
@@ -1170,8 +1168,8 @@ namespace Game.Simulation
                         if (impactSpeed > _tuning.CollisionSpeed)
                         {
                             float baseDamage = (impactSpeed - _tuning.CollisionSpeed) * _tuning.CollisionDamagePerSpeed;
-                            float dmgA = baseDamage * MathF.Max(0.5f, massB / massA);
-                            float dmgB = baseDamage * MathF.Max(0.5f, massA / massB);
+                            float dmgA = baseDamage * MathF.Max(_tuning.CollisionMassShareMin, massB / massA);
+                            float dmgB = baseDamage * MathF.Max(_tuning.CollisionMassShareMin, massA / massB);
                             a.HitPoints -= dmgA;
                             b.HitPoints -= dmgB;
                         }
@@ -1225,12 +1223,12 @@ namespace Game.Simulation
             for (int f = 0; f < 2; f++)
             {
                 float sign = f == 0 ? 1f : -1f;
-                float speedScale = _showerRng.NextRange(0.9f, 1.2f);
-                float angleJitter = _showerRng.NextRange(-0.22f, 0.22f);
+                float speedScale = _showerRng.NextRange(_tuning.FragmentScatterMin, _tuning.FragmentScatterMax);
+                float angleJitter = _showerRng.NextRange(-_tuning.FragmentAngle, _tuning.FragmentAngle);
 
                 // İki küçük parça çapraz zıt yönlere ayrılır ve tekrar bölünmez (canFragment: false)
-                float dirX = (tangentX * sign * 0.80f) + (scatterNormalX * 0.60f);
-                float dirZ = (tangentZ * sign * 0.80f) + (scatterNormalZ * 0.60f);
+                float dirX = (tangentX * sign * _tuning.FragmentSideways) + (scatterNormalX * _tuning.FragmentForward);
+                float dirZ = (tangentZ * sign * _tuning.FragmentSideways) + (scatterNormalZ * _tuning.FragmentForward);
                 float dirLen = MathF.Sqrt((dirX * dirX) + (dirZ * dirZ));
                 if (dirLen > 1e-4f)
                 {

@@ -3,6 +3,33 @@ using System;
 namespace Game.Simulation
 {
     /// <summary>
+    /// Trenin sınırları ve arızalı vagonun kuralları; <c>GameRules</c> asset'inden gelir. Katman: <c>Game.Simulation</c> (saf C#).
+    /// </summary>
+    [Serializable]
+    public struct WagonTuning
+    {
+        /// <summary>En fazla vagon, kokpit dahil. Ekranlar <see cref="ShipChain.MaxChainLength"/> vagona göre kuruludur; onu aşamaz.</summary>
+        public int MaxWagons;
+
+        public int MaxRepairKits;
+
+        /// <summary>Canı bu yüzdeye inen vagon arızalanır.</summary>
+        public int MalfunctionPercent;
+
+        /// <summary>Arızalı vagonda biyo yük bu kadar kat hızlı bozulur.</summary>
+        public float FaultyDecayRate;
+
+        /// <summary>Oyunun değerleri. O(1).</summary>
+        public static WagonTuning Default => new WagonTuning
+        {
+            MaxWagons = ShipChain.MaxChainLength,
+            MaxRepairKits = ShipChain.MaxRepairKits,
+            MalfunctionPercent = 30,
+            FaultyDecayRate = 2f,
+        };
+    }
+
+    /// <summary>
     /// Enkazın çekilmesi ve içeriği; <c>GameRules</c> asset'inden gelir. Katman: <c>Game.Simulation</c> (saf C#).
     /// </summary>
     [Serializable]

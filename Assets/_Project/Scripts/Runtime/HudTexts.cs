@@ -13,7 +13,7 @@ namespace Game.Runtime
 
         private readonly string[] _whole = new string[NumberCount];
         private readonly string[] _tenth = new string[NumberCount];
-        private readonly string[] _kits = new string[ShipChain.MaxRepairKits + 1];
+        private readonly string[] _kits;
         private int _credits = int.MinValue;
         private string _creditText;
         private int _income = int.MinValue;
@@ -28,8 +28,10 @@ namespace Game.Runtime
         private string _repair;
         private string _footerText;
 
-        public HudTexts()
+        /// <param name="maxRepairKits">Taşınabilecek en fazla tamir kiti.</param>
+        public HudTexts(int maxRepairKits = ShipChain.MaxRepairKits)
         {
+            _kits = new string[maxRepairKits + 1];
             for (int i = 0; i < NumberCount; i++)
             {
                 _whole[i] = i.ToString();
@@ -38,7 +40,7 @@ namespace Game.Runtime
 
             for (int i = 0; i < _kits.Length; i++)
             {
-                _kits[i] = i + "/" + ShipChain.MaxRepairKits;
+                _kits[i] = i + "/" + maxRepairKits;
             }
         }
 

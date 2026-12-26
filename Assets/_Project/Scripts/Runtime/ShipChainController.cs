@@ -48,7 +48,7 @@ namespace Game.Runtime
         private int _knownDefinitionCount;
 
         // FixedUpdate içinde yazı birleştirmemek için baştan kurulur; dizin = kalan kit
-        private readonly string[] _repairDoneTexts = new string[ShipChain.MaxRepairKits + 1];
+        private string[] _repairDoneTexts;
         private bool _repairRequested;
         private bool _wasRepairing;
         private bool _rewinding;
@@ -64,11 +64,6 @@ namespace Game.Runtime
 
         private void Awake()
         {
-            for (int i = 0; i < _repairDoneTexts.Length; i++)
-            {
-                _repairDoneTexts[i] = "Tamir tamamlandı (%100). Kalan tamir kiti: " + i + "/" + ShipChain.MaxRepairKits;
-            }
-
             if (shipController == null)
             {
                 shipController = GetComponent<ShipController>();
@@ -86,6 +81,24 @@ namespace Game.Runtime
                 recoupleCooldown,
                 new FlightVector2(startPos.x, startPos.z),
                 startHeadingRad);
+            BuildRepairTexts();
+        }
+
+        /// <summary>Tamir, enkaz ve vagon kurallarını asset'ten alır; HUD oyun açılırken bir kez çağırır. O(n + kit).</summary>
+        public void Configure(GameRulesDefinition rules)
+        {
+            _chain.ConfigureService(rules.RepairSeconds, rules.Salvage);
+            _chain.ConfigureWagons(rules.Wagons);
+            BuildRepairTexts();
+        }
+
+        private void BuildRepairTexts()
+        {
+            _repairDoneTexts = new string[_chain.KitLimit + 1];
+            for (int i = 0; i < _repairDoneTexts.Length; i++)
+            {
+                _repairDoneTexts[i] = "Tamir tamamlandı (%100). Kalan tamir kiti: " + i + "/" + _chain.KitLimit;
+            }
         }
 
         private void OnEnable()
@@ -205,7 +218,7 @@ namespace Game.Runtime
             if (_chain.StepRepair(dt, speed, out RepairResult repairDone))
             {
                 _wasRepairing = false;
-                LastRepairMessage = _repairDoneTexts[Mathf.Clamp(repairDone.RemainingSpareParts, 0, ShipChain.MaxRepairKits)];
+                LastRepairMessage = _repairDoneTexts[Mathf.Clamp(repairDone.RemainingSpareParts, 0, _chain.KitLimit)];
                 if (logEvents)
                 {
                     Debug.Log(LastRepairMessage, this);
@@ -637,7 +650,7 @@ namespace Game.Runtime
 
             if (logEvents)
             {
-                Debug.LogWarning($"[ShipChainController] Vagon arızalandı (<= %30): #{node.Value.ModuleId} ({node.Value.Kind}). Tamir için durup R'ye basın.");
+                Debug.LogWarning($"[ShipChainController] Vagon arızalandı: #{node.Value.ModuleId} ({node.Value.Kind}). Tamir için durup R'ye basın.");
             }
         }
 
@@ -682,7 +695,7 @@ namespace Game.Runtime
         {
             if (logEvents)
             {
-                Debug.LogWarning("[ShipChainController] Tren dolu (en fazla 12 vagon, kokpit dahil): vagon eklenemedi.");
+                Debug.LogWarning("[ShipChainController] Tren dolu (en fazla " + _chain.WagonLimit + " vagon, kokpit dahil): vagon eklenemedi.");
             }
         }
 

@@ -69,7 +69,7 @@ namespace Game.Runtime
 
         private readonly HudTexts _texts;
         private readonly WagonBar _wagonBar;
-        private readonly WreckPanel _wreckPanel = new WreckPanel();
+        private readonly WreckPanel _wreckPanel;
         private readonly AlertBanners _alerts;
         private readonly TelegraphBanner _telegraph;
         private readonly string _rewindText;
@@ -83,8 +83,10 @@ namespace Game.Runtime
         private GUIStyle _creditValueStyle;
         private GUIStyle _incomeStyle;
 
-        public FlightHudScreen(HudTexts texts, WagonBar wagonBar, AlertBanners alerts, TelegraphBanner telegraph, int rewindPrice)
+        public FlightHudScreen(HudTexts texts, WagonBar wagonBar, AlertBanners alerts, TelegraphBanner telegraph, int rewindPrice,
+            int maxWagons)
         {
+            _wreckPanel = new WreckPanel(maxWagons);
             _texts = texts;
             _wagonBar = wagonBar;
             _alerts = alerts;
