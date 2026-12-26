@@ -159,7 +159,11 @@ namespace Game.Runtime
 
         private bool DrawContent(in FlightHudState state, float screenWidth, float screenHeight)
         {
-            DrawCreditPanel(in state, screenWidth);
+            if (IsCreditShownOn(state.Screen))
+            {
+                DrawCreditPanel(in state, screenWidth);
+            }
+
             var layout = new FlightHudLayout(screenWidth, screenHeight);
 
             // İstasyon paneli ve harita açıkken tren, tuşlar ve şeritler gizlenir
@@ -269,6 +273,9 @@ namespace Game.Runtime
             Fill(new Rect(rect.x, rect.y, 5f, rect.height), Turquoise);
             Text(rect, text, _centerStyle, Turquoise);
         }
+
+        /// <summary>Kredi paneli yalnızca rota ekranında gizlenir; orada yeri düğmelerindir. O(1).</summary>
+        public static bool IsCreditShownOn(GameScreen screen) => screen != GameScreen.StarMapEditor;
 
         /// <summary>Sağ üstteki sabit kredi ve sefer sonu tahmini gelir paneli.</summary>
         private void DrawCreditPanel(in FlightHudState state, float screenWidth)

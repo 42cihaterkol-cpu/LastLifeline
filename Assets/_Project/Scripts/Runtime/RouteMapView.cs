@@ -4,21 +4,10 @@ using Game.Simulation;
 
 namespace Game.Runtime
 {
-    /// <summary>Rota haritasında tıklanabilen öğeler.</summary>
-    public enum RouteMapHit
-    {
-        None = 0,
-        Station = 1,
-        ShortRoute = 2,
-        SafeRoute = 3,
-        Undo = 4,
-        ChangeLast = 5,
-    }
-
     /// <summary>
     /// Blender rota haritasını (<c>Resources/RouteMap/RouteMap</c>) oyun alanından uzakta, kendi kamerasıyla gösterir.
-    /// Yalnızca görsel ve tıklama testi yapar; rota mantığı HUD'dadır. Katman: <c>Game.Runtime</c>.
-    /// <c>HitTest</c> / <c>SetStation</c> O(1) (6 istasyon), 0 GC.
+    /// Yalnızca görsel ve istasyon tıklama testi yapar; düğmeleri <see cref="RouteMapPanel"/> çizer, rota mantığı HUD'dadır.
+    /// Katman: <c>Game.Runtime</c>. <c>HitStation</c> / <c>SetStation</c> O(1) (6 istasyon), 0 GC.
     /// </summary>
     public sealed class RouteMapView : MonoBehaviour
     {
@@ -65,13 +54,16 @@ namespace Game.Runtime
         private readonly Renderer[] _stations = new Renderer[StationCount];
         private readonly Renderer[][] _iconParts = new Renderer[StationCount][];
         private readonly Renderer[] _selects = new Renderer[StationCount];
-        private Renderer _btnShort;
-        private Renderer _btnSafe;
-        private Renderer _btnUndo;
-        private Renderer _btnChange;
+        private Mesh _floorMesh;
         private Transform _markerSpin;
         private Camera _camera;
         private bool _ready;
+
+        /// <summary>Geniş ekranda haritanın yarı yüksekliği.</summary>
+        public const float MinHalfHeight = 9.6f;
+
+        /// <summary>Kameranın gördüğü yarı yükseklik; dar ekranda harita küçülür. O(1).</summary>
+        public static float HalfHeight(float aspect) => Mathf.Max(MinHalfHeight, 16.6f / aspect);
 
         private Vector3 IconCenter(int index)
         {
@@ -113,11 +105,9 @@ namespace Game.Runtime
             foreach (Renderer part in model.GetComponentsInChildren<Renderer>(true))
             {
                 string partName = part.name;
-                if (partName == "BtnShort") _btnShort = part;
-                else if (partName == "BtnSafe") _btnSafe = part;
-                else if (partName == "BtnUndo") _btnUndo = part;
-                else if (partName == "BtnChange") _btnChange = part;
-                else if (partName == "Static") OpenFloor(part);
+                // Modeldeki düğmeler sağda ve yazıları gömülüdür; yerlerini RouteMapPanel'in düğmeleri alır
+                if (partName.StartsWith("Btn")) part.enabled = false;
+                else if (partName == "Static") { OpenFloor(part); RemoveInfoBoard(part); }
                 else if (partName == "MarkerSpin") { _markerSpin = part.transform; ApplyRingGlow(part); }
                 else if (partName == "Marker") _markerCore = part.transform;
                 else if (partName.StartsWith("Station_")) Assign(_stations, partName, part);
@@ -175,6 +165,7 @@ namespace Game.Runtime
             Destroy(_redLampMaterial);
             Destroy(_tealLampMaterial);
             Destroy(_nebulaMesh);
+            Destroy(_floorMesh);
         }
 
         private void LateUpdate()
@@ -185,7 +176,7 @@ namespace Game.Runtime
             }
 
             // Kenarlardaki panel ve düğmeler dar ekranlarda da sığsın
-            float halfHeight = Mathf.Max(9.6f, 16.6f / _camera.aspect);
+            float halfHeight = HalfHeight(_camera.aspect);
             _camera.fieldOfView = 2f * Mathf.Atan(halfHeight / CameraDistance) * Mathf.Rad2Deg;
             if (_nebula != null)
             {
@@ -283,19 +274,13 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>Ekran noktasındaki (piksel) düğme veya istasyonu bulur. O(1), 0 GC.</summary>
-        public RouteMapHit HitTest(Vector2 screenPoint, out int stationIndex)
+        /// <summary>Ekran noktasındaki (piksel) istasyonun sırası (0 tabanlı); yoksa -1. O(1), 0 GC.</summary>
+        public int HitStation(Vector2 screenPoint)
         {
-            stationIndex = -1;
             if (!_ready)
             {
-                return RouteMapHit.None;
+                return -1;
             }
-
-            if (Contains(_btnShort, screenPoint)) return RouteMapHit.ShortRoute;
-            if (Contains(_btnSafe, screenPoint)) return RouteMapHit.SafeRoute;
-            if (Contains(_btnUndo, screenPoint)) return RouteMapHit.Undo;
-            if (Contains(_btnChange, screenPoint)) return RouteMapHit.ChangeLast;
 
             for (int i = 0; i < StationCount; i++)
             {
@@ -308,12 +293,11 @@ namespace Game.Runtime
                 float radius = _camera.pixelHeight * 0.065f;
                 if (((Vector2)center - screenPoint).sqrMagnitude <= radius * radius)
                 {
-                    stationIndex = i;
-                    return RouteMapHit.Station;
+                    return i;
                 }
             }
 
-            return RouteMapHit.None;
+            return -1;
         }
 
         /// <summary>İstasyonun adının yazılacağı IMGUI noktası (sol üst köken). O(1), 0 GC.</summary>
@@ -331,33 +315,8 @@ namespace Game.Runtime
         public Vector2 StationCenterPoint(int index)
             => _ready && (uint)index < StationCount ? ToGui(IconCenter(index)) : Vector2.zero;
 
-        /// <summary>
-        /// Haritaya göre verilen kutunun (x, yükseklik, derinlik) ekrandaki IMGUI dikdörtgenini (piksel, sol üst köken)
-        /// döndürür. O(1), 0 GC.
-        /// </summary>
-        public Rect ScreenRect(Vector3 min, Vector3 max)
-        {
-            if (!_ready)
-            {
-                return new Rect(0f, 0f, 0f, 0f);
-            }
-
-            float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
-            for (int corner = 0; corner < 8; corner++)
-            {
-                var local = new Vector3(
-                    (corner & 1) == 0 ? min.x : max.x,
-                    (corner & 2) == 0 ? min.y : max.y,
-                    (corner & 4) == 0 ? min.z : max.z);
-                Vector2 point = ToGui(transform.position + local);
-                minX = Mathf.Min(minX, point.x);
-                maxX = Mathf.Max(maxX, point.x);
-                minY = Mathf.Min(minY, point.y);
-                maxY = Mathf.Max(maxY, point.y);
-            }
-
-            return new Rect(minX, minY, maxX - minX, maxY - minY);
-        }
+        /// <summary>Harita noktasının (x, yükseklik, derinlik) ekrandaki IMGUI yeri (piksel, sol üst köken). O(1), 0 GC.</summary>
+        public Vector2 ScreenPoint(Vector3 mapPoint) => ToGui(transform.position + mapPoint);
 
         /// <summary>Vurgulu güvenli hat rengi (açıklama kutusu için). O(1).</summary>
         public Color SafeLaneColor => _safeMaterial != null ? _safeMaterial.color : new Color(0.45f, 0.85f, 0.68f, 1f);
@@ -379,34 +338,6 @@ namespace Game.Runtime
             return new Vector2(screen.x, Screen.height - screen.y);
         }
 
-        private bool Contains(Renderer button, Vector2 screenPoint)
-        {
-            if (button == null)
-            {
-                return false;
-            }
-
-            Bounds bounds = button.bounds;
-            Vector3 min = bounds.min;
-            Vector3 max = bounds.max;
-            float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
-
-            for (int corner = 0; corner < 8; corner++)
-            {
-                var world = new Vector3(
-                    (corner & 1) == 0 ? min.x : max.x,
-                    (corner & 2) == 0 ? min.y : max.y,
-                    (corner & 4) == 0 ? min.z : max.z);
-                Vector3 screen = _camera.WorldToScreenPoint(world);
-                minX = Mathf.Min(minX, screen.x);
-                maxX = Mathf.Max(maxX, screen.x);
-                minY = Mathf.Min(minY, screen.y);
-                maxY = Mathf.Max(maxY, screen.y);
-            }
-
-            return screenPoint.x >= minX && screenPoint.x <= maxX && screenPoint.y >= minY && screenPoint.y <= maxY;
-        }
-
         private static void Assign(Renderer[] target, string partName, Renderer part)
         {
             int number = partName[partName.Length - 1] - '1';
@@ -414,6 +345,52 @@ namespace Game.Runtime
             {
                 target[number] = part;
             }
+        }
+
+        /// <summary>
+        /// Modelin solundaki eski Rota Bilgisi levhasını çıkarır; düğmeler onun yerine gelir. Levha zeminle aynı mesh'te
+        /// olduğu için yalnızca kendi üçgenleri silinmiş bir kopya kullanılır. Yalnızca <c>Awake</c>. O(üçgen).
+        /// </summary>
+        private void RemoveInfoBoard(Renderer floor)
+        {
+            var filter = floor.GetComponent<MeshFilter>();
+            if (filter == null || filter.sharedMesh == null || !filter.sharedMesh.isReadable)
+            {
+                Debug.LogWarning("[RouteMapView] RouteMap.fbx okunamıyor (Read/Write kapalı); eski bilgi levhası görünür kalır.", this);
+                return;
+            }
+
+            _floorMesh = Instantiate(filter.sharedMesh);
+            Vector3[] vertices = _floorMesh.vertices;
+            Matrix4x4 toMap = floor.transform.localToWorldMatrix;
+            var isBoard = new bool[vertices.Length];
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                Vector3 p = toMap.MultiplyPoint3x4(vertices[i]) - Origin;
+                isBoard[i] = p.x > -16.1f && p.x < -10.4f && p.y > -0.3f && p.y < 4.4f && p.z > -0.9f && p.z < 2.45f;
+            }
+
+            for (int part = 0; part < _floorMesh.subMeshCount; part++)
+            {
+                int[] triangles = _floorMesh.GetTriangles(part);
+                int kept = 0;
+                for (int i = 0; i < triangles.Length; i += 3)
+                {
+                    if (isBoard[triangles[i]] && isBoard[triangles[i + 1]] && isBoard[triangles[i + 2]])
+                    {
+                        continue;
+                    }
+
+                    triangles[kept] = triangles[i];
+                    triangles[kept + 1] = triangles[i + 1];
+                    triangles[kept + 2] = triangles[i + 2];
+                    kept += 3;
+                }
+
+                _floorMesh.SetTriangles(triangles, 0, kept, part);
+            }
+
+            filter.sharedMesh = _floorMesh;
         }
 
         /// <summary>Haritanın opak zeminini camlaştırır; arkadaki uzay görünür. Yalnızca <c>Awake</c>. O(n).</summary>

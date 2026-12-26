@@ -1196,39 +1196,17 @@ namespace Game.Runtime
             if (mouse != null && mouse.leftButton.wasPressedThisFrame)
             {
                 Vector2 point = mouse.position.ReadValue();
-                HandleRouteMapClick(_mapView.HitTest(point, out int stationIndex), stationIndex);
+                int stationIndex = _mapView.HitStation(point);
+                if (stationIndex >= 0)
+                {
+                    _audio?.Play(SfxKind.Click);
+                    ToggleWaypoint(stationIndex + 1);
+                }
             }
 
             if (_mapDirty)
             {
                 RefreshRouteMap();
-            }
-        }
-
-        private void HandleRouteMapClick(RouteMapHit hit, int stationIndex)
-        {
-            if (hit != RouteMapHit.None)
-            {
-                _audio?.Play(SfxKind.Click);
-            }
-
-            switch (hit)
-            {
-                case RouteMapHit.Station:
-                    ToggleWaypoint(stationIndex + 1);
-                    break;
-                case RouteMapHit.ShortRoute:
-                    PlanWaypoints(RouteEdgeKind.Shortcut);
-                    break;
-                case RouteMapHit.SafeRoute:
-                    PlanWaypoints(RouteEdgeKind.Safe);
-                    break;
-                case RouteMapHit.Undo:
-                    UndoRouteEdit();
-                    break;
-                case RouteMapHit.ChangeLast:
-                    ChangeLastStation();
-                    break;
             }
         }
 
@@ -1307,7 +1285,6 @@ namespace Game.Runtime
             var state = new RouteMapState
             {
                 Credits = Credits,
-                CanRedo = _history.CanRedo,
                 IsConfirmed = _routeConfirm.IsConfirmed,
                 IsWarning = isWarning,
                 Notice = isWarning ? _topWarningMessage : StatusNotice(),
@@ -1321,18 +1298,20 @@ namespace Game.Runtime
                 case RouteMapAction.BuyTrack:
                     BuyTrack(stationToBuy);
                     break;
+                case RouteMapAction.PlanShortcut:
+                    PlanWaypoints(RouteEdgeKind.Shortcut);
+                    break;
+                case RouteMapAction.PlanSafe:
+                    PlanWaypoints(RouteEdgeKind.Safe);
+                    break;
+                case RouteMapAction.Undo:
+                    UndoRouteEdit();
+                    break;
+                case RouteMapAction.ChangeLast:
+                    ChangeLastStation();
+                    break;
                 case RouteMapAction.Confirm:
-                    _audio?.Play(SfxKind.Click);
                     ConfirmRoute();
-                    break;
-                case RouteMapAction.Back:
-                    _screenStack.TryPop(out _);
-                    break;
-                case RouteMapAction.Redo:
-                    _history.Redo();
-                    break;
-                case RouteMapAction.RemoveLastStop:
-                    _history.Do(new RemoveLastStopCommand(_routePlan));
                     break;
                 case RouteMapAction.Clear:
                     ClearRoute();

@@ -534,10 +534,10 @@ namespace Game.Runtime
             EnsureStyles();
             Matrix4x4 oldMatrix = GUI.matrix;
             int oldDepth = GUI.depth;
-            float scale = StationRail.ScaleFor(Screen.width, Screen.height);
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+            var layout = new RouteMapLayout(Screen.width, Screen.height);
+            GUI.matrix = Matrix4x4.Scale(new Vector3(layout.Scale, layout.Scale, 1f));
             GUI.depth = -10;
-            HandleDockAction(_rail.Draw(Screen.width / scale, StationTab.Route));
+            HandleDockAction(_rail.DrawOnRoute(in layout));
             GUI.matrix = oldMatrix;
             GUI.depth = oldDepth;
         }

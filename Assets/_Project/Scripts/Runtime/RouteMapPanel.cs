@@ -11,10 +11,11 @@ namespace Game.Runtime
 
         /// <summary>Kilitli istasyonun hattı alınacak; onay verilmiştir.</summary>
         BuyTrack,
+        PlanShortcut,
+        PlanSafe,
+        Undo,
+        ChangeLast,
         Confirm,
-        Back,
-        Redo,
-        RemoveLastStop,
         Clear,
         Suggest,
     }
@@ -23,7 +24,6 @@ namespace Game.Runtime
     public struct RouteMapState
     {
         public int Credits;
-        public bool CanRedo;
 
         /// <summary>Şu anki güzergâh onaylı mı.</summary>
         public bool IsConfirmed;
@@ -37,15 +37,106 @@ namespace Game.Runtime
     }
 
     /// <summary>
-    /// Rota haritası ekranı: fırtınalı hat, istasyon yazıları, Rota Bilgisi, onay düğmesi ve alt panel; ayrıca 3B haritanın
-    /// halkaları ve hatları. Yazıları <see cref="RouteMapTexts"/> verir. Yalnızca çizer ve basılan düğmeyi bildirir.
+    /// Rota ekranının yerleşimi: solda harita düğmeleri, sağ ortada istasyon düğmeleri, alt ortada Rota Bilgisi. Bütün ölçüler
+    /// <see cref="Scale"/> ile büyütülmüş çizim birimidir. Düğmeler, dar ekranda Alpha Dock'a binmeyecek kadar daralır.
+    /// Katman: <c>Game.Runtime</c>. O(1), 0 GC.
+    /// </summary>
+    public readonly struct RouteMapLayout
+    {
+        /// <summary>Soldaki büyük düğme sayısı; sonuncusu GÜZERGÂHI ONAYLA'dır.</summary>
+        public const int LeftCount = 5;
+        public const int RightCount = 3;
+        public const int SmallCount = 2;
+        public const float InfoHeight = 170f;
+
+        private const float Margin = 12f;
+        private const float PlateHeight = 88f;
+        private const float RowStep = 94f;
+        private const float MaxPlateWidth = 300f;
+        private const float MaxStagger = 20f;
+        private const float SmallHeight = 42f;
+        private const float SmallStep = 48f;
+        private const float MaxInfoWidth = 1060f;
+
+        // Haritadaki en soldaki istasyonun ekran ortasına uzaklığı ve yazısına bırakılan yer (1080 satırlık 16:9 ekranda)
+        private const float FirstStationOffset = 452f;
+        private const float FirstStationRoom = 116f;
+        private const float MapLeftOffset = 948f;
+
+        private readonly float _left;
+        private readonly float _plateWidth;
+        private readonly float _stagger;
+
+        public RouteMapLayout(float pixelWidth, float pixelHeight)
+        {
+            Scale = Mathf.Min(pixelHeight / 1080f, pixelWidth / 1280f);
+            Width = pixelWidth / Scale;
+            Height = pixelHeight / Scale;
+
+            // Harita dar ekranda küçülür; düğmeler onunla birlikte ortaya yaklaşır
+            float map = (Height / 1080f) * RouteMapView.MinHalfHeight / RouteMapView.HalfHeight(pixelWidth / pixelHeight);
+            _left = Mathf.Max(Margin, (Width * 0.5f) - (MapLeftOffset * map));
+            float room = (Width * 0.5f) - (FirstStationOffset * map) - FirstStationRoom - _left;
+            _stagger = Mathf.Clamp((room - 230f) / (LeftCount - 1), 0f, MaxStagger);
+            _plateWidth = Mathf.Min(MaxPlateWidth, room - (_stagger * (LeftCount - 1)));
+        }
+
+        public float Scale { get; }
+        public float Width { get; }
+        public float Height { get; }
+
+        /// <summary>Büyük düğmelerin yazı boyu.</summary>
+        public int PlateFontSize => Mathf.Clamp((int)(_plateWidth / 13.6f), 16, 22);
+
+        /// <summary>İstasyon yazıları bu iki sınırın arasında kalır.</summary>
+        public float LabelLeft => Left(LeftCount - 1).xMax + 4f;
+        public float LabelRight => Right(RightCount - 1).x - 4f;
+
+        /// <summary>Alt ortadaki Rota Bilgisi kutusu.</summary>
+        public Rect Info
+        {
+            get
+            {
+                float width = Mathf.Min(MaxInfoWidth, Width - (Margin * 2f));
+                return new Rect((Width - width) * 0.5f, Height - Margin - InfoHeight, width, InfoHeight);
+            }
+        }
+
+        /// <summary>Soldaki büyük düğme; aşağı indikçe sağa kayar.</summary>
+        public Rect Left(int row)
+            => new Rect(_left + (row * _stagger), (Height * 0.5f) - 256f + (row * RowStep), _plateWidth, PlateHeight);
+
+        /// <summary>Sağ ortadaki düğme; soldakilerle aynı boyda, dizilimi aynalıdır.</summary>
+        public Rect Right(int row)
+        {
+            float top = (Height - ((RightCount - 1) * RowStep) - PlateHeight) * 0.5f;
+            return new Rect(Width - _left - (row * _stagger) - _plateWidth, top + (row * RowStep), _plateWidth, PlateHeight);
+        }
+
+        /// <summary>GÜZERGÂHI ONAYLA'nın altındaki küçük düğme.</summary>
+        public Rect Small(int row)
+        {
+            Rect last = Left(LeftCount - 1);
+            return new Rect(last.x, last.yMax + 8f + (row * SmallStep), last.width, SmallHeight);
+        }
+    }
+
+    /// <summary>
+    /// Rota haritası ekranı: fırtınalı hat, istasyon yazıları, soldaki düğmeler ve alt ortadaki Rota Bilgisi; ayrıca 3B
+    /// haritanın halkaları ve hatları. Yazıları <see cref="RouteMapTexts"/> verir. Yalnızca çizer ve basılan düğmeyi bildirir.
     /// Katman: <c>Game.Runtime</c>. Çizim O(istasyon), 0 GC.
     /// </summary>
     public sealed class RouteMapPanel
     {
         private static readonly string[] InfoTitles = { "İstasyon", "Mesafe", "Risk", "Süre" };
-        private static readonly Color Plate = new Color(0.12f, 0.365f, 0.45f, 1f);
-        private static readonly Color PlateEdge = new Color(0.47f, 0.67f, 0.71f, 1f);
+        private const float StripWidth = 9f;
+
+        // Harita modelindeki düğmelerin ekrandaki renkleri
+        public static readonly Color Plate = new Color(0.145f, 0.277f, 0.349f, 1f);
+        public static readonly Color PlateEdge = new Color(0.47f, 0.76f, 0.8f, 1f);
+        private static readonly Color PlateBorder = new Color(0.31f, 0.44f, 0.5f, 1f);
+        private static readonly Color ShortcutStrip = new Color(0.8f, 0.106f, 0.122f, 1f);
+        private static readonly Color SafeStrip = new Color(0.15f, 0.77f, 0.66f, 1f);
 
         private readonly RouteMapView _view;
         private readonly RouteMapTexts _texts;
@@ -59,6 +150,9 @@ namespace Game.Runtime
         private readonly GUIContent _content = new GUIContent();
         private readonly int[] _tour = new int[RouteDraft.MaxTourEdges];
         private GUIStyle _labelStyle;
+        private GUIStyle _plateStyle;
+        private GUIStyle _infoStyle;
+        private GUIStyle _smallStyle;
 
         /// <param name="view">3B harita.</param>
         /// <param name="texts">Haritanın yazıları.</param>
@@ -113,6 +207,9 @@ namespace Game.Runtime
                 {
                     fontSize = 18, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter
                 };
+                _plateStyle = CreatePlateStyle();
+                _infoStyle = new GUIStyle(TextStyle) { fontSize = 17, wordWrap = false };
+                _smallStyle = new GUIStyle(TextStyle) { fontSize = 14 };
             }
 
             _labelStyle.fontSize = Mathf.Max(11, Screen.height / 52);
@@ -155,28 +252,24 @@ namespace Game.Runtime
         /// <param name="stationToBuy"><see cref="RouteMapAction.BuyTrack"/> ise hattı alınacak istasyon, değilse 0.</param>
         public RouteMapAction Draw(in RouteMapState state, out int stationToBuy)
         {
+            var layout = new RouteMapLayout(Screen.width, Screen.height);
+            float scale = layout.Scale;
             DrawStormLine();
-            stationToBuy = DrawStationLabels(state.Credits);
+            stationToBuy = DrawStationLabels(state.Credits, layout.LabelLeft * scale, layout.LabelRight * scale);
             RouteMapAction action = stationToBuy != 0 ? RouteMapAction.BuyTrack : RouteMapAction.None;
 
-            float scale = Mathf.Min(Screen.height / 1080f, Screen.width / 1280f);
             Matrix4x4 oldMatrix = GUI.matrix;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
 
             if (_worldEvents.Storm != StormPhase.None)
             {
                 const float Width = TelegraphBanner.EventWidth;
-                _telegraph.DrawEvent(new Rect(((Screen.width / scale) - Width) * 0.5f, 14f, Width, 32f),
+                _telegraph.DrawEvent(new Rect((layout.Width - Width) * 0.5f, 14f, Width, 32f),
                     state.StormText, state.StormSeconds, StormOrange);
             }
 
-            DrawInfoPanel(scale);
-            if (DrawConfirmButton(scale, state.IsConfirmed))
-            {
-                action = RouteMapAction.Confirm;
-            }
-
-            RouteMapAction pressed = DrawBottomPanel(Screen.width / scale, Screen.height / scale, in state);
+            DrawInfoPanel(layout.Info, in state);
+            RouteMapAction pressed = DrawButtons(in layout, state.IsConfirmed);
 
             GUI.matrix = oldMatrix;
             return pressed != RouteMapAction.None ? pressed : action;
@@ -219,8 +312,8 @@ namespace Game.Runtime
             Vector2 inset = (to - from).normalized * Margin;
             var worldStart = new Vector3(from.x + inset.x, LaneHeight, from.y + inset.y);
             var worldEnd = new Vector3(to.x - inset.x, LaneHeight, to.y - inset.y);
-            Vector2 start = _view.ScreenRect(worldStart, worldStart).position;
-            Vector2 end = _view.ScreenRect(worldEnd, worldEnd).position;
+            Vector2 start = _view.ScreenPoint(worldStart);
+            Vector2 end = _view.ScreenPoint(worldEnd);
 
             float length = Vector2.Distance(start, end);
             float thickness = Mathf.Max(5f, Screen.height / 130f);
@@ -243,7 +336,7 @@ namespace Game.Runtime
         }
 
         /// <returns>Hattının alınması onaylanan istasyon; yoksa 0.</returns>
-        private int DrawStationLabels(int credits)
+        private int DrawStationLabels(int credits, float left, float right)
         {
             int stationToBuy = 0;
             _trackPanel.SetStyle(_labelStyle);
@@ -264,6 +357,9 @@ namespace Game.Runtime
 
                 _content.text = _texts.StationLabel(i);
                 float labelWidth = _labelStyle.CalcSize(_content).x + 12f;
+                // Yazı yan düğmelere uzanacaksa içeri kayar
+                float half = Mathf.Max(labelWidth * 0.5f, lineHeight * 4f);
+                point.x = Mathf.Clamp(point.x, left + half, right - half);
                 GUI.Label(new Rect(point.x - (labelWidth * 0.5f), point.y - (lineHeight * 0.5f), labelWidth, lineHeight), _content, _labelStyle);
                 if (i + 1 == _plan.StartNodeId)
                 {
@@ -292,179 +388,170 @@ namespace Game.Runtime
             return _trackPanel.Draw(index + 1, _tracks, credits, _view.StationCenterPoint(index), button);
         }
 
-        /// <summary>Haritadaki Rota Bilgisi levhasının üstünü kaplayan okunaklı panel ve çizgi açıklaması. O(1).</summary>
-        private void DrawInfoPanel(float scale)
+        /// <summary>Soldaki harita düğmeleri ve altlarındaki iki küçük düğme. O(1).</summary>
+        private RouteMapAction DrawButtons(in RouteMapLayout layout, bool confirmed)
         {
-            Rect model = _view.ScreenRect(new Vector3(-15.85f, -0.25f, -0.8f), new Vector3(-10.55f, 4.3f, 2.4f));
-            var panel = new Rect(
-                Mathf.Max(12f, (model.x / scale) - 24f),
-                (model.y / scale) - 16f,
-                Mathf.Max((model.width / scale) + 40f, 472f),
-                Mathf.Max((model.height / scale) + 32f, 444f));
-            Fill(panel, Navy);
-            Fill(new Rect(panel.x, panel.y, 6f, panel.height), Turquoise);
-
-            float x = panel.x + 34f;
-            float w = panel.width - 62f;
-            float y = panel.y + 24f;
-            Text(new Rect(x, y, w, 34f), "ROTA BİLGİSİ", TitleStyle, Turquoise);
-            y += 40f;
-            Text(new Rect(x, y, w, 56f), _draft.Count > 0
-                ? "Yeşil değer: güvenli rota. Kırmızı değer: kestirme rota."
-                : _plan.EdgeCount > 0
-                    ? "Planlı rotanın toplamı."
-                    : "İstasyonlara sırayla tıkla, sonra Güvenli ya da Kestirme Rota'ya bas.", TextStyle, Muted);
-            y += 60f;
-            for (int row = 0; row < InfoTitles.Length; row++)
-            {
-                Text(new Rect(x, y, 110f, 28f), InfoTitles[row], TextStyle, Muted);
-                Text(new Rect(x + 110f, y, w - 110f, 28f), _texts.Info(row), TextStyle, OffWhite);
-                y += 32f;
-            }
-
-            y += 10f;
-            Fill(new Rect(x, y, w, 2f), Slate);
-            y += 12f;
-            Fill(new Rect(x, y + 10f, 46f, 6f), _view.SafeLaneColor);
-            Text(new Rect(x + 60f, y, w - 60f, 28f), "Açık yeşil: seçili / planlı rota", TextStyle, OffWhite);
-            y += 30f;
-            Fill(new Rect(x, y + 10f, 46f, 6f), _view.DimLaneColor);
-            Text(new Rect(x + 60f, y, w - 60f, 28f), "Koyu yeşil: kullanılmayan güvenli hat", TextStyle, OffWhite);
-            y += 30f;
-            Color shortColor = _view.ShortLaneColor;
-            for (int dash = 0; dash < 3; dash++)
-            {
-                Fill(new Rect(x + (dash * 17f), y + 10f, 12f, 6f), shortColor);
-            }
-
-            Text(new Rect(x + 60f, y, w - 60f, 28f), "Kesikli kırmızı: kestirme", TextStyle, OffWhite);
-            y += 30f;
-            Fill(new Rect(x, y + 10f, 46f, 6f), StormOrange);
-            Text(new Rect(x + 60f, y, w - 60f, 28f), "Turuncu: güneş fırtınası", TextStyle, OffWhite);
-        }
-
-        /// <summary>Büyük harita düğmelerinin altına, aynı görünümde onay düğmesi çizer. O(1).</summary>
-        private bool DrawConfirmButton(float scale, bool confirmed)
-        {
-            Rect model = _view.ScreenRect(new Vector3(10.6f, -3.3f, -0.15f), new Vector3(15.8f, -2.2f, 0.75f));
-            var rect = new Rect(model.x / scale, model.y / scale, model.width / scale, Mathf.Max(model.height / scale, 58f));
-            bool enabled = !confirmed && !_texts.IsRouteTooLong && _plan.EdgeCount > 0;
-            bool hover = enabled && rect.Contains(Event.current.mousePosition);
-
-            Color plate = hover ? Color.Lerp(Plate, Color.white, 0.18f) : Plate;
-            Color edge = PlateEdge;
-            if (!enabled && !confirmed)
-            {
-                plate = Color.Lerp(plate, Navy, 0.65f);
-                edge = Color.Lerp(edge, Navy, 0.65f);
-            }
-
-            Fill(rect, edge);
-            Fill(new Rect(rect.x + 2f, rect.y + 2f, rect.width - 4f, rect.height - 4f), plate);
-            Fill(new Rect(rect.x, rect.y, 8f, rect.height), edge);
-            Text(rect, confirmed ? "ONAYLANDI" : "GÜZERGÂHI ONAYLA", ButtonStyle,
-                enabled || confirmed ? OffWhite : Color.Lerp(Muted, Navy, 0.35f));
-            bool pressed = enabled && GUI.Button(rect, GUIContent.none, GUIStyle.none);
-
-            if (_texts.IsRouteTooLong)
-            {
-                var reason = new Rect(rect.x, rect.yMax + 4f, rect.width, 30f);
-                Fill(reason, Navy);
-                Text(reason, "Bir etap depoya sığmıyor", ButtonStyle, Warning);
-            }
-
-            return pressed;
-        }
-
-        /// <summary>Rota, depo, seçim ve istasyon mesajını alt alta, satır kaydırarak gösteren alt panel. O(1).</summary>
-        private RouteMapAction DrawBottomPanel(float width, float height, in RouteMapState state)
-        {
+            _plateStyle.fontSize = layout.PlateFontSize;
             RouteMapAction action = RouteMapAction.None;
-            string selection = state.IsConfirmed ? _texts.ConfirmText : _texts.SelectionText;
-            string notice = state.Notice;
-            string repair = state.RepairMessage;
-
-            float panelWidth = width - 32f;
-            float textWidth = panelWidth - 44f;
-            float routeHeight = TextHeight(_texts.RouteText, textWidth);
-            float fuelHeight = TextHeight(_texts.FuelText, textWidth);
-            float selectionHeight = TextHeight(selection, textWidth);
-            float noticeHeight = TextHeight(notice, textWidth);
-            float repairHeight = TextHeight(repair, textWidth);
-            float panelHeight = 56f + routeHeight + fuelHeight + selectionHeight + noticeHeight + repairHeight + 28f;
-
-            var panel = new Rect(16f, height - panelHeight - 12f, panelWidth, panelHeight);
-            Fill(panel, Navy);
-            Fill(new Rect(panel.x, panel.y, 6f, panel.height), Turquoise);
-
-            float x = panel.x + 24f;
-            Text(new Rect(x, panel.y + 10f, 300f, 34f), "GÜZERGÂH", TitleStyle, Turquoise);
-
-            float right = panel.xMax - 12f;
-            if (PanelButton(new Rect(right - 140f, panel.y + 9f, 140f, 36f), "Geri (ESC)", true, Slate))
+            if (PlateButton(layout.Left(0), "KESTİRME ROTA", ShortcutStrip, false, Plate, true, false, _plateStyle))
             {
-                action = RouteMapAction.Back;
+                action = RouteMapAction.PlanShortcut;
             }
 
-            if (PanelButton(new Rect(right - 332f, panel.y + 9f, 184f, 36f), "İleri Al (Ctrl+Y)", state.CanRedo, Slate))
+            if (PlateButton(layout.Left(1), "GÜVENLİ ROTA", SafeStrip, false, Plate, true, false, _plateStyle))
             {
-                action = RouteMapAction.Redo;
+                action = RouteMapAction.PlanSafe;
             }
 
-            if (PanelButton(new Rect(right - 524f, panel.y + 9f, 184f, 36f), "Son Durağı Çıkar", _plan.EdgeCount > 0, Slate))
+            if (PlateButton(layout.Left(2), "GERİ AL", PlateEdge, false, Plate, true, false, _plateStyle))
             {
-                action = RouteMapAction.RemoveLastStop;
+                action = RouteMapAction.Undo;
             }
 
-            if (PanelButton(new Rect(right - 708f, panel.y + 9f, 176f, 36f), "Rotayı Temizle", _draft.CanClear, Slate))
+            if (PlateButton(layout.Left(3), "SON İSTASYONU\nDEĞİŞTİR", PlateEdge, false, Plate, true, false, _plateStyle))
             {
-                action = RouteMapAction.Clear;
+                action = RouteMapAction.ChangeLast;
             }
 
-            if (PanelButton(new Rect(right - 900f, panel.y + 9f, 184f, 36f), _texts.SuggestButtonText, true, Turquoise))
+            bool canConfirm = !confirmed && !_texts.IsRouteTooLong && _plan.EdgeCount > 0;
+            if (PlateButton(layout.Left(4), confirmed ? "ONAYLANDI" : "GÜZERGÂHI ONAYLA", PlateEdge, false, Plate,
+                canConfirm, !canConfirm && !confirmed, _plateStyle))
+            {
+                action = RouteMapAction.Confirm;
+            }
+
+            if (Button(layout.Small(0), _texts.SuggestButtonText, true, Turquoise, ButtonStyle))
             {
                 action = RouteMapAction.Suggest;
             }
 
-            float y = panel.y + 56f;
-            Text(new Rect(x, y, textWidth, routeHeight), _texts.RouteText, TextStyle, OffWhite);
-            y += routeHeight + 4f;
-            Text(new Rect(x, y, textWidth, fuelHeight), _texts.FuelText, TextStyle, OffWhite);
-            y += fuelHeight + 4f;
-            if (selectionHeight > 0f)
+            if (Button(layout.Small(1), "Rotayı Temizle", _draft.CanClear, Slate, ButtonStyle))
             {
-                Text(new Rect(x, y, textWidth, selectionHeight), selection, TextStyle,
-                    state.IsConfirmed ? Turquoise : OffWhite);
-                y += selectionHeight + 4f;
-            }
-
-            if (noticeHeight > 0f)
-            {
-                Text(new Rect(x, y, textWidth, noticeHeight), notice, TextStyle,
-                    state.IsWarning ? Warning : Muted);
-                y += noticeHeight + 4f;
-            }
-
-            if (repairHeight > 0f)
-            {
-                Text(new Rect(x, y, textWidth, repairHeight), repair, TextStyle, Muted);
+                action = RouteMapAction.Clear;
             }
 
             return action;
         }
 
-        private float TextHeight(string text, float width)
+        /// <summary>Büyük harita düğmelerinin yazı stili; <c>OnGUI</c> içinde bir kez kurulur.</summary>
+        public static GUIStyle CreatePlateStyle()
         {
-            if (string.IsNullOrEmpty(text))
+            var style = new GUIStyle(GUI.skin.label)
             {
-                return 0f;
-            }
-
-            _content.text = text;
-            return TextStyle.CalcHeight(_content, width);
+                fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = false,
+                padding = new RectOffset(0, 0, 0, 0)
+            };
+            style.normal.textColor = Color.white;
+            style.hover.textColor = Color.white;
+            return style;
         }
 
-        private bool PanelButton(Rect rect, string label, bool enabled, Color background)
-            => Button(rect, label, enabled, background, ButtonStyle);
+        /// <summary>
+        /// Kenarında renk şeridi olan büyük düğme; soldaki harita düğmeleri ve sağdaki istasyon düğmeleri bununla çizilir.
+        /// Tıklanınca ses çalar ve <c>true</c> döner. O(1), 0 GC.
+        /// </summary>
+        /// <param name="rect">Yeri.</param>
+        /// <param name="label">Yazısı.</param>
+        /// <param name="strip">Kenar şeridinin rengi.</param>
+        /// <param name="stripOnRight">Şerit sağda mı (ekranın sağındaki düğmeler).</param>
+        /// <param name="fill">Zemin rengi.</param>
+        /// <param name="clickable">Basılabilir mi.</param>
+        /// <param name="dimmed">Soluk mu çizilir.</param>
+        /// <param name="style"><see cref="CreatePlateStyle"/> ile kurulan stil.</param>
+        public static bool PlateButton(
+            Rect rect, string label, Color strip, bool stripOnRight, Color fill, bool clickable, bool dimmed, GUIStyle style)
+        {
+            bool hover = clickable && GUI.enabled && rect.Contains(Event.current.mousePosition);
+            Fill(rect, ButtonFill(!dimmed, false, PlateBorder));
+            Fill(new Rect(rect.x + 2f, rect.y + 2f, rect.width - 4f, rect.height - 4f), ButtonFill(!dimmed, hover, fill));
+            Fill(new Rect(stripOnRight ? rect.xMax - StripWidth : rect.x, rect.y, StripWidth, rect.height), ButtonFill(!dimmed, false, strip));
+            var text = new Rect(stripOnRight ? rect.x : rect.x + StripWidth, rect.y, rect.width - StripWidth, rect.height);
+            Text(text, label, style, ButtonText(!dimmed, fill));
+            if (clickable && GUI.Button(rect, GUIContent.none, GUIStyle.none))
+            {
+                AudioFeedback.Current?.Play(SfxKind.Click);
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Alt ortadaki Rota Bilgisi: solda seçimin değerleri, sağda çizgi açıklamaları, altta yakıt satırı ve mesaj. O(1).
+        /// </summary>
+        private void DrawInfoPanel(Rect panel, in RouteMapState state)
+        {
+            const float LegendWidth = 440f;
+
+            Panel(panel);
+            float x = panel.x + 24f;
+            float w = panel.width - 40f;
+            Text(new Rect(x, panel.y + 6f, 190f, 32f), "ROTA BİLGİSİ", TitleStyle, Turquoise);
+            Text(new Rect(x + 200f, panel.y + 13f, w - 200f, 24f), _draft.Count > 0
+                ? "Yeşil değer: güvenli rota. Kırmızı değer: kestirme rota."
+                : _plan.EdgeCount > 0
+                    ? "Planlı rotanın toplamı."
+                    : "İstasyonlara sırayla tıkla, sonra Güvenli ya da Kestirme Rota'ya bas.", _infoStyle, Muted);
+
+            float y = panel.y + 42f;
+            DrawValue(0, x, y, 82f);
+            DrawValue(1, x + 340f, y, 74f);
+            DrawValue(2, x, y + 25f, 82f);
+            DrawValue(3, x + 340f, y + 25f, 74f);
+
+            float legend = panel.xMax - LegendWidth - 10f;
+            DrawLegend(legend, y, 175f, "Seçili / planlı rota", _view.SafeLaneColor, dashed: false);
+            DrawLegend(legend + 205f, y, 200f, "Kullanılmayan güvenli hat", _view.DimLaneColor, dashed: false);
+            DrawLegend(legend, y + 25f, 175f, "Kestirme", _view.ShortLaneColor, dashed: true);
+            DrawLegend(legend + 205f, y + 25f, 200f, "Güneş fırtınası", StormOrange, dashed: false);
+
+            Fill(new Rect(x, panel.y + 96f, w, 2f), Slate);
+            Text(new Rect(x, panel.y + 102f, w, 24f), _texts.FuelText, _infoStyle, OffWhite);
+            Text(new Rect(x, panel.y + 128f, w, 38f), PickMessage(in state, _texts.ConfirmText, _texts.SelectionText, out Color tone),
+                _smallStyle, tone);
+        }
+
+        /// <summary>
+        /// Bilgi kutusundaki tek mesaj: önce uyarı, sonra onay, seçim veya öneri, istasyon haberi ve tamir sonucu. O(1), 0 GC.
+        /// </summary>
+        public static string PickMessage(in RouteMapState state, string confirmText, string selectionText, out Color tone)
+        {
+            if (state.IsWarning && !string.IsNullOrEmpty(state.Notice))
+            {
+                tone = Warning;
+                return state.Notice;
+            }
+
+            if (state.IsConfirmed)
+            {
+                tone = Turquoise;
+                return confirmText;
+            }
+
+            if (!string.IsNullOrEmpty(selectionText))
+            {
+                tone = OffWhite;
+                return selectionText;
+            }
+
+            tone = Muted;
+            return !string.IsNullOrEmpty(state.Notice) ? state.Notice : state.RepairMessage ?? string.Empty;
+        }
+
+        private void DrawValue(int row, float x, float y, float titleWidth)
+        {
+            Text(new Rect(x, y, titleWidth, 24f), InfoTitles[row], _infoStyle, Muted);
+            Text(new Rect(x + titleWidth, y, 250f, 24f), _texts.Info(row), _infoStyle, OffWhite);
+        }
+
+        private void DrawLegend(float x, float y, float width, string label, Color color, bool dashed)
+        {
+            for (int dash = 0; dash < 3; dash++)
+            {
+                Fill(new Rect(x + (dash * 10f), y + 8f, dashed ? 6f : 10f, 6f), color);
+            }
+
+            Text(new Rect(x + 38f, y + 1f, width, 22f), label, _smallStyle, OffWhite);
+        }
     }
 }

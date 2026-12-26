@@ -12,7 +12,8 @@ namespace Game.Runtime
     }
 
     /// <summary>
-    /// Panelin solundaki PAZAR, VAGON BAKIM ve ROTA düğmeleri ile panelin ortak ölçüsü; üç ekranda da aynı yerde durur.
+    /// Panelin solundaki ROTA, PAZAR ve VAGON BAKIM düğmeleri ile panelin ortak ölçüsü; Pazar ve Vagon
+    /// ekranlarında aynı yerdedir, rota haritasında sağ ortada ve harita düğmelerinin tarzındadır.
     /// Yalnızca çizer ve basılan düğmeyi bildirir. Katman: <c>Game.Runtime</c>. O(1), 0 GC.
     /// </summary>
     public sealed class StationRail
@@ -28,7 +29,11 @@ namespace Game.Runtime
         private const float Gap = 12f;
         private const float PanelGap = 14f;
 
+        // Yukarıdan aşağıya; bütün ekranlar bu sırayı kullanır
+        private static readonly StationTab[] Order = { StationTab.Route, StationTab.Market, StationTab.Wagons };
+
         private GUIStyle _buttonStyle;
+        private GUIStyle _plateStyle;
 
         /// <summary>Yazı stilini verir; ilk çizimden önce bir kez çağrılır.</summary>
         public void SetStyles(GUIStyle button) => _buttonStyle = button;
@@ -40,24 +45,57 @@ namespace Game.Runtime
         {
             DockAction action = DockAction.None;
             var rect = new Rect(PanelLeft(screenWidth) - PanelGap - Width, Top, Width, ButtonHeight);
-            if (TabButton(rect, StationTab.Market, open))
+            for (int row = 0; row < TabCount; row++)
             {
-                action = DockAction.OpenMarket;
-            }
+                if (TabButton(rect, TabAt(row), open))
+                {
+                    action = ActionOf(TabAt(row));
+                }
 
-            rect.y += ButtonHeight + Gap;
-            if (TabButton(rect, StationTab.Wagons, open))
-            {
-                action = DockAction.OpenWagons;
-            }
-
-            rect.y += ButtonHeight + Gap;
-            if (TabButton(rect, StationTab.Route, open))
-            {
-                action = DockAction.OpenRoute;
+                rect.y += ButtonHeight + Gap;
             }
 
             return action;
+        }
+
+        public static int TabCount => Order.Length;
+
+        /// <summary>Yukarıdan sayılan sıradaki ekran. O(1).</summary>
+        public static StationTab TabAt(int row) => Order[row];
+
+        private static DockAction ActionOf(StationTab tab) => tab switch
+        {
+            StationTab.Market => DockAction.OpenMarket,
+            StationTab.Wagons => DockAction.OpenWagons,
+            _ => DockAction.OpenRoute,
+        };
+
+        /// <summary>
+        /// Rota haritasında aynı üç düğmeyi sağ ortaya, soldaki harita düğmelerinin aynalanmış haliyle çizer. Açık olan ROTA
+        /// turkuaz dolguludur. İlk çizimden sonra 0 GC.
+        /// </summary>
+        public DockAction DrawOnRoute(in RouteMapLayout layout)
+        {
+            _plateStyle = _plateStyle ?? RouteMapPanel.CreatePlateStyle();
+            _plateStyle.fontSize = layout.PlateFontSize;
+            DockAction action = DockAction.None;
+            for (int row = 0; row < TabCount; row++)
+            {
+                if (PlateTab(layout.Right(row), TabAt(row)))
+                {
+                    action = ActionOf(TabAt(row));
+                }
+            }
+
+            return action;
+        }
+
+        private bool PlateTab(Rect rect, StationTab tab)
+        {
+            bool isOpen = tab == StationTab.Route;
+            return RouteMapPanel.PlateButton(
+                rect, Title(tab), isOpen ? OffWhite : RouteMapPanel.PlateEdge, stripOnRight: true,
+                isOpen ? Turquoise : RouteMapPanel.Plate, clickable: !isOpen, dimmed: false, _plateStyle);
         }
 
         /// <summary>Ekranın düğmede ve panel başlığında yazan adı.</summary>
