@@ -119,11 +119,11 @@ namespace Game.Tests.EditMode
         // ------------------------------------------------------------------ Asset değerleri eskisiyle aynı
 
         [Test]
-        public void TurretAsset_KeepsTheOldValues()
+        public void TurretAsset_HoldsTheGameValues()
         {
             ModuleDefinition turret = Load<ModuleDefinition>("TurretModuleDef");
-            Assert.That(Values(turret.Turret), Is.EqualTo(new[] { 7f, 30f, 0.45f, 60f }));
-            Assert.That(turret.ToSpec(4).TurretAmmo, Is.EqualTo(60));
+            Assert.That(Values(turret.Turret), Is.EqualTo(new[] { 7f, 30f, 0.45f, 25f }));
+            Assert.That(turret.ToSpec(4).TurretAmmo, Is.EqualTo(25));
         }
 
         [Test]
@@ -179,12 +179,13 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void EconomyAsset_KeepsTheOldValues()
+        public void EconomyAsset_HoldsTheGameValues()
         {
             EconomyRules economy = Load<EconomyDefinition>("Economy").ToRules();
             Assert.That(economy.SpecialtyBonusPercent, Is.EqualTo(25));
             Assert.That(economy.SpecialtyFactor, Is.EqualTo(1.25f));
-            Assert.That(economy.FallbackValuePerUnit, Is.EqualTo(30f));
+            Assert.That(economy.FallbackValuePerUnit, Is.EqualTo(15f));
+            Assert.That(economy.DeliveryPayPercent, Is.EqualTo(80));
         }
 
         [Test]
@@ -193,8 +194,8 @@ namespace Game.Tests.EditMode
             ShipFlightConfig config = Load<ShipFlightConfig>("DefaultShipFlightConfig");
             ShipFlightSpec spec = config.ToSpec();
             Assert.That(
-                new[] { spec.FuelBurnPerSecond, spec.BoostFuelMultiplier, spec.IdleFuelBurnPerSecond, spec.ReferenceMass, spec.MaxMassScale },
-                Is.EqualTo(new[] { 2.5f, 2f, 0.4f, 25f, 1.5f }));
+                new[] { spec.FuelBurnPerSecond, spec.BoostFuelMultiplier, spec.IdleFuelBurnPerSecond, spec.ReferenceMass, spec.MaxMassScale, spec.MassInfluence },
+                Is.EqualTo(new[] { 2.5f, 2f, 0.4f, 25f, 1.5f, 0.11f }));
             Assert.That(config.ToHullSpec(), Is.EqualTo(ModuleSpec.CreateHull()));
             Assert.That(
                 new[] { config.ToHullSpec().Mass, config.ToHullSpec().MaxIntegrity, config.ToHullSpec().FuelCapacity, config.ToHullSpec().Spacing },
@@ -761,6 +762,66 @@ namespace Game.Tests.EditMode
             }
 
             Assert.That(Income(1f), Is.EqualTo(Income(2f) * 4f).Within(0.1f));
+        }
+
+        private static float Cruise(in ShipFlightSpec spec, float mass, int thrusters)
+        {
+            ModuleSpec engine = Load<ModuleDefinition>("ThrusterModuleDef").ToSpec(1);
+            float thrust = 1f + (thrusters * engine.ExtraThrust / spec.MainThrust);
+            float top = 1f + (thrusters * engine.MaxSpeedBonus / spec.MaxSpeed);
+            float estimate = TravelEstimator.CruiseSpeed(in spec, mass, thrust, top);
+
+            // Rota tahmini gerçek uçuşla aynı hızı vermeli
+            var flight = new ShipFlightSimulation(spec, new ShipFlightState(default, default, East, 0f, 100000f, 100000f));
+            for (int i = 0; i < 1000; i++)
+            {
+                flight.Step(new ShipFlightInput(1f), Dt, mass, thrust, top);
+            }
+
+            Assert.That(flight.State.Speed, Is.EqualTo(estimate).Within(0.01f));
+            return estimate;
+        }
+
+        [Test]
+        public void HeaviestTrain_KeepsHalfTheSpeed_AndEveryThrusterHelps()
+        {
+            ShipFlightConfig config = Load<ShipFlightConfig>("DefaultShipFlightConfig");
+            ShipFlightSpec spec = config.ToSpec();
+            float hull = config.ToHullSpec().Mass;
+            float freight = Load<ModuleDefinition>("FreightModuleDef").ToSpec(1).Mass;
+            float engine = Load<ModuleDefinition>("ThrusterModuleDef").ToSpec(1).Mass;
+
+            float empty = Cruise(in spec, hull, 0);
+            float last = empty;
+            for (int wagons = 1; wagons <= 11; wagons++)
+            {
+                float speed = Cruise(in spec, hull + (wagons * freight), 0);
+                Assert.That(speed, Is.LessThan(last), "Her vagon biraz yavaşlatır.");
+                last = speed;
+            }
+
+            Assert.That(last, Is.GreaterThanOrEqualTo(empty * 0.5f));
+            float one = Cruise(in spec, hull + (10 * freight) + engine, 1);
+            float two = Cruise(in spec, hull + (9 * freight) + (2 * engine), 2);
+            Assert.That(one, Is.GreaterThan(last * 1.5f));
+            Assert.That(two, Is.GreaterThan(one * 1.25f));
+        }
+
+        [Test]
+        public void MassInfluence_CountsOnlyThatShareOfTheExtraWeight()
+        {
+            ShipFlightSpec Spec(float influence)
+                => new ShipFlightSpec(18f, 10f, 2.8f, 500f, 0.5f, referenceMass: 25f, massInfluence: influence);
+
+            Assert.That(Spec(1f).MassScale(100f), Is.EqualTo(0.25f));
+            Assert.That(new ShipFlightSpec(18f, 10f, 2.8f, 500f, 0.5f).MassScale(100f), Is.EqualTo(0.25f), "Verilmezse tam ağırlık.");
+            Assert.That(Spec(0f).MassScale(100f), Is.EqualTo(1f));
+            Assert.That(Spec(1f / 3f).MassScale(100f), Is.EqualTo(0.5f).Within(1e-5f));
+            Assert.That(Spec(0.1f).MassScale(25f), Is.EqualTo(1f));
+            Assert.That(Spec(0.1f).MassScale(20f), Is.EqualTo(1.25f), "Hafif tren kuralı değişmez.");
+            Assert.That(Spec(0.1f).MassScale(0f), Is.EqualTo(1f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Spec(-0.1f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Spec(1.1f));
         }
 
         [Test]

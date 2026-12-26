@@ -42,6 +42,9 @@ namespace Game.Simulation
         /// <summary>Hafif tren, referans kütleye göre en fazla bu kadar kat çevik olur.</summary>
         public readonly float MaxMassScale;
 
+        /// <summary>Referanstan ağır her kilonun hıza etki eden payı (0..1): 1 tam ağırlık, 0 ağırlık hiç yavaşlatmaz.</summary>
+        public readonly float MassInfluence;
+
         public ShipFlightSpec(
             float mainThrust,
             float reverseThrust,
@@ -53,7 +56,8 @@ namespace Game.Simulation
             float boostFuelMultiplier = 2f,
             float referenceMass = 25f,
             float idleFuelBurnPerSecond = 0.4f,
-            float maxMassScale = 1.5f)
+            float maxMassScale = 1.5f,
+            float massInfluence = 1f)
         {
             if (mainThrust <= 0f)
             {
@@ -110,6 +114,11 @@ namespace Game.Simulation
                 throw new ArgumentOutOfRangeException(nameof(maxMassScale), "Kütle çarpanı sınırı pozitif olmalıdır.");
             }
 
+            if (!(massInfluence >= 0f && massInfluence <= 1f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(massInfluence), "Ağırlık etkisi 0 ile 1 arasında olmalıdır.");
+            }
+
             MainThrust = mainThrust;
             ReverseThrust = reverseThrust;
             TurnSpeedRadians = turnSpeedRadians;
@@ -121,6 +130,22 @@ namespace Game.Simulation
             ReferenceMass = referenceMass;
             IdleFuelBurnPerSecond = idleFuelBurnPerSecond;
             MaxMassScale = maxMassScale;
+            MassInfluence = massInfluence;
+        }
+
+        /// <summary>
+        /// Trenin ağırlığına göre itki çarpanı: referans kütlede 1, ağırlaştıkça azalır, hafifte en çok
+        /// <see cref="MaxMassScale"/>. Uçuş ve rota tahmini aynı hesabı kullanır. Kütle verilmezse (0) 1. O(1), 0 GC.
+        /// </summary>
+        public float MassScale(float totalMass)
+        {
+            if (totalMass <= 0f)
+            {
+                return 1f;
+            }
+
+            float felt = totalMass > ReferenceMass ? ReferenceMass + ((totalMass - ReferenceMass) * MassInfluence) : totalMass;
+            return MathF.Min(MaxMassScale, ReferenceMass / felt);
         }
 
         /// <summary>Varsayılan başlangıç mekiği itici ve yakıt değerleri.</summary>

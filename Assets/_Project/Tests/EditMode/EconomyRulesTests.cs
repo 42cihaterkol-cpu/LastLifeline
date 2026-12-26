@@ -72,6 +72,28 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void DeliveryPay_ScalesMarketCargo_Bonus_AndVip()
+        {
+            var economy = new EconomyRules(150, 300, 60, 15, 40, 25, deliveryPayPercent: 80);
+            Assert.That(EconomyRules.Default.DeliveryPayPercent, Is.EqualTo(100));
+            Assert.That(StationContracts.GetReward(StationContracts.AlphaDock, ModuleKind.Freight, 450f, economy), Is.EqualTo(360f));
+            Assert.That(StationContracts.GetReward(StationContracts.VegaColony, ModuleKind.Passenger, 600f, economy), Is.EqualTo(600f), "%80 x 1,25 prim");
+
+            var market = new StationMarket(economy: economy);
+            market.Open(StationContracts.AlphaDock);
+            market.AddContract(
+                new StationContract("Cargo_FreightTools", StationContracts.CeresOutpost),
+                new CargoOffer(1, "Alet", 150f, 5f, requiredModuleKind: ModuleKind.Freight));
+            Assert.That(market.Board[0].Value, Is.EqualTo(120f));
+
+            market.SyncVip(
+                true, StationContracts.AlphaDock, StationContracts.CeresOutpost, "VIP", 1.5f,
+                new CargoOffer(StationMarket.VipOfferId, "Diplomat", 600f, 1.5f, 2, ModuleKind.Passenger));
+            Assert.That(market.GetRow(0).Value, Is.EqualTo(720f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new EconomyRules(150, 300, 60, 15, 40, 25, deliveryPayPercent: -1));
+        }
+
+        [Test]
         public void Scene_ReferencesTheAsset()
         {
             string scene = File.ReadAllText(ScenePath);

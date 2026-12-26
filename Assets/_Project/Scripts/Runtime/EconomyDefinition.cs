@@ -20,6 +20,8 @@ namespace Game.Runtime
         [SerializeField, Range(0, 100)] private int scrapRatePercent = ShipChain.ScrapRatePercent;
 
         [Header("Yük Ödemesi (tam ücretin yüzdesi)")]
+        [Tooltip("Pazardaki her yükün ve VIP'nin ücreti; yükün kendi değerinin yüzdesi. Bütün kazancı birden ayarlar.")]
+        [SerializeField, Range(0, 200)] private int deliveryPayPercent = 80;
         [Tooltip("Yük, hedefi olmayan istasyonda bırakılınca.")]
         [SerializeField, Range(0, 100)] private int wrongStationPercent = 40;
         [Tooltip("Biyo yük bozulunca.")]
@@ -27,16 +29,16 @@ namespace Game.Runtime
         [Tooltip("Vega yolcusu ve Helios biyo yükü bu kadar fazla öder (yüzde).")]
         [SerializeField, Range(0, 200)] private int specialtyBonusPercent = StationContracts.SpecialtyBonusPercent;
         [Tooltip("Değeri yazılmamış yükün (enkazdan gelen, başlangıç yükü) birim ücreti (kr).")]
-        [SerializeField, Min(0)] private int fallbackValuePerUnit = 30;
+        [SerializeField, Min(0)] private int fallbackValuePerUnit = 15;
 
         [Header("Hat Satın Alma (kr, alınma sırasıyla)")]
-        [SerializeField, Min(0)] private int firstTrackPrice = 400;
-        [SerializeField, Min(0)] private int secondTrackPrice = 700;
-        [SerializeField, Min(0)] private int thirdTrackPrice = 1000;
+        [SerializeField, Min(0)] private int firstTrackPrice = 800;
+        [SerializeField, Min(0)] private int secondTrackPrice = 1200;
+        [SerializeField, Min(0)] private int thirdTrackPrice = 1600;
 
         /// <summary>Değerleri simülasyonun okuduğu değişmez kurallara çevirir; oyun açılırken bir kez çağrılır. O(1).</summary>
         public EconomyRules ToRules() => new EconomyRules(
             repairKitPrice, rewindPrice, sellRatePercent, scrapRatePercent, wrongStationPercent, spoiledCargoPercent,
-            firstTrackPrice, secondTrackPrice, thirdTrackPrice, specialtyBonusPercent, fallbackValuePerUnit);
+            firstTrackPrice, secondTrackPrice, thirdTrackPrice, specialtyBonusPercent, fallbackValuePerUnit, deliveryPayPercent);
     }
 }

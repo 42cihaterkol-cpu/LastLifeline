@@ -23,6 +23,7 @@ MonoBehaviour:
   idleFuelBurnPerSecond: 0.4
   referenceMass: 25
   maxMassScale: 1.5
+  massInfluence: 0.11
   hullMass: 25
   hullIntegrity: 200
   hullFuelCapacity: 100

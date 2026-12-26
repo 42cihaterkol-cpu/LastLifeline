@@ -94,7 +94,7 @@ namespace Game.Simulation
         /// Simülasyonu sabit koridor ekseni boyunca <paramref name="deltaTime"/> kadar ilerletir. O(1), 0 GC.
         /// <para>
         /// <paramref name="input"/> içindeki <c>Turn</c> değeri koridor kilitli hareket kuralı gereği yoksayılır.
-        /// <paramref name="totalMass"/> pozitif verilirse ivmelenme ve frenleme <c>ReferenceMass / totalMass</c> ile ölçeklenir.
+        /// <paramref name="totalMass"/> pozitif verilirse ivmelenme ve frenleme <see cref="ShipFlightSpec.MassScale"/> ile ölçeklenir.
         /// <paramref name="thrustMultiplier"/>, <paramref name="maxSpeedMultiplier"/> ve <paramref name="fuelBurnMultiplier"/>
         /// bağlı <see cref="ModuleKind.Thruster"/> vagonlarının katkısını uygular; rölanti/bekleme sırasında
         /// <see cref="ShipFlightSpec.IdleFuelBurnPerSecond"/> tüketilir.
@@ -148,9 +148,7 @@ namespace Game.Simulation
             float corridorSpeed = (_state.Velocity.X * axisX) + (_state.Velocity.Z * axisZ);
 
             // 2. Kütle ölçekleme (ağır Freight vagonları hızlanma ve fren mesafesini artırır)
-            float massScale = totalMass > 0f
-                ? MathF.Min(_spec.MaxMassScale, _spec.ReferenceMass / totalMass)
-                : 1f;
+            float massScale = _spec.MassScale(totalMass);
 
             // 3. Gaz / Fren, Thruster çarpanları ve rölanti/itki yakıt tüketimi
             float fuel = _state.Fuel;

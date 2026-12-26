@@ -133,7 +133,7 @@ namespace Game.Simulation
 
             if (shouldShow)
             {
-                Board.TryAddOffer(CreateOffer(VipOfferId, in cargo, vipName, cargo.Value * rewardFactor, destinationNodeId));
+                Board.TryAddOffer(CreateOffer(VipOfferId, in cargo, vipName, cargo.Value * _economy.DeliveryPayPercent / 100f * rewardFactor, destinationNodeId));
                 if (_enqueueVip != null)
                 {
                     _tickets[VipOfferId - 1] = _enqueueVip(VipOfferId);

@@ -459,7 +459,7 @@ namespace Game.Tests.EditMode
             var asset = AssetDatabase.LoadAssetAtPath<EconomyDefinition>("Assets/_Project/Data/Economy.asset");
             Assert.That(asset != null, Is.True);
             EconomyRules rules = asset.ToRules();
-            Assert.That(new[] { rules.TrackPrice(0), rules.TrackPrice(1), rules.TrackPrice(2) }, Is.EqualTo(new[] { 400, 700, 1000 }));
+            Assert.That(new[] { rules.TrackPrice(0), rules.TrackPrice(1), rules.TrackPrice(2) }, Is.EqualTo(new[] { 800, 1200, 1600 }));
         }
 
         [Test]

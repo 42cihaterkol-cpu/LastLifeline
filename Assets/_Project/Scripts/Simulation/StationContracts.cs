@@ -115,10 +115,12 @@ namespace Game.Simulation
                 || (originNodeId == HeliosBioLab && kind == ModuleKind.BioCargo);
         }
 
-        /// <summary>Prim dahil teslim ücreti. O(1), 0 GC.</summary>
+        /// <summary>Teslim ücreti: taban değerin <see cref="EconomyRules.DeliveryPayPercent"/> kadarı, primliyse prim eklenir. O(1), 0 GC.</summary>
         public static float GetReward(int originNodeId, ModuleKind kind, float baseValue, EconomyRules economy = null)
         {
-            return HasSpecialtyBonus(originNodeId, kind) ? baseValue * (economy ?? EconomyRules.Default).SpecialtyFactor : baseValue;
+            economy ??= EconomyRules.Default;
+            float pay = baseValue * economy.DeliveryPayPercent / 100f;
+            return HasSpecialtyBonus(originNodeId, kind) ? pay * economy.SpecialtyFactor : pay;
         }
     }
 }

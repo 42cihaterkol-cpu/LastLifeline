@@ -13,7 +13,7 @@ namespace Game.Runtime
     {
         [Header("Başlangıç")]
         [SerializeField, Range(ReputationModel.MinReputation, ReputationModel.MaxReputation)] private float startingReputation = 100f;
-        [SerializeField, Min(0)] private int startingCredits = CreditWallet.DefaultStartingCredits;
+        [SerializeField, Min(0)] private int startingCredits = 500;
 
         [Header("Kazanma Hedefi")]
         [Tooltip("En az bir teslimat yapılması gereken farklı istasyon sayısı.")]

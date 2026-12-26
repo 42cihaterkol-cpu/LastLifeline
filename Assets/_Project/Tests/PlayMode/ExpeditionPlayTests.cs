@@ -25,6 +25,7 @@ namespace Game.Tests.PlayMode
             Assert.That(Hud.Tracks.StateOf(StationContracts.KeplerRefinery), Is.EqualTo(TrackState.Locked));
             Assert.That(Hud.Tracks.StateOf(StationContracts.VegaColony), Is.EqualTo(TrackState.Locked));
 
+            Hud.Wallet.Earn(Hud.Tracks.NextPrice); // başlangıç parası ilk hatta yetmez
             int credits = Hud.Credits;
             int price = Hud.Tracks.NextPrice;
             Assert.That(Hud.BuyTrack(Helios), Is.EqualTo(TrackPurchaseResult.Success));

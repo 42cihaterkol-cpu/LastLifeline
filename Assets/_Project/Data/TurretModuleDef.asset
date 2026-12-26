@@ -26,11 +26,11 @@ MonoBehaviour:
   spareParts: 0
   cryoExplosionSplashDamage: 35
   criticalCountdownSeconds: 15
-  basePrice: 350
+  basePrice: 500
   spacing: 2.5
   turret:
     Range: 7
     Damage: 30
     FireInterval: 0.45
-    Ammo: 60
+    Ammo: 25
   prefab: {fileID: 4573265008204481476, guid: 40c5a9b6a42b696418ec8dc15e3843fe, type: 3}

@@ -18,8 +18,9 @@ MonoBehaviour:
   scrapRatePercent: 15
   wrongStationPercent: 40
   spoiledCargoPercent: 25
+  deliveryPayPercent: 80
   specialtyBonusPercent: 25
-  fallbackValuePerUnit: 30
-  firstTrackPrice: 400
-  secondTrackPrice: 700
-  thirdTrackPrice: 1000
+  fallbackValuePerUnit: 15
+  firstTrackPrice: 800
+  secondTrackPrice: 1200
+  thirdTrackPrice: 1600

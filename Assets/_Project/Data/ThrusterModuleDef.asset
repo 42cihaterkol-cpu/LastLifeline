@@ -26,6 +26,6 @@ MonoBehaviour:
   spareParts: 0
   cryoExplosionSplashDamage: 0
   criticalCountdownSeconds: 0
-  basePrice: 400
+  basePrice: 600
   spacing: 2.5
   prefab: {fileID: 7926985408254422544, guid: b2000004c8a34d6e9a1f5c2b8e0d4b04, type: 3}

@@ -94,7 +94,7 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void Assets_GiveSamePrices_AsTheOldList()
+        public void Assets_GiveTheGamePrices()
         {
             string[] files = { "CargoModuleDef", "PassengerModuleDef", "FreightModuleDef", "TurretModuleDef", "FuelCryoModuleDef", "ThrusterModuleDef" };
             var wagons = new ModuleDefinition[files.Length];
@@ -104,6 +104,8 @@ namespace Game.Tests.EditMode
                 Assert.That(wagons[i] != null, Is.True, files[i] + " bulunamadı");
             }
 
+            // Sıra ModuleKind: kokpit, biyo, yolcu, yük, taret, yakıt, itici
+            int[] expected = { 0, 450, 400, 350, 500, 450, 600 };
             StationPrices[] prices = StationDefinition.BuildPrices(LoadStations(), wagons);
             for (int station = 1; station <= StationContracts.StationCount; station++)
             {
@@ -111,9 +113,8 @@ namespace Game.Tests.EditMode
                 Assert.That(prices[station].RepairPricePerModule, Is.EqualTo(StationPriceList.BaseRepairPricePerModule));
                 for (int kind = 0; kind < StationPrices.KindCount; kind++)
                 {
-                    StationPriceList.TryGetBaseValue((ModuleKind)kind, out int expected);
                     prices[station].TryGetBaseValue((ModuleKind)kind, out int actual);
-                    Assert.That(actual, Is.EqualTo(expected));
+                    Assert.That(actual, Is.EqualTo(expected[kind]));
                 }
             }
         }

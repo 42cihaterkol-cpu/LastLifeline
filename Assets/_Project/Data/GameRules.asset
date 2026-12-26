@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: GameRules
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.GameRulesDefinition
   startingReputation: 100
-  startingCredits: 1000
+  startingCredits: 500
   goalStations: 6
   goalEarnings: 5000
   unitsPerMapUnit: 22
