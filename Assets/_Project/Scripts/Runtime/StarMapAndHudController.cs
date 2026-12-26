@@ -1,4 +1,3 @@
-using System.Text;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
@@ -23,7 +22,7 @@ namespace Game.Runtime
     }
 
     /// <summary>
-    /// Yıldız Haritası rota planlayıcısını, istasyon kenetlenme kilidini (<c>IsDocked</c>), seferde yakıt
+    /// Yıldız Haritası'ndaki tıklamaları (çizimi <see cref="RouteMapPanel"/> yapar), istasyon kenetlenme kilidini (<c>IsDocked</c>), seferde yakıt
     /// bitince çağrılan yakıt tankerini, önceden ayrılmış sabit boyutlu <b>Parçalı Vagon Telemetri
     /// Çubuğunu</b> ve enkaz açığa çıkarma (<c>InspectDerelictsOnDock</c>) bildirimlerini yöneten ince HUD/UI köprüsü.
     /// Katman: <c>Game.Runtime</c>.
@@ -86,13 +85,11 @@ namespace Game.Runtime
         private string[][] _voyageTexts;
 
         private RouteMapView _mapView;
+        private RouteMapTexts _mapTexts;
+        private RouteMapPanel _mapPanel;
+        private readonly RouteConfirm _routeConfirm = new RouteConfirm();
         private RouteDraft _draft;
-        private readonly int[] _tourBuffer = new int[RouteDraft.MaxTourEdges];
-        private readonly string[] _mapOrder = { "", "", "", "", "", "" };
         private bool _mapDirty = true;
-        private string _mapRouteText = string.Empty;
-        private string _mapFuelText = string.Empty;
-        private string _mapPreviewText = string.Empty;
         private RoutePlanner _planner;
         private RouteAdvisor _advisor;
         private WorldEvents _worldEvents;
@@ -102,35 +99,11 @@ namespace Game.Runtime
         private HudTexts _hudTexts;
         private FlightHudScreen _flightHud;
         private SystemAlerts _systemAlerts;
-        private readonly int[] _hopCounts = new int[RouteMapView.StationCount];
-        private string _suggestionText = string.Empty;
-        private string _suggestionButtonText = SuggestLabel;
-        private const string SuggestLabel = "Önerilen Rota";
         private bool _destinationShown;
-        private readonly string[] _mapInfo = { "", "", "", "" };
-        private GUIStyle _mapLabelStyle;
-        private GUIStyle _mapTitleStyle;
-        private GUIStyle _mapTextStyle;
-        private GUIStyle _mapButtonStyle;
-        private readonly GUIContent _mapContent = new GUIContent();
-        private readonly string[] _mapStationLabels = new string[RouteMapView.StationCount];
-        private readonly string[] _mapCargoLabels = new string[RouteMapView.StationCount];
-        private readonly float[] _mapCargoValues = new float[RouteMapView.StationCount];
-        private readonly int[] _mapCargoWagons = new int[RouteMapView.StationCount];
-        private int _mapCargoHash;
-        private int _confirmedRouteHash;
-        private bool _routeTooLong;
-        private float _confirmCloseAt;
-        private string _confirmText = string.Empty;
-        private const float ConfirmCloseDelay = 1.5f;
         private const int StartStation = StationContracts.AlphaDock;
         private const string ExpeditionHint = "Rota keşfedilmemiş istasyonda bitiyor; önce oraya var, sonra devam et.";
         private const string DepartHint = "D / W ile yola çık.";
-        private static readonly string[] InfoTitles = { "İstasyon", "Mesafe", "Risk", "Süre" };
-        private static readonly Color MapPlate = new Color(0.12f, 0.365f, 0.45f, 1f);
-        private static readonly Color MapPlateEdge = new Color(0.47f, 0.67f, 0.71f, 1f);
         private AudioFeedback _audio;
-        private readonly StringBuilder _hudBuilder = new StringBuilder(320);
 
         /// <summary>Oyunun asset'teki genel kuralları. O(1).</summary>
         public GameRulesDefinition Rules => rules;
@@ -257,6 +230,10 @@ namespace Game.Runtime
             _station = new GameObject("StationBackdrop").AddComponent<StationBackdrop>();
             _mapView = new GameObject("RouteMapView").AddComponent<RouteMapView>();
             _mapView.Initialize(_starMap);
+            _mapTexts = new RouteMapTexts(
+                _starMap, _routePlan, _draft, _tracks, _planner, _advisor, _worldEvents, _reputationModel, Economy, EstimateFuel, ShowerPercent);
+            _mapPanel = new RouteMapPanel(
+                _mapView, _mapTexts, _trackPanel, _telegraphBanner, _starMap, _routePlan, _draft, _tracks, _worldEvents);
             _history.HistoryChanged += MarkMapDirty;
             if (radioFeed == null)
             {
@@ -724,9 +701,9 @@ namespace Game.Runtime
                 return;
             }
 
-            EnsureMapStyles();
-            _flightHud.EnsureStyles(_mapTextStyle, _mapButtonStyle);
-            _menuWindow.EnsureStyles(_mapTitleStyle, _mapTextStyle, _mapButtonStyle);
+            _mapPanel.EnsureStyles();
+            _flightHud.EnsureStyles(_mapPanel.TextStyle, _mapPanel.ButtonStyle);
+            _menuWindow.EnsureStyles(_mapPanel.TitleStyle, _mapPanel.TextStyle, _mapPanel.ButtonStyle);
             GameScreen current = _screenStack.TryPeek(out GameScreen top) ? top : GameScreen.FlightHud;
 
             DrawFlightHud(current);
@@ -745,7 +722,7 @@ namespace Game.Runtime
 
             if (current == GameScreen.StarMapEditor && _routePlan.IsDocked)
             {
-                DrawRouteMapOverlay();
+                DrawRouteMap();
             }
             else if (current == GameScreen.PauseMenu)
             {
@@ -1242,19 +1219,114 @@ namespace Game.Runtime
                 return;
             }
 
-            _confirmedRouteHash = 0;
-            _confirmCloseAt = 0f;
-            if (ReferenceEquals(_statusNotice, DepartHint))
-            {
-                _statusNotice = string.Empty;
-            }
-
+            CancelRouteConfirm();
             _advisor.Forget();
-            _suggestionButtonText = SuggestLabel;
+            _mapTexts.ForgetSuggestion();
             _topWarningTimer = 0f;
 
             _draft.Clear();
             _mapDirty = true;
+        }
+
+        /// <summary>Harita yazılarını ve hatlarını yalnızca bir şey değiştiğinde yeniler; depoya sığmayan rotanın onayı kalkar.</summary>
+        private void RefreshRouteMap()
+        {
+            _mapDirty = false;
+            _mapPanel.RefreshModel();
+            _mapTexts.Refresh(
+                shipController != null ? shipController.CurrentState.Fuel : 0f,
+                shipController != null ? shipController.CurrentState.MaxFuel : 0f);
+            if (_mapTexts.IsRouteTooLong && _routeConfirm.IsConfirmed)
+            {
+                CancelRouteConfirm();
+            }
+        }
+
+        /// <summary>Haritayı çizer ve basılan düğmenin işini yapar. Yazılar değişmedikçe 0 GC.</summary>
+        private void DrawRouteMap()
+        {
+            ShipChain chain = chainController != null ? chainController.Chain : null;
+            _mapTexts.RefreshCargo(chain);
+            bool isWarning = _topWarningTimer > 0f;
+            var state = new RouteMapState
+            {
+                Credits = Credits,
+                CanRedo = _history.CanRedo,
+                IsConfirmed = _routeConfirm.IsConfirmed,
+                IsWarning = isWarning,
+                Notice = isWarning ? _topWarningMessage : StatusNotice(),
+                RepairMessage = chainController != null ? chainController.LastRepairMessage : null,
+                StormText = StormText,
+                StormSeconds = SecondsText(_worldEvents.StormSecondsLeft),
+            };
+
+            switch (_mapPanel.Draw(in state, out int stationToBuy))
+            {
+                case RouteMapAction.BuyTrack:
+                    BuyTrack(stationToBuy);
+                    break;
+                case RouteMapAction.Confirm:
+                    _audio?.Play(SfxKind.Click);
+                    ConfirmRoute();
+                    break;
+                case RouteMapAction.Back:
+                    _screenStack.TryPop(out _);
+                    break;
+                case RouteMapAction.Redo:
+                    _history.Redo();
+                    break;
+                case RouteMapAction.RemoveLastStop:
+                    _history.Do(new RemoveLastStopCommand(_routePlan));
+                    break;
+                case RouteMapAction.Clear:
+                    ClearRoute();
+                    break;
+                case RouteMapAction.Suggest:
+                    SuggestRoute();
+                    break;
+            }
+        }
+
+        /// <summary>Planlı rotayı onaylar; yalnızca bilgilendirir, kalkış kurallarını etkilemez. O(n).</summary>
+        private void ConfirmRoute()
+        {
+            _mapTexts.ShowConfirmation();
+            _routeConfirm.Confirm(_routePlan, Time.unscaledTime);
+            _topWarningTimer = 0f;
+        }
+
+        private void CancelRouteConfirm()
+        {
+            _routeConfirm.Cancel();
+            ClearDepartHint();
+        }
+
+        private void ClearDepartHint()
+        {
+            if (ReferenceEquals(_statusNotice, DepartHint))
+            {
+                _statusNotice = string.Empty;
+            }
+        }
+
+        /// <summary>Rota değişince onayı sıfırlar; süre dolunca haritayı kapatır. O(n), 0 GC.</summary>
+        private void TickRouteConfirm()
+        {
+            bool mapOnTop = _screenStack.TryPeek(out GameScreen top) && top == GameScreen.StarMapEditor;
+            switch (_routeConfirm.Tick(_routePlan, mapOnTop, Time.unscaledTime))
+            {
+                case RouteConfirmStep.Cancelled:
+                    ClearDepartHint();
+                    break;
+                case RouteConfirmStep.Finished:
+                    if (mapOnTop)
+                    {
+                        _screenStack.TryPop(out _);
+                    }
+
+                    _statusNotice = DepartHint;
+                    break;
+            }
         }
 
         private void UndoRouteEdit()
@@ -1293,14 +1365,7 @@ namespace Game.Runtime
                     return;
             }
 
-            RouteSuggestion suggestion = _advisor.Suggestion;
-            _suggestionText = _advisor.IsForCargo
-                ? $"Öneri {_advisor.Rank + 1}/{_advisor.Count}: net +{suggestion.NetProfit:F0} kr "
-                    + $"(teslimat {suggestion.Income:F0}, yakıt -{suggestion.FuelCost:F0}), yaklaşık {suggestion.Seconds:F0} sn. "
-                    + "Hasar hesaba katılmaz."
-                : $"Boş sefer önerisi {_advisor.Rank + 1}/{_advisor.Count}: yakıt ~{suggestion.FuelCost:F0} kr, "
-                    + $"yaklaşık {suggestion.Seconds:F0} sn.";
-            _suggestionButtonText = _advisor.Count > 1 ? "Sonraki Öneri" : SuggestLabel;
+            _mapTexts.ShowSuggestion();
             _topWarningTimer = 0f;
             _mapDirty = true;
         }
@@ -1338,264 +1403,6 @@ namespace Game.Runtime
             _mapDirty = true;
         }
 
-        /// <summary>Halkaları, hatları ve harita metinlerini yalnızca bir şey değiştiğinde yeniler.</summary>
-        private void RefreshRouteMap()
-        {
-            _mapDirty = false;
-
-            for (int i = 0; i < RouteMapView.StationCount; i++)
-            {
-                _mapOrder[i] = string.Empty;
-                _mapView.SetStationRing(i, false);
-                _mapView.SetStationVisible(i, _tracks.CanVisit(i + 1));
-                for (int j = i + 1; j < RouteMapView.StationCount; j++)
-                {
-                    _mapView.SetLane(i, j, false, _tracks.HasLine(i + 1, j + 1));
-                }
-            }
-
-            _mapView.SetCurrentStation(_routePlan.StartNodeId - 1);
-
-            _hudBuilder.Clear();
-            _hudBuilder.Append("Rota: ");
-            float longestLeg = 0f;
-            float totalFuel = 0f;
-            float firstFuel = 0f;
-            float totalSeconds = 0f;
-            int plannedShowers = 0;
-            bool plannedStorm = false;
-            for (int i = 0; i < _routePlan.StopCount; i++)
-            {
-                int stop = _routePlan.GetStopAt(i);
-                _hudBuilder.Append(GetStationName(stop));
-                if (i > 0 && _draft.Count == 0)
-                {
-                    AddOrderNumber(stop, i);
-                }
-
-                if (i < _routePlan.EdgeCount && _starMap.TryGetEdge(_routePlan.GetEdgeIdAt(i), out RouteEdge leg))
-                {
-                    _hudBuilder.Append(leg.Kind == RouteEdgeKind.Shortcut ? " =[KESTİRME]=> " : " -> ");
-                    _mapView.SetLane(leg.FromNodeId - 1, leg.ToNodeId - 1, true);
-                    float fuel = EstimateFuel(leg.Distance, out float legSeconds);
-                    totalFuel += fuel;
-                    totalSeconds += legSeconds;
-                    plannedShowers += leg.Kind == RouteEdgeKind.Shortcut ? 1 : 0;
-                    plannedStorm |= _worldEvents.IsStormLine(leg.FromNodeId, leg.ToNodeId);
-                    longestLeg = Mathf.Max(longestLeg, fuel);
-                    if (i == 0)
-                    {
-                        firstFuel = fuel;
-                    }
-                }
-            }
-
-            _hudBuilder.Append("   (").Append(_routePlan.CalculateTotalDistance().ToString("F0")).Append(" birim)");
-            _mapRouteText = _hudBuilder.ToString();
-
-            float tank = shipController != null ? shipController.CurrentState.Fuel : 0f;
-            float capacity = shipController != null ? shipController.CurrentState.MaxFuel : 0f;
-            RouteFuelVerdict fuelVerdict = RouteAdvisor.CheckFuel(longestLeg, firstFuel, totalFuel, tank, capacity);
-            _routeTooLong = _routePlan.EdgeCount > 0 && fuelVerdict == RouteFuelVerdict.LegTooLong;
-            if (_routeTooLong && _confirmedRouteHash != 0)
-            {
-                _confirmedRouteHash = 0;
-                _confirmCloseAt = 0f;
-                if (ReferenceEquals(_statusNotice, DepartHint))
-                {
-                    _statusNotice = string.Empty;
-                }
-            }
-
-            if (_routePlan.EdgeCount == 0)
-            {
-                _mapFuelText = $"Depo: {tank:F0}/{capacity:F0} yakıt. İstasyonları sırayla tıkla, sonra Güvenli veya Kestirme.";
-            }
-            else
-            {
-                string verdict = fuelVerdict switch
-                {
-                    RouteFuelVerdict.LegTooLong =>
-                        "<color=#FF6060>Bir etap depoya sığmıyor: yakıt vagonu ekle veya rotayı değiştir.</color>",
-                    RouteFuelVerdict.NotEnoughForFirstLeg => "<color=#FF6060>YETMEZ: T ile yakıt al.</color>",
-                    RouteFuelVerdict.RefuelOnTheWay => "<color=#FFA050>İlk etap yeter; yolda ikmal gerekecek.</color>",
-                    _ => "<color=#40F0C0>Yakıt tüm rotaya yeter.</color>",
-                };
-                _mapFuelText = $"Depo: {tank:F0}/{capacity:F0} | İlk etap: ~{firstFuel:F0} | Tüm rota: ~{totalFuel:F0} | {verdict}";
-            }
-
-            _mapInfo[0] = "Seç...";
-            _mapInfo[1] = _mapInfo[2] = _mapInfo[3] = "-";
-            _mapPreviewText = string.Empty;
-
-            if (_draft.Count == 0)
-            {
-                if (_routePlan.EdgeCount > 0)
-                {
-                    _mapInfo[0] = $"{_routePlan.EdgeCount} durak";
-                    _mapInfo[1] = $"{_routePlan.CalculateTotalDistance():F0}";
-                    _mapInfo[2] = plannedStorm
-                        ? $"<color=#FF7A1F>Fırtına: yağmur riski %{ShowerPercent(plannedShowers > 0, true)}</color>"
-                        : plannedShowers > 0
-                            ? $"<color=#FF6060>Yağmur riski %{ShowerPercent(true)}</color>"
-                            : $"<color=#40F0C0>Yağmur riski %{ShowerPercent(false)}</color>";
-                    _mapInfo[3] = $"{totalSeconds:F0}s";
-                }
-
-                bool suggested = _advisor.IsShown;
-                string stormNote = plannedStorm ? "<color=#FF7A1F>Rota fırtınalı hattan geçiyor.</color>" : string.Empty;
-                _mapPreviewText = !suggested ? stormNote : plannedStorm ? _suggestionText + " " + stormNote : _suggestionText;
-                if (!suggested)
-                {
-                    _suggestionButtonText = SuggestLabel;
-                }
-
-                RefreshStationLabels();
-                return;
-            }
-
-            _suggestionButtonText = SuggestLabel;
-            for (int i = 0; i < _draft.Count; i++)
-            {
-                AddOrderNumber(_draft[i], i + 1);
-                _mapView.SetStationRing(_draft[i] - 1, true);
-            }
-
-            PreviewTour(RouteEdgeKind.Safe, out float safeDistance, out float safeFuel, out float safeSeconds, out _, out bool safeStorm);
-            PreviewTour(RouteEdgeKind.Shortcut, out float quickDistance, out float quickFuel, out float quickSeconds, out int showers, out bool quickStorm);
-
-            _mapInfo[0] = _draft.Count == 1
-                ? GetStationName(_draft[0])
-                : $"{_draft.Count} durak";
-            _mapInfo[1] = $"<color=#40F0C0>{safeDistance:F0}</color> / <color=#FF6060>{quickDistance:F0}</color>";
-            _mapInfo[2] = $"<color=#40F0C0>Risk %{ShowerPercent(false, safeStorm)}</color> / <color=#FF6060>%{ShowerPercent(showers > 0, quickStorm)}</color>";
-            _mapInfo[3] = $"<color=#40F0C0>{safeSeconds:F0}s</color> / <color=#FF6060>{quickSeconds:F0}s</color>";
-
-            _hudBuilder.Clear();
-            _hudBuilder.Append("Seçim: ");
-            for (int i = 0; i < _draft.Count; i++)
-            {
-                _hudBuilder.Append(i + 1).Append(". ").Append(GetStationName(_draft[i])).Append("  ");
-            }
-
-            _hudBuilder.Append("| Yakıt: Güvenli ~").Append(safeFuel.ToString("F0"))
-                .Append(" / Kestirme: ~").Append(quickFuel.ToString("F0"));
-            _mapPreviewText = _hudBuilder.ToString();
-            RefreshStationLabels();
-        }
-
-        /// <summary>
-        /// İstasyon adını, ziyaret sırasını ve güvenli hatlarla kaç durak uzakta olduğunu yazar; kilitlinin adı görünmez.
-        /// O(V + E).
-        /// </summary>
-        private void RefreshStationLabels()
-        {
-            _planner.ComputeHops(_routePlan.StartNodeId, _hopCounts);
-            for (int i = 0; i < RouteMapView.StationCount; i++)
-            {
-                TrackState state = _tracks.StateOf(i + 1);
-                if (state == TrackState.Locked)
-                {
-                    _mapStationLabels[i] = string.Empty;
-                    continue;
-                }
-
-                string label = _mapOrder[i].Length == 0 ? GetStationName(i + 1) : $"[{_mapOrder[i]}] {GetStationName(i + 1)}";
-                label = _hopCounts[i] > 0 ? $"{label} ({_hopCounts[i]} durak)" : label;
-                _mapStationLabels[i] = state == TrackState.Connected ? label + " - keşfedilmedi" : label;
-            }
-        }
-
-        /// <summary>Planlı rotayı onaylar; yalnızca bilgilendirir, kalkış kurallarını etkilemez. O(n).</summary>
-        private void ConfirmRoute()
-        {
-            _hudBuilder.Clear();
-            _hudBuilder.Append("Güzergâh onaylandı: ");
-            for (int i = 0; i < _routePlan.StopCount; i++)
-            {
-                if (i > 0)
-                {
-                    _hudBuilder.Append("  ->  ").Append(i).Append(". ");
-                }
-
-                _hudBuilder.Append(GetStationName(_routePlan.GetStopAt(i)));
-            }
-
-            _confirmText = _hudBuilder.ToString();
-            _confirmedRouteHash = RouteAdvisor.HashOf(_routePlan);
-            _confirmCloseAt = Time.unscaledTime + ConfirmCloseDelay;
-            _topWarningTimer = 0f;
-        }
-
-        /// <summary>Rota değişince onayı sıfırlar; süre dolunca haritayı kapatır. O(n), 0 GC.</summary>
-        private void TickRouteConfirm()
-        {
-            if (_confirmedRouteHash == 0)
-            {
-                return;
-            }
-
-            if (RouteAdvisor.HashOf(_routePlan) != _confirmedRouteHash)
-            {
-                _confirmedRouteHash = 0;
-                _confirmCloseAt = 0f;
-                if (ReferenceEquals(_statusNotice, DepartHint))
-                {
-                    _statusNotice = string.Empty;
-                }
-
-                return;
-            }
-
-            if (_confirmCloseAt <= 0f)
-            {
-                return;
-            }
-
-            bool mapOnTop = _screenStack.TryPeek(out GameScreen top) && top == GameScreen.StarMapEditor;
-            if (mapOnTop && Time.unscaledTime < _confirmCloseAt)
-            {
-                return;
-            }
-
-            if (mapOnTop)
-            {
-                _screenStack.TryPop(out _);
-            }
-
-            _confirmCloseAt = 0f;
-            _statusNotice = DepartHint;
-        }
-
-        private void PreviewTour(RouteEdgeKind kind, out float distance, out float fuel, out float seconds, out int showers, out bool storm)
-        {
-            distance = 0f;
-            fuel = 0f;
-            seconds = 0f;
-            showers = 0;
-            storm = false;
-
-            int count = _draft.BuildTour(kind, _tourBuffer);
-            for (int i = 0; i < count; i++)
-            {
-                if (_starMap.TryGetEdge(_tourBuffer[i], out RouteEdge step))
-                {
-                    distance += step.Distance;
-                    fuel += EstimateFuel(step.Distance, out float stepSeconds);
-                    seconds += stepSeconds;
-                    showers += step.Kind == RouteEdgeKind.Shortcut ? 1 : 0;
-                    storm |= _worldEvents.IsStormLine(step.FromNodeId, step.ToNodeId);
-                    _mapView.SetLane(step.FromNodeId - 1, step.ToNodeId - 1, true);
-                }
-            }
-        }
-
-        private void AddOrderNumber(int nodeId, int number)
-        {
-            int index = nodeId - 1;
-            _mapOrder[index] = _mapOrder[index].Length == 0 ? number.ToString() : _mapOrder[index] + ", " + number;
-        }
-
         private int ShowerPercent(bool shortcut, bool storm = false)
         {
             if (defenseController == null)
@@ -1617,188 +1424,6 @@ namespace Game.Runtime
             return shipController != null ? shipController.EstimateFuel(distance, out seconds) : 0f;
         }
 
-        private void DrawRouteMapOverlay()
-        {
-            EnsureMapStyles();
-            DrawStormLine();
-            DrawStationLabels();
-
-            float scale = Mathf.Min(Screen.height / 1080f, Screen.width / 1280f);
-            Matrix4x4 oldMatrix = GUI.matrix;
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
-
-            if (_worldEvents.Storm != StormPhase.None)
-            {
-                const float Width = TelegraphBanner.EventWidth;
-                _telegraphBanner.DrawEvent(new Rect(((Screen.width / scale) - Width) * 0.5f, 14f, Width, 32f),
-                    StormText, SecondsText(_worldEvents.StormSecondsLeft), StormOrange);
-            }
-
-            DrawRouteInfoPanel(scale);
-            DrawConfirmButton(scale);
-            DrawRouteBottomPanel(Screen.width / scale, Screen.height / scale);
-
-            GUI.matrix = oldMatrix;
-        }
-
-        private void EnsureMapStyles()
-        {
-            if (_mapLabelStyle == null)
-            {
-                _mapLabelStyle = new GUIStyle(GUI.skin.label)
-                {
-                    richText = true, wordWrap = false, alignment = TextAnchor.MiddleCenter
-                };
-                _mapTextStyle = new GUIStyle(GUI.skin.label)
-                {
-                    richText = true, wordWrap = true, fontSize = 20, alignment = TextAnchor.UpperLeft,
-                    padding = new RectOffset(0, 0, 0, 0)
-                };
-                _mapTextStyle.normal.textColor = Color.white;
-                _mapTextStyle.hover.textColor = Color.white;
-                _mapTitleStyle = new GUIStyle(_mapTextStyle) { fontSize = 26, fontStyle = FontStyle.Bold, wordWrap = false };
-                _mapButtonStyle = new GUIStyle(_mapTextStyle)
-                {
-                    fontSize = 18, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter
-                };
-            }
-
-            _mapLabelStyle.fontSize = Mathf.Max(11, Screen.height / 52);
-        }
-
-        /// <summary>İstasyonlara giden yükün özetini yalnızca yük değişince yeniler. O(n); değişiklik yoksa 0 GC.</summary>
-        private void RefreshCargoLabels()
-        {
-            ShipChain chain = chainController != null ? chainController.Chain : null;
-            int hash = 17;
-            if (chain != null)
-            {
-                for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
-                {
-                    TripEconomy.EstimateWagon(in n.Value, out float current, out _, Economy);
-                    hash = unchecked((((hash * 31) + n.Value.CargoDestinationId) * 31) + Mathf.RoundToInt(current) + (n.Value.HasPayload ? 1 : 0));
-                }
-            }
-
-            if (hash == _mapCargoHash)
-            {
-                return;
-            }
-
-            _mapCargoHash = hash;
-            System.Array.Clear(_mapCargoValues, 0, _mapCargoValues.Length);
-            System.Array.Clear(_mapCargoWagons, 0, _mapCargoWagons.Length);
-            if (chain != null)
-            {
-                for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
-                {
-                    int index = n.Value.CargoDestinationId - 1;
-                    if (n.Value.HasPayload && index >= 0 && index < RouteMapView.StationCount)
-                    {
-                        TripEconomy.EstimateWagon(in n.Value, out float current, out _, Economy);
-                        _mapCargoValues[index] += current;
-                        _mapCargoWagons[index]++;
-                    }
-                }
-            }
-
-            for (int i = 0; i < RouteMapView.StationCount; i++)
-            {
-                _mapCargoLabels[i] = _mapCargoWagons[i] == 0
-                    ? null
-                    : $"Teslim: {_mapCargoWagons[i]} vagon, {Mathf.RoundToInt(_reputationModel.CalculateReward(_mapCargoValues[i]))} kr";
-            }
-        }
-
-        /// <summary>
-        /// Fırtınalı hattı haritada turuncu çizer: uyarıda kesikli, fırtına sürerken düz. Hat 3B modele dokunmadan
-        /// ekranda çizilir. O(1), 0 GC.
-        /// </summary>
-        private void DrawStormLine()
-        {
-            const float Margin = 1.2f;
-            const float LaneHeight = 0.55f;
-            const int Dashes = 9;
-
-            if (_worldEvents.Storm == StormPhase.None || !_mapView.IsReady)
-            {
-                return;
-            }
-
-            Vector2 from = _mapView.StationPosition(_worldEvents.StormFromNodeId - 1);
-            Vector2 to = _mapView.StationPosition(_worldEvents.StormToNodeId - 1);
-            Vector2 inset = (to - from).normalized * Margin;
-            var worldStart = new Vector3(from.x + inset.x, LaneHeight, from.y + inset.y);
-            var worldEnd = new Vector3(to.x - inset.x, LaneHeight, to.y - inset.y);
-            Vector2 start = _mapView.ScreenRect(worldStart, worldStart).position;
-            Vector2 end = _mapView.ScreenRect(worldEnd, worldEnd).position;
-
-            float length = Vector2.Distance(start, end);
-            float thickness = Mathf.Max(5f, Screen.height / 130f);
-            Matrix4x4 oldMatrix = GUI.matrix;
-            GUIUtility.RotateAroundPivot(Mathf.Atan2(end.y - start.y, end.x - start.x) * Mathf.Rad2Deg, start);
-            if (_worldEvents.Storm == StormPhase.Active)
-            {
-                Fill(new Rect(start.x, start.y - (thickness * 0.5f), length, thickness), StormOrange);
-            }
-            else
-            {
-                float step = length / Dashes;
-                for (int i = 0; i < Dashes; i++)
-                {
-                    Fill(new Rect(start.x + (i * step), start.y - (thickness * 0.5f), step * 0.6f, thickness), StormOrange);
-                }
-            }
-
-            GUI.matrix = oldMatrix;
-        }
-
-        private void DrawStationLabels()
-        {
-            RefreshCargoLabels();
-            _trackPanel.SetStyle(_mapLabelStyle);
-            _trackPanel.Tick(Time.unscaledTime);
-            float lineHeight = _mapLabelStyle.fontSize + 8f;
-            for (int i = 0; i < RouteMapView.StationCount; i++)
-            {
-                Vector2 point = _mapView.StationLabelPoint(i);
-                if (!_tracks.CanVisit(i + 1))
-                {
-                    DrawLockedStation(i, point, lineHeight);
-                    continue;
-                }
-
-                _mapContent.text = _mapStationLabels[i];
-                float labelWidth = _mapLabelStyle.CalcSize(_mapContent).x + 12f;
-                GUI.Label(new Rect(point.x - (labelWidth * 0.5f), point.y - (lineHeight * 0.5f), labelWidth, lineHeight), _mapContent, _mapLabelStyle);
-                if (i + 1 == _routePlan.StartNodeId)
-                {
-                    GUI.Label(new Rect(point.x - 110f, point.y + (lineHeight * 0.4f), 220f, lineHeight), "(BURADASIN)", _mapLabelStyle);
-                }
-                else if (_mapCargoLabels[i] != null)
-                {
-                    Text(new Rect(point.x - 160f, point.y + (lineHeight * 0.4f), 320f, lineHeight), _mapCargoLabels[i], _mapLabelStyle, Turquoise);
-                }
-            }
-        }
-
-        /// <summary>Kilitli istasyonun "?" işareti, HAT AL düğmesi ve varsa oraya giden yükün özeti. O(E), 0 GC.</summary>
-        private void DrawLockedStation(int index, Vector2 point, float lineHeight)
-        {
-            float width = lineHeight * 7f;
-            float height = lineHeight + 4f;
-            var button = new Rect(point.x - (width * 0.5f), point.y - (lineHeight * 0.1f), width, height);
-            if (_mapCargoLabels[index] != null)
-            {
-                Text(new Rect(point.x - 160f, button.yMax, 320f, lineHeight), _mapCargoLabels[index], _mapLabelStyle, Turquoise);
-            }
-
-            if (_trackPanel.Draw(index + 1, _tracks, Credits, _mapView.StationCenterPoint(index), button))
-            {
-                BuyTrack(index + 1);
-            }
-        }
-
         /// <summary>
         /// İstasyonun hattını satın alır. Alınınca adı ve hattı haritada görünür; istasyon ilk varışta açılır. O(E).
         /// </summary>
@@ -1818,182 +1443,6 @@ namespace Game.Runtime
                 + ". Rotanın sonuna ekleyip yola çık; varınca istasyon açılır.";
             _mapDirty = true;
             return result;
-        }
-
-        private float MapTextHeight(string text, float width)
-        {
-            if (string.IsNullOrEmpty(text))
-            {
-                return 0f;
-            }
-
-            _mapContent.text = text;
-            return _mapTextStyle.CalcHeight(_mapContent, width);
-        }
-
-        private bool MapButton(Rect rect, string label, bool enabled, Color background)
-            => UiPainter.Button(rect, label, enabled, background, _mapButtonStyle);
-
-        /// <summary>Haritadaki Rota Bilgisi levhasının üstünü kaplayan okunaklı panel ve çizgi açıklaması. O(1).</summary>
-        private void DrawRouteInfoPanel(float scale)
-        {
-            Rect model = _mapView.ScreenRect(new Vector3(-15.85f, -0.25f, -0.8f), new Vector3(-10.55f, 4.3f, 2.4f));
-            var panel = new Rect(
-                Mathf.Max(12f, (model.x / scale) - 24f),
-                (model.y / scale) - 16f,
-                Mathf.Max((model.width / scale) + 40f, 472f),
-                Mathf.Max((model.height / scale) + 32f, 444f));
-            Fill(panel, Navy);
-            Fill(new Rect(panel.x, panel.y, 6f, panel.height), Turquoise);
-
-            float x = panel.x + 34f;
-            float w = panel.width - 62f;
-            float y = panel.y + 24f;
-            Text(new Rect(x, y, w, 34f), "ROTA BİLGİSİ", _mapTitleStyle, Turquoise);
-            y += 40f;
-            Text(new Rect(x, y, w, 56f), _draft.Count > 0
-                ? "Yeşil değer: güvenli rota. Kırmızı değer: kestirme rota."
-                : _routePlan.EdgeCount > 0
-                    ? "Planlı rotanın toplamı."
-                    : "İstasyonlara sırayla tıkla, sonra Güvenli ya da Kestirme Rota'ya bas.", _mapTextStyle, Muted);
-            y += 60f;
-            for (int row = 0; row < _mapInfo.Length; row++)
-            {
-                Text(new Rect(x, y, 110f, 28f), InfoTitles[row], _mapTextStyle, Muted);
-                Text(new Rect(x + 110f, y, w - 110f, 28f), _mapInfo[row], _mapTextStyle, OffWhite);
-                y += 32f;
-            }
-
-            y += 10f;
-            Fill(new Rect(x, y, w, 2f), Slate);
-            y += 12f;
-            Fill(new Rect(x, y + 10f, 46f, 6f), _mapView.SafeLaneColor);
-            Text(new Rect(x + 60f, y, w - 60f, 28f), "Açık yeşil: seçili / planlı rota", _mapTextStyle, OffWhite);
-            y += 30f;
-            Fill(new Rect(x, y + 10f, 46f, 6f), _mapView.DimLaneColor);
-            Text(new Rect(x + 60f, y, w - 60f, 28f), "Koyu yeşil: kullanılmayan güvenli hat", _mapTextStyle, OffWhite);
-            y += 30f;
-            Color shortColor = _mapView.ShortLaneColor;
-            for (int dash = 0; dash < 3; dash++)
-            {
-                Fill(new Rect(x + (dash * 17f), y + 10f, 12f, 6f), shortColor);
-            }
-
-            Text(new Rect(x + 60f, y, w - 60f, 28f), "Kesikli kırmızı: kestirme", _mapTextStyle, OffWhite);
-            y += 30f;
-            Fill(new Rect(x, y + 10f, 46f, 6f), StormOrange);
-            Text(new Rect(x + 60f, y, w - 60f, 28f), "Turuncu: güneş fırtınası", _mapTextStyle, OffWhite);
-        }
-
-        /// <summary>Büyük harita düğmelerinin altına, aynı görünümde onay düğmesi çizer. O(1).</summary>
-        private void DrawConfirmButton(float scale)
-        {
-            Rect model = _mapView.ScreenRect(new Vector3(10.6f, -3.3f, -0.15f), new Vector3(15.8f, -2.2f, 0.75f));
-            var rect = new Rect(model.x / scale, model.y / scale, model.width / scale, Mathf.Max(model.height / scale, 58f));
-            bool confirmed = _confirmedRouteHash != 0;
-            bool enabled = !confirmed && !_routeTooLong && _routePlan.EdgeCount > 0;
-            bool hover = enabled && rect.Contains(Event.current.mousePosition);
-
-            Color plate = hover ? Color.Lerp(MapPlate, Color.white, 0.18f) : MapPlate;
-            Color edge = MapPlateEdge;
-            if (!enabled && !confirmed)
-            {
-                plate = Color.Lerp(plate, Navy, 0.65f);
-                edge = Color.Lerp(edge, Navy, 0.65f);
-            }
-
-            Fill(rect, edge);
-            Fill(new Rect(rect.x + 2f, rect.y + 2f, rect.width - 4f, rect.height - 4f), plate);
-            Fill(new Rect(rect.x, rect.y, 8f, rect.height), edge);
-            Text(rect, confirmed ? "ONAYLANDI" : "GÜZERGÂHI ONAYLA", _mapButtonStyle,
-                enabled || confirmed ? OffWhite : Color.Lerp(Muted, Navy, 0.35f));
-            if (enabled && GUI.Button(rect, GUIContent.none, GUIStyle.none))
-            {
-                _audio?.Play(SfxKind.Click);
-                ConfirmRoute();
-            }
-
-            if (_routeTooLong)
-            {
-                var reason = new Rect(rect.x, rect.yMax + 4f, rect.width, 30f);
-                Fill(reason, Navy);
-                Text(reason, "Bir etap depoya sığmıyor", _mapButtonStyle, Warning);
-            }
-        }
-
-        /// <summary>Rota, depo, seçim ve istasyon mesajını alt alta, satır kaydırarak gösteren alt panel. O(1).</summary>
-        private void DrawRouteBottomPanel(float width, float height)
-        {
-            string selection = _confirmedRouteHash != 0 ? _confirmText : _mapPreviewText;
-            string notice = _topWarningTimer > 0f ? _topWarningMessage : StatusNotice();
-            string repair = chainController != null ? chainController.LastRepairMessage : null;
-
-            float panelWidth = width - 32f;
-            float textWidth = panelWidth - 44f;
-            float routeHeight = MapTextHeight(_mapRouteText, textWidth);
-            float fuelHeight = MapTextHeight(_mapFuelText, textWidth);
-            float selectionHeight = MapTextHeight(selection, textWidth);
-            float noticeHeight = MapTextHeight(notice, textWidth);
-            float repairHeight = MapTextHeight(repair, textWidth);
-            float panelHeight = 56f + routeHeight + fuelHeight + selectionHeight + noticeHeight + repairHeight + 28f;
-
-            var panel = new Rect(16f, height - panelHeight - 12f, panelWidth, panelHeight);
-            Fill(panel, Navy);
-            Fill(new Rect(panel.x, panel.y, 6f, panel.height), Turquoise);
-
-            float x = panel.x + 24f;
-            Text(new Rect(x, panel.y + 10f, 300f, 34f), "GÜZERGÂH", _mapTitleStyle, Turquoise);
-
-            float right = panel.xMax - 12f;
-            if (MapButton(new Rect(right - 140f, panel.y + 9f, 140f, 36f), "Geri (ESC)", true, Slate))
-            {
-                _screenStack.TryPop(out _);
-            }
-
-            if (MapButton(new Rect(right - 332f, panel.y + 9f, 184f, 36f), "İleri Al (Ctrl+Y)", _history.CanRedo, Slate))
-            {
-                _history.Redo();
-            }
-
-            if (MapButton(new Rect(right - 524f, panel.y + 9f, 184f, 36f), "Son Durağı Çıkar", _routePlan.EdgeCount > 0, Slate))
-            {
-                _history.Do(new RemoveLastStopCommand(_routePlan));
-            }
-
-            bool canClear = _draft.CanClear;
-            if (MapButton(new Rect(right - 708f, panel.y + 9f, 176f, 36f), "Rotayı Temizle", canClear, Slate))
-            {
-                ClearRoute();
-            }
-
-            if (MapButton(new Rect(right - 900f, panel.y + 9f, 184f, 36f), _suggestionButtonText, true, Turquoise))
-            {
-                SuggestRoute();
-            }
-
-            float y = panel.y + 56f;
-            Text(new Rect(x, y, textWidth, routeHeight), _mapRouteText, _mapTextStyle, OffWhite);
-            y += routeHeight + 4f;
-            Text(new Rect(x, y, textWidth, fuelHeight), _mapFuelText, _mapTextStyle, OffWhite);
-            y += fuelHeight + 4f;
-            if (selectionHeight > 0f)
-            {
-                Text(new Rect(x, y, textWidth, selectionHeight), selection, _mapTextStyle,
-                    _confirmedRouteHash != 0 ? Turquoise : OffWhite);
-                y += selectionHeight + 4f;
-            }
-
-            if (noticeHeight > 0f)
-            {
-                Text(new Rect(x, y, textWidth, noticeHeight), notice, _mapTextStyle,
-                    _topWarningTimer > 0f ? Warning : Muted);
-                y += noticeHeight + 4f;
-            }
-
-            if (repairHeight > 0f)
-            {
-                Text(new Rect(x, y, textWidth, repairHeight), repair, _mapTextStyle, Muted);
-            }
         }
 
         private bool IsFuelOfferOpen() => !_isGameOver && _rescue.Phase == FuelRescuePhase.Offer;
