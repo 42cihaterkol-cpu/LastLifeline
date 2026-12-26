@@ -52,8 +52,6 @@ namespace Game.Runtime
         private GUIStyle _keyStyle;
         private GUIStyle _hudTitleStyle;
         private GUIStyle _hudSmallStyle;
-        private GUIStyle _bannerStyle;
-        private GUIStyle _bannerNumberStyle;
         private bool _isGameOver;
         private bool _isPaused;
         private string _statusNotice = string.Empty;
@@ -62,8 +60,6 @@ namespace Game.Runtime
         // Teslimat tutarı yazıya ancak çizilirken eklenir (Update içinde yazı birleştirilmez)
         private string _deliveryNotice;
         private int _deliveryNoticePay;
-        private int _telegraphDeliveryPay;
-        private int _telegraphDeliveryStation;
         private string _topWarningMessage = string.Empty;
         private float _topWarningTimer;
         private readonly GUIContent _showerContent = new GUIContent();
@@ -101,47 +97,11 @@ namespace Game.Runtime
         private RoutePlanner _planner;
         private RouteAdvisor _advisor;
         private WorldEvents _worldEvents;
-        // Yazılar Awake içinde bir kez kurulur; olay çıkınca bellek ayrılmaz
-        private string[,] _stormWarningTexts;
-        private string[,] _stormActiveTexts;
-        private string[] _vipTexts;
-        private string[] _vipLeftTexts;
-        private string _telegraphText = string.Empty;
-        private Color _telegraphColor;
-        private float _telegraphTimer;
-        private float _rewindStartedAt;
-        private const float TelegraphSeconds = 4f;
-        private const float TelegraphWidth = 540f;
-        private const float EventBannerWidth = 470f;
-        private const float EventBannerHeight = 28f;
-        private const float AlertBannerWidth = 440f;
-        private const float AlertBannerHeight = 26f;
-        private const float AlertBannerGap = 3f;
-        private const string AlertFuelLowText = "YAKIT KRİTİK: %25 altı!";
-
-        // Telgraf yazıları sınıf yüklenirken hazırlanır: metot içindeki sabit yazılar, metot ilk kez derlenirken
-        // bellekte oluşur ve ilk telgraf uçuşta geldiğinde FixedUpdate içinde GC ayırması yapardı.
-        private static readonly string TelegraphRaiderTop = "Korsan gemisi yaklaşıyor: üst taraf";
-        private static readonly string TelegraphRaiderBottom = "Korsan gemisi yaklaşıyor: alt taraf";
-        private static readonly string TelegraphStormEnded = "Güneş fırtınası sona erdi.";
-        private static readonly string TelegraphDelivery = "Teslimat";
-        private static readonly string TelegraphWreckSighted = "Enkaz sinyali: ileride, alt şeritte.";
-        private static readonly string WreckIntactBio = "Enkazdan çıkan: sağlam biyo kargo.";
-        private static readonly string WreckSpoiledBio = "Enkazdan çıkan: bozulmuş biyo kargo.";
-        private static readonly string WreckPassengers = "Enkazdan çıkan: hayatta kalan yolcular.";
-        private static readonly string WreckRepairKits = "Enkazdan çıkan: tamir kitleri.";
-        private static readonly string WreckEmpty = "Enkazdan çıkan: boş vagon.";
-        // Kırmızı sistem uyarısı paleti (sarı yok)
-        private static readonly Color AlertBgDim = new Color(0.28f, 0.04f, 0.06f, 0.90f);
-        private static readonly Color AlertBgBright = new Color(0.55f, 0.08f, 0.11f, 0.96f);
-        private static readonly Color AlertRedDim = new Color(0.82f, 0.14f, 0.18f, 1f);
-        private static readonly Color AlertRedBright = new Color(1.00f, 0.24f, 0.26f, 1f);
+        private readonly TelegraphDisplay _telegraphDisplay = new TelegraphDisplay();
+        private TelegraphTexts _telegraphTexts;
+        private TelegraphBanner _telegraphBanner;
+        private AlertBanners _alertBanners;
         private readonly SystemAlerts _systemAlerts = new SystemAlerts();
-        private readonly string[] _alertDetachedTexts = new string[7];
-        private readonly string[] _alertDestroyedTexts = new string[7];
-        private readonly string[,] _alertHealthTexts = new string[ShipChain.MaxChainLength, 7];
-        private readonly string[,] _alertBioTexts = new string[ShipChain.MaxChainLength, 7];
-        private readonly string[,] _alertAmmoTexts = new string[ShipChain.MaxChainLength, 7];
         private readonly int[] _hopCounts = new int[RouteMapView.StationCount];
         private string _suggestionText = string.Empty;
         private string _suggestionButtonText = SuggestLabel;
@@ -287,7 +247,7 @@ namespace Game.Runtime
                 _kitTexts[i] = i + "/" + ShipChain.MaxRepairKits;
             }
 
-            BuildSystemAlertTexts();
+            _alertBanners = new AlertBanners(BuildKindLabels());
             BuildWagonTexts();
 
             // Aynı nesnedeki bileşen: istasyon ve fiyat asset'leri oradadır
@@ -446,22 +406,8 @@ namespace Game.Runtime
         {
             WorldEventSettings settings = rules.ToWorldEvents();
             _worldEvents = new WorldEvents(_starMap, in settings, (uint)System.Environment.TickCount);
-            const int count = RouteMapView.StationCount + 1;
-            _stormWarningTexts = new string[count, count];
-            _stormActiveTexts = new string[count, count];
-            _vipTexts = new string[count];
-            _vipLeftTexts = new string[count];
-            for (int a = 1; a < count; a++)
-            {
-                _vipTexts[a] = "VIP yolcu: " + GetStationName(a) + " pazarında";
-                _vipLeftTexts[a] = "VIP yolcu ayrıldı: " + GetStationName(a);
-                for (int b = 1; b < count; b++)
-                {
-                    string line = GetStationName(a) + " - " + GetStationName(b);
-                    _stormWarningTexts[a, b] = "Fırtına geliyor: " + line;
-                    _stormActiveTexts[a, b] = "GÜNEŞ FIRTINASI: " + line;
-                }
-            }
+            _telegraphTexts = new TelegraphTexts(_starMap);
+            _telegraphBanner = new TelegraphBanner(_telegraphTexts, _telegraphDisplay);
         }
 
         /// <summary>Mesajı telgraf kuyruğuna ekler. O(1), 0 GC.</summary>
@@ -482,38 +428,15 @@ namespace Game.Runtime
         private void HandleWagonDestroyed(int moduleId, ModuleKind kind)
             => _systemAlerts.NotifyWagonDestroyed(moduleId, kind);
 
-        private void BuildSystemAlertTexts()
+        private static string[] BuildKindLabels()
         {
-            for (int k = 0; k < 7; k++)
+            var labels = new string[StationPrices.KindCount];
+            for (int k = 0; k < labels.Length; k++)
             {
-                string label = GetShortKindLabel((ModuleKind)k);
-                _alertDetachedTexts[k] = "VAGON KOPTU: " + label + " — Geri dönüp kenetle";
-                _alertDestroyedTexts[k] = "VAGON PATLADI: " + label;
-
-                for (int w = 0; w < ShipChain.MaxChainLength; w++)
-                {
-                    string prefix = w == 0 ? label : "#" + w + " " + label;
-                    _alertHealthTexts[w, k] = prefix + ": Can %30 altı!";
-                    _alertBioTexts[w, k] = prefix + ": Süre 20 sn altı!";
-                    _alertAmmoTexts[w, k] = prefix + ": Mermi %20 altı!";
-                }
+                labels[k] = GetShortKindLabel((ModuleKind)k);
             }
-        }
 
-        private string GetSystemAlertText(in SystemAlertEntry alert)
-        {
-            int kind = Mathf.Clamp((int)alert.ModuleKind, 0, 6);
-            int wagon = Mathf.Clamp(alert.WagonIndex, 0, ShipChain.MaxChainLength - 1);
-            return alert.Kind switch
-            {
-                SystemAlertKind.FuelLow => AlertFuelLowText,
-                SystemAlertKind.WagonDetached => _alertDetachedTexts[kind],
-                SystemAlertKind.WagonDestroyed => _alertDestroyedTexts[kind],
-                SystemAlertKind.WagonHealthCritical => _alertHealthTexts[wagon, kind],
-                SystemAlertKind.BioCargoExpiring => _alertBioTexts[wagon, kind],
-                SystemAlertKind.TurretAmmoLow => _alertAmmoTexts[wagon, kind],
-                _ => string.Empty,
-            };
+            return labels;
         }
 
         private void TickSystemAlerts()
@@ -532,100 +455,12 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>Üst vagon can barının hemen altında yanıp sönen kırmızı sistem uyarılarını çizer (en fazla 3 satır). O(1), 0 GC.</summary>
-        private float DrawSystemAlerts(float screenWidth, float topY)
-        {
-            int count = _systemAlerts.VisibleCount;
-            if (count == 0)
-            {
-                return topY;
-            }
-
-            float pulse = 0.5f + (0.5f * Mathf.Sin(Time.unscaledTime * 7.5f));
-            Color bg = Color.Lerp(AlertBgDim, AlertBgBright, pulse);
-            Color edge = Color.Lerp(AlertRedDim, AlertRedBright, pulse);
-            float x = (screenWidth - AlertBannerWidth) * 0.5f;
-            float y = topY + 6f;
-
-            for (int i = 0; i < count; i++)
-            {
-                SystemAlertEntry entry = _systemAlerts.GetVisible(i);
-                var rect = new Rect(x, y, AlertBannerWidth, AlertBannerHeight);
-                Fill(rect, bg);
-                Fill(new Rect(rect.x, rect.y, 5f, rect.height), edge);
-                Fill(new Rect(rect.x, rect.y, rect.width, 1.5f), edge);
-                Fill(new Rect(rect.x, rect.yMax - 1.5f, rect.width, 1.5f), edge);
-                Text(new Rect(rect.x + 12f, rect.y, 62f, rect.height), "UYARI", _hudSmallStyle, AlertRedBright);
-                Text(new Rect(rect.x + 76f, rect.y, rect.width - 84f, rect.height),
-                    GetSystemAlertText(in entry), _bannerStyle, OffWhite);
-                y += AlertBannerHeight + AlertBannerGap;
-            }
-
-            return y - AlertBannerGap;
-        }
-
-        /// <summary>Kuyruktan sırası gelen mesajı ekrana alır; teslimat tutarı yazıya çizilirken eklenir. O(1), 0 GC.</summary>
-        private void HandleTelegraph(RadioSignal signal)
-        {
-            string text = GetTelegraphText(in signal);
-            if (string.IsNullOrEmpty(text))
-            {
-                return;
-            }
-
-            bool delivery = TelegraphCode.Decode(signal.MessageCode, out int amount) == TelegraphKind.Delivery;
-            _telegraphDeliveryPay = delivery ? amount : 0;
-            _telegraphDeliveryStation = signal.SenderSectorId;
-            _telegraphText = text;
-            _telegraphTimer = TelegraphSeconds;
-            _telegraphColor = signal.Priority switch
-            {
-                SignalPriority.Distress => Warning,
-                SignalPriority.Hazard => StormOrange,
-                _ => Turquoise,
-            };
-        }
-
-        private string GetTelegraphText(in RadioSignal signal)
-        {
-            TelegraphKind kind = TelegraphCode.Decode(signal.MessageCode, out int argument);
-            switch (kind)
-            {
-                case TelegraphKind.Asteroid:
-                case TelegraphKind.AsteroidShower:
-                    return null;
-                case TelegraphKind.Raider:
-                    return argument == (int)ThreatSide.Top ? TelegraphRaiderTop : TelegraphRaiderBottom;
-                case TelegraphKind.StormWarning:
-                    TelegraphCode.SplitLine(argument, out int warnFrom, out int warnTo);
-                    return _stormWarningTexts[warnFrom, warnTo];
-                case TelegraphKind.StormStarted:
-                    TelegraphCode.SplitLine(argument, out int stormFrom, out int stormTo);
-                    return _stormActiveTexts[stormFrom, stormTo];
-                case TelegraphKind.StormEnded:
-                    return TelegraphStormEnded;
-                case TelegraphKind.VipArrived:
-                    return _vipTexts[argument];
-                case TelegraphKind.VipLeft:
-                    return _vipLeftTexts[argument];
-                case TelegraphKind.WagonDetached:
-                    return null;
-                case TelegraphKind.Delivery:
-                    return TelegraphDelivery;
-                case TelegraphKind.WreckSighted:
-                    return TelegraphWreckSighted;
-                case TelegraphKind.WreckRevealed:
-                    return WreckContentText((DerelictRevealOutcome)argument);
-                default:
-                    return null;
-            }
-        }
+        private void HandleTelegraph(RadioSignal signal) => _telegraphBanner.Receive(in signal);
 
         /// <summary>Geri sarma başlarken ekrandaki mesajı kaldırır ve akışı bekletir. O(1), 0 GC.</summary>
         public void BeginTelegraphRewind()
         {
-            _telegraphTimer = 0f;
-            _rewindStartedAt = Time.time;
+            _telegraphDisplay.BeginRewind(Time.time);
             if (radioFeed != null)
             {
                 radioFeed.SetPaused(true);
@@ -637,38 +472,20 @@ namespace Game.Runtime
         {
             if (radioFeed != null)
             {
-                radioFeed.DropNewerThan(_rewindStartedAt - rewoundSeconds);
+                radioFeed.DropNewerThan(_telegraphDisplay.RewoundTo(rewoundSeconds));
             }
         }
 
         /// <summary>Mesaj yalnızca göründüğü ekranda akar ve süresi dolunca kalkar. O(1), 0 GC.</summary>
         private void TickTelegraph()
         {
-            bool visible = _screenStack.TryPeek(out GameScreen top) && top != GameScreen.StarMapEditor
-                && top != GameScreen.Station && top != GameScreen.Leaderboard && top != GameScreen.Victory;
+            bool visible = _screenStack.TryPeek(out GameScreen top) && TelegraphBanner.IsShownOn(top);
             if (radioFeed != null)
             {
                 radioFeed.SetPaused(!visible);
             }
 
-            if (visible && _telegraphTimer > 0f)
-            {
-                _telegraphTimer -= Time.deltaTime;
-            }
-        }
-
-        private void DrawTelegraph(Rect rect)
-        {
-            if (_telegraphDeliveryPay > 0)
-            {
-                _telegraphText = "Teslimat: " + GetStationName(_telegraphDeliveryStation) + ", +" + _telegraphDeliveryPay + " kr";
-                _telegraphDeliveryPay = 0;
-            }
-
-            Fill(rect, Navy);
-            Fill(new Rect(rect.x, rect.y, 5f, rect.height), _telegraphColor);
-            Text(new Rect(rect.x + 14f, rect.y, 70f, rect.height), "TELGRAF", _hudSmallStyle, Muted);
-            Text(new Rect(rect.x + 84f, rect.y, rect.width - 92f, rect.height), _telegraphText, _bannerStyle, _telegraphColor);
+            _telegraphDisplay.Tick(visible, Time.deltaTime);
         }
 
         /// <summary>Olay saatini ilerletir ve gidilen hattaki fırtınayı savunmaya bildirir. O(1), 0 GC.</summary>
@@ -724,25 +541,11 @@ namespace Game.Runtime
         }
 
         /// <summary>Fırtına uyarısı veya durumu; fırtına yoksa <c>null</c>. O(1), 0 GC.</summary>
-        public string StormText => _worldEvents.Storm switch
-        {
-            StormPhase.Warning => _stormWarningTexts[_worldEvents.StormFromNodeId, _worldEvents.StormToNodeId],
-            StormPhase.Active => _stormActiveTexts[_worldEvents.StormFromNodeId, _worldEvents.StormToNodeId],
-            _ => null,
-        };
+        public string StormText
+            => _telegraphTexts.Storm(_worldEvents.Storm, _worldEvents.StormFromNodeId, _worldEvents.StormToNodeId);
 
         /// <summary>Kalan süreyi hazır yazılardan verir (yukarı yuvarlar). O(1), 0 GC.</summary>
         public string SecondsText(float seconds) => CachedNumber(_wholeTexts, Mathf.CeilToInt(seconds));
-
-        /// <summary>Ölçeklenmiş IMGUI alanında yazı ve sağda geri sayım olan şerit çizer. O(1), 0 GC.</summary>
-        private void DrawEventBanner(Rect rect, string text, float seconds, Color color)
-        {
-            Fill(rect, Navy);
-            Fill(new Rect(rect.x, rect.y, 5f, rect.height), color);
-            Text(new Rect(rect.x + 14f, rect.y, rect.width - 80f, rect.height), text, _bannerStyle, color);
-            Text(new Rect(rect.xMax - 62f, rect.y, 30f, rect.height), SecondsText(seconds), _bannerNumberStyle, OffWhite);
-            Text(new Rect(rect.xMax - 28f, rect.y, 26f, rect.height), "sn", _bannerStyle, OffWhite);
-        }
 
         private void LateUpdate()
         {
@@ -1113,15 +916,6 @@ namespace Game.Runtime
                 : "Tren hareket etti: enkaz çekme iptal.";
         }
 
-        private static string WreckContentText(DerelictRevealOutcome outcome) => outcome switch
-        {
-            DerelictRevealOutcome.IntactBioCargo => WreckIntactBio,
-            DerelictRevealOutcome.SpoiledBioCargo => WreckSpoiledBio,
-            DerelictRevealOutcome.SurvivingPassengers => WreckPassengers,
-            DerelictRevealOutcome.SparePartsFreight => WreckRepairKits,
-            _ => WreckEmpty,
-        };
-
         private static string WreckHintText(DerelictHintKind hint) => hint switch
         {
             DerelictHintKind.CoolingLeak => "Soğutma Sızıntısı",
@@ -1381,7 +1175,7 @@ namespace Game.Runtime
                 trainBottom = DrawTelemetryBar(screenWidth, screenHeight);
                 if (!_isGameOver)
                 {
-                    alertBottom = DrawSystemAlerts(screenWidth, trainBottom);
+                    alertBottom = _alertBanners.Draw(_systemAlerts, screenWidth, trainBottom);
                 }
 
                 DrawKeyPanel(screenHeight);
@@ -1400,25 +1194,8 @@ namespace Game.Runtime
 
             if (current != GameScreen.StarMapEditor && current != GameScreen.Station && !_isGameOver)
             {
-                float eventY = bannerY + 34f;
-                if (_worldEvents.Storm != StormPhase.None)
-                {
-                    DrawEventBanner(new Rect(10f, eventY, EventBannerWidth, EventBannerHeight),
-                        StormText, _worldEvents.StormSecondsLeft, StormOrange);
-                    eventY += EventBannerHeight + 6f;
-                }
-
-                if (_worldEvents.IsVipWaiting)
-                {
-                    DrawEventBanner(new Rect(10f, eventY, EventBannerWidth, EventBannerHeight),
-                        _vipTexts[_worldEvents.VipStationId], _worldEvents.VipSecondsLeft, Turquoise);
-                }
-
-                if (_telegraphTimer > 0f)
-                {
-                    // Olay şeritlerinin altında sabit yer: şerit gelip gidince mesaj kaymaz
-                    DrawTelegraph(new Rect(10f, bannerY + 34f + (2f * (EventBannerHeight + 6f)), TelegraphWidth, EventBannerHeight));
-                }
+                _telegraphBanner.Draw(bannerY + 34f, _worldEvents,
+                    SecondsText(_worldEvents.StormSecondsLeft), SecondsText(_worldEvents.VipSecondsLeft));
             }
 
             // Çok dalgalı Asteroid Yağmuru uyarısı
@@ -1611,11 +1388,13 @@ namespace Game.Runtime
             _keyStyle = new GUIStyle(_mapTextStyle) { fontSize = 13, wordWrap = false, alignment = TextAnchor.MiddleLeft };
             _hudTitleStyle = new GUIStyle(_keyStyle) { fontSize = 17, fontStyle = FontStyle.Bold };
             _hudSmallStyle = new GUIStyle(_keyStyle) { fontSize = 11, fontStyle = FontStyle.Bold };
-            _bannerStyle = new GUIStyle(_keyStyle) { fontSize = 15, fontStyle = FontStyle.Bold };
-            _bannerNumberStyle = new GUIStyle(_bannerStyle) { alignment = TextAnchor.MiddleRight };
+            var banner = new GUIStyle(_keyStyle) { fontSize = 15, fontStyle = FontStyle.Bold };
+            var bannerNumber = new GUIStyle(banner) { alignment = TextAnchor.MiddleRight };
             _wagonLabelStyle = new GUIStyle(_hudTitleStyle) { alignment = TextAnchor.MiddleCenter };
             _repairCountdownStyle = new GUIStyle(_hudTitleStyle) { alignment = TextAnchor.MiddleCenter };
             _wreckStyle = new GUIStyle(_hudTitleStyle) { alignment = TextAnchor.MiddleCenter, fontSize = 14 };
+            _telegraphBanner.SetStyles(banner, bannerNumber, _hudSmallStyle);
+            _alertBanners.SetStyles(_hudSmallStyle, banner);
         }
 
         private static string CachedNumber(string[] texts, int value)
@@ -2415,8 +2194,9 @@ namespace Game.Runtime
 
             if (_worldEvents.Storm != StormPhase.None)
             {
-                DrawEventBanner(new Rect(((Screen.width / scale) - EventBannerWidth) * 0.5f, 14f, EventBannerWidth, 32f),
-                    StormText, _worldEvents.StormSecondsLeft, StormOrange);
+                const float Width = TelegraphBanner.EventWidth;
+                _telegraphBanner.DrawEvent(new Rect(((Screen.width / scale) - Width) * 0.5f, 14f, Width, 32f),
+                    StormText, SecondsText(_worldEvents.StormSecondsLeft), StormOrange);
             }
 
             DrawRouteInfoPanel(scale);
