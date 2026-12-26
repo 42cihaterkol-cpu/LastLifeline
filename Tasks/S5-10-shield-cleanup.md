@@ -1,4 +1,7 @@
 # S5-10: Eski Shield kalıntıları ve eksik varlıklar
+
+> **Bugün:** Bu görev bitti; kokpit dışındaki 6 vagonun prefab'ı ve veri dosyası vardır (kokpitinki `Ship_Hull.prefab` ve `DefaultShipFlightConfig.asset`); `Shield` yoktur.
+
 Model: Gemini
 
 ## Durum

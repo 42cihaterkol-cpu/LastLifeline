@@ -1,4 +1,7 @@
 # S5-06: Taktiksel Diz
+
+> **Bugün:** Hedef sıra değişti: vagonlar taret korumasına göre dizilir (`ShipChain.ApplyTacticalOrder`). Aşağıdaki sabit sıra geçerli değildir.
+
 Model: Claude
 
 ## Yapılacak

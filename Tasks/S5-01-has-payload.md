@@ -1,4 +1,7 @@
 # S5-01: Boş vagonlarda bozulma sayacı çalışmamalı
+
+> **Bugün:** Oyun iki biyo vagon ve bir taretle başlar; yalnız ilk biyo vagon doludur.
+
 Model: Claude
 
 ## Sorun

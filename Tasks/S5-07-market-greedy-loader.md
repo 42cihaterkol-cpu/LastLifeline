@@ -1,4 +1,7 @@
 # S5-07: MarketBoard ve GreedyCargoLoader
+
+> **Bugün:** Pazar tablosunda hedef istasyon ve nadirlik sütunları da vardır; istasyonun teklifleri `StationMarket` içinde kurulur.
+
 Model: Gemini (bitince Claude inceler)
 
 ## Yapılacak (Game.Simulation)

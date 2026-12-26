@@ -1,4 +1,7 @@
 # S5-08: İtibar çarpanı ve yakıt 0 Game Over
+
+> **Bugün:** İtibar etkisizdir, çarpanlar hep `1`. Acil kaçış kaldırıldı. Yakıt bitince önce tanker (`FuelRescue`), kokpitin canı bitince yardım gemisi (`HullRescue`) sorulur; oyun reddedilince biter.
+
 Model: Gemini (bitince Claude inceler)
 
 ## Mevcut durum

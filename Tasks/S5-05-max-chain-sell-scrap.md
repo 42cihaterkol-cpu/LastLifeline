@@ -1,4 +1,7 @@
 # S5-05: MaxChainLength = 12 ve Sell / Scrap
+
+> **Bugün:** Satış ve hurda oranı `Economy.asset`'te, vagon sınırı `GameRules.asset`'tedir. Yüklü vagon (yolcu dahil) onay sorusundan sonra satılabilir. Kredi `CreditWallet`'tadır; Ters Çevir istasyon ekranındadır.
+
 Model: Claude
 
 ## Yapılacak

@@ -10,7 +10,9 @@
 
 İki model aynı anda aynı dosyaya yazmaz.
 
-## Sprint 5 (dal: `feature/sprint-5-market-cargo`)
+## Sprint 5 (bitti; geçmiş kaydı)
+
+Bu klasördeki görev dosyaları yazıldıkları günü anlatır. Kuralı sonradan değişenlerin başında "Bugün" notu vardır. Güncel durum: `Docs/GDD_LastLifeline.md`.
 
 | # | Görev | Zorluk | Model | Bağımlılık | Durum |
 |---|---|---|---|---|---|
@@ -26,7 +28,7 @@
 | S5-09a | İstasyon ekonomisi (kredi, ikmal, onarım, alım) | Orta | Gemini | S5-05, S5-08 | Tamam |
 | S5-09b | İstasyon arayüzü ve görsel bağlar | Orta | Gemini | S5-09a, S5-10 | Tamam |
 | S5-10 | Shield kalıntıları + eksik veri/prefab | Düşük | Gemini | - | Tamam |
-| S5-11 | İstasyona varış, sefere çıkış, istasyon görseli (`K` acil dönüş sonradan kaldırıldı) | Orta | Claude | S5-09b | Unity testi bekliyor |
+| S5-11 | İstasyona varış, sefere çıkış, istasyon görseli (`K` acil dönüş sonradan kaldırıldı) | Orta | Claude | S5-09b | Tamam |
 
 ## Her görev için ortak kabul şartları
 - EditMode testlerinin tamamı yeşil.

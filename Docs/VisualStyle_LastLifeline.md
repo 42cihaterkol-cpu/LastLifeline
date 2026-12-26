@@ -8,7 +8,7 @@ Bu doküman; **Last Lifeline** için Unity 6 LTS (URP `17.6.0`) ve Blender 5.1 (
 
 ## 1. Sanat Yönü: Stilize NASA-Punk / Ağır Endüstriyel
 - **Görsel Dil:** Temiz pahlı (chamfered/beveled) endüstriyel bloklar, mat kırık beyaz ana zırh panelleri, sıcak açık gri ikincil plakalar, koyu arduvaz-çelik alt şasi ve mekanik uç kenetlenme çeneleri. Gürültülü mikro greeble yerine uzaktan tek bakışta okunan güçlü silüetler hedeflenir.
-- **Okunabilirlik Önceliği:** Kamera 45° izometrik açıdan baktığı için vagon türleri üstten/çaprazdan hem **silüet** hem **renk vurgusu** ile anında ayrışmalıdır. Koyu arduvaz-mavi uzay zemininden koparmak için tüm yüzeylerde yumuşak **kenar ışığı (rim light)** kullanılır.
+- **Okunabilirlik Önceliği:** Kamera 45° izometrik açıdan baktığı için vagon türleri üstten/çaprazdan hem **silüet** hem **renk vurgusu** ile ayrışmalıdır. Trenin zeminden kopması için vagonlarda ve istasyonlarda arkadan gelen mavi **kenar ışığı** kullanılır (`LastLifelineStation.shader`).
 
 ### Kesin Renk Kuralı: Geniş Parlak Sarı Panel Yasağı
 - **Parlak sarı / kehribar (`#F7C61A`) yalnızca `<= %30` "Sarı Arızalı" (`Malfunctioning`) durumuna ayrılmıştır** (yanıp sönen emisyonlu `Mat_State_Malfunctioning.mat`).
@@ -29,20 +29,19 @@ Bu doküman; **Last Lifeline** için Unity 6 LTS (URP `17.6.0`) ve Blender 5.1 (
 
 ---
 
-## 3. Kesinleşen 7 Vagon Silüeti ve 2 İstasyon Arketipi
+## 3. Kesinleşen 7 Vagon Silüeti ve 6 İstasyon
 
 ### 7 Vagon Tipi (`ModuleKind`)
 1. **`Hull` (Kokpit / Head):** Eğimli zırhlı lokomotif burnu, koyu camlı üst köprü, mat kırık beyaz ana gövde, yan manevra nozülleri (`L ≈ 2.1m`).
 2. **`BioCargo` (Biyo-Kargo):** Kırık beyaz çerçeve içinde tıbbi/buz camgöbeği (`#24B8C9`) aydınlatmalı silindirik/kapsül biyo-tanklar.
-3. **`Passenger` (Yolcu):** Uzun yan pencere şeridi boyunca yumuşak sıcak iç cam ışığı (`#F2C98A`, sarı arızayla karışmayan sıcak krem-kehribar cam) ve yuvarlatılmış üst kabin.
+3. **`Passenger` (Yolcu):** Uzun yan pencere şeridi boyunca **buz beyazı** ışık (`Wagon_Passenger_WarmWindow.mat`; adındaki "Warm" eskiden kalmadır, sarıyla karışmasın diye renk değişti) ve yuvarlatılmış üst kabin.
 4. **`Freight` (Ağır Yük):** Koyu şasi üzerine oturan kilitli ağır sanayi konteynerleri, **muted endüstriyel turuncu (`#C96A2B`)** şeritler ve yedek parça sandıkları.
 5. **`Turret` (Taret):** Alçak koyu arduvaz-çelik kaide, üstte yüksek kontrastlı döner çift namlu tareti ve muted turuncu hedefleme aksanı.
 6. **`FuelCryo` (Yakıt / Kriyo):** Soğutma kanatçıklı yatay kriyo basınç tankları, buz camgöbeği boru hatları ve koyu çelik kelepçeler.
 7. **`Thruster` (İtki / Motor):** Arkaya doğru açılan çift ağır itici çanı, çelik ısı kalkanı ve parlak buz-mavi egzoz çekirdeği (`#5CE1FF`).
 
-### 2 İstasyon Arketipi
-1. **Yan İskeleli Uzun Gövde + Üç Kollu Merkez (Ana Sektör İstasyonu):** Uzun prizmatik kırık beyaz/sıcak gri gövde, bir uçta 3 kollu radyal enerji/iletişim göbeği; referanstaki sarı şeritler yerine **muted turuncu / tıbbi camgöbeği / koyu arduvaz** kimlik şeritleri.
-2. **Arkası Açık U-Kanal Kuru Rıhtım (Bakım / İleri Karakol İstasyonu):** Trenin yatay `+X` koridorundan doğrudan içine yanaşabildiği, iki paralel ağır koyu arduvaz-çelik iskele kolundan oluşan açık uçlu U-kanal kuru rıhtım.
+### 6 İstasyon
+Her istasyonun kendi modeli (`Resources/Stations`) ve kendi malzeme klasörü vardır; hangisinin hangi istasyona ait olduğu `StationBackdrop.cs` içindedir. Renk, ışık ve malzeme kuralları: [gorsel-stil.md](gorsel-stil.md).
 
 ---
 
@@ -51,6 +50,8 @@ Bu doküman; **Last Lifeline** için Unity 6 LTS (URP `17.6.0`) ve Blender 5.1 (
 - **Kaynak Varlıklar:** [VisualPalette.asset](file:///c:/Users/42cih/IronCaravan/Assets/_Project/Data/VisualPalette.asset) (`VisualPaletteConfig`), [LastLifelineLitRim.shader](file:///c:/Users/42cih/IronCaravan/Assets/_Project/Shaders/LastLifelineLitRim.shader) ve `Assets/_Project/Materials/` altındaki paylaşımlı materyaller.
 - **Performans & Zero-GC Kuralı:** `Update`/`LateUpdate` içinde `new Material(...)` yasaktır; `ModuleView` yalnızca `Awake` içinde alt `Renderer[]` dizisini önbellekler ve durum geçişlerini (Aktif / Sarı Arızalı / Kopuk / Enkaz) önceden hazırlanmış paylaşımlı materyal referanslarıyla (SRP Batcher uyumlu, 0 GC) uygular.
 
+Vagonlar bu tonların `Materials/Wagons/Wagon_*` sürümlerini kullanır (`LastLifelineStation.shader`). Aşağıdaki `Mat_*` malzemeleri ortak palettir ve değiştirilmez.
+
 | Materyal | Kullanım | Temel Ton |
 | :--- | :--- | :--- |
 | `Mat_Hull_OffWhite.mat` | Ana gövde zırhı | `#E4E6E8` (mat kırık beyaz) |
@@ -58,21 +59,19 @@ Bu doküman; **Last Lifeline** için Unity 6 LTS (URP `17.6.0`) ve Blender 5.1 (
 | `Mat_Chassis_DarkSlate.mat` | Alt şasi & `%20` uç kenetlenme çeneleri | `#2B323C` (koyu arduvaz/çelik) |
 | `Mat_BioCryo_Cyan.mat` | `BioCargo` & `FuelCryo` tank vurgusu | `#24B8C9` (tıbbi/buz camgöbeği) |
 | `Mat_Freight_MutedOrange.mat` | `Freight` konteynerleri & istasyon şeridi | `#C96A2B` (muted endüstriyel turuncu) |
-| `Mat_Passenger_WarmWindow.mat` | `Passenger` kabin cam ışığı | `#F2C98A` (sıcak iç cam ışığı) |
+| `Mat_Passenger_WarmWindow.mat` | Eski sıcak pencere tonu; yolcu vagonu artık `Wagons/Wagon_Passenger_WarmWindow.mat` (buz beyazı) kullanır | `#F2C98A` |
 | `Mat_Turret_DarkAccent.mat` | `Turret` gövde/namlu | `#353D48` (yüksek kontrast koyu çelik) |
 | `Mat_Thruster_Exhaust.mat` | `Thruster` egzoz çekirdeği | `#5CE1FF` (parlak buz-mavi emisyon) |
 | `Mat_State_Malfunctioning.mat` | **Yalnızca `<= %30` Sarı Arıza** | `#F7C61A` (yanıp sönen emisyon) |
 | `Mat_State_Detached.mat` | Kopuk / sürüklenen vagon | `#C95632` (bakır-turuncu uyarı) |
 | `Mat_State_Derelict.mat` | Gizli enkaz (`Salvage`) | `#7F8896` (soluk arduvaz-gri) |
-| Uzay / Harita Arka Planı | `Main Camera` Solid Color & StarMap | `#0C1320` / `#0A101C` (koyu arduvaz-mavi) |
+| Paletteki arka plan renkleri | `spaceBackgroundColor` / `starMapBackgroundColor`; üstlerine bulutsu gelir (`gorsel-stil.md`) | `#0C1320` / `#0A101C` |
 
 ---
 
-## 5. Hibrit İş Bölümü ve Sprint 5–6 Takvim Eşleşmesi
+## 5. Modeller nerede
 
-- **Antigravity:** Renk/materyal paleti, URP `LastLifelineLitRim` shader, `Tools/Blender/*.py` parametrik blockout scriptleri, Unity prefab/sahne entegrasyonu, `ModuleView` ve HUD/UI bağlantıları.
-- **Kullanıcı (Blender 5.1):** Vitrin (hero) silüet parlatma, manuel bevel/pah, detay ekleme ve UV düzenleme.
-- **Takvim Eşleşmesi:**
-  - **Sprint 5 Öncesi (Adım 1 — Aktif):** Görsel stil dokümanı, `VisualPalette.asset`, paylaşımlı URP materyaller + rim shader, çok-renderer `ModuleView`, `SectorFlight` koyu uzay arka plan & ışık dengesi.
-  - **Sprint 5:** Galaktik Pazar, 4 sıralama, `Taktiksel Diz`, `Sell / Scrap`, `HasPayload`, `MaxChainLength = 12`, istasyon `7m` taret halkaları & `FuelCryo–BioCargo` bağları + Blender vagon blockout entegrasyonu.
-  - **Sprint 6:** `BlackBoxRecorder` + Zaman Pusulası (`Z` ile geri sarma), `EventScheduler`, `RoutePlanner` (BFS + Dijkstra + Top-5) + **Adım 2 `StarMap` UI**, **en fazla 2 gemilik baskın** (ekran dışı gösterge yok) ve **`Salvage` enkaz görsel/UI cilası**.
+- Vagon modelleri: `Assets/_Project/Models/Wagon_*.fbx`
+- İstasyon, asteroit, korsan, kapalı enkaz ve rota haritası modelleri: `Assets/_Project/Resources/`
+- Blender kaynakları ve üretim scriptleri: `Tools/Blender/`
+- Vagon modellerini prefab'lara bağlayan editör aracı: `Assets/_Project/Editor/WagonModelSetup.cs`

@@ -1,4 +1,7 @@
 # S5-09b: İstasyon arayüzü ve görsel bağlar
+
+> **Bugün:** `K` ve acil kaçış yoktur. Pazar, vagon bakımı ve rota ayrı panellerdir (`MarketPanel`, `WagonPanel`, `RouteMapPanel`). Teslimat ödülü vardır (`TripEconomy`).
+
 Model: Gemini (bitince Claude inceler)
 
 ## Genel

@@ -1,5 +1,7 @@
 # S5-11 — İstasyona varış ve acil dönüş
 
+> **Bugün:** `K` acil dönüş ve `TryEmergencyReturn` kaldırıldı. Sefere planlı rotayla `D` / `W` tuşuyla çıkılır, "Sefere Çık" düğmesi yoktur. Tren geri giderek çıktığı istasyona dönebilir (`Voyage.TryReturn`). İstasyonların kendi modelleri vardır.
+
 **Model:** Claude (uygulandı, tekrar yapma). **Bağımlılık:** S5-09b bitmiş ve onaylanmış olmalı (aynı dosyalar).
 
 ## Kullanıcı onayı (24.12.2026)

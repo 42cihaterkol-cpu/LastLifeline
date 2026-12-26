@@ -1,4 +1,7 @@
 # S5-09a: İstasyon ekonomisi
+
+> **Bugün:** Fiyatlar kodda değil asset'lerdedir: vagon `*ModuleDef.asset`, yakıt ve onarım `Data/Stations`, başlangıç parası `GameRules.asset`. Aşağıdaki sayılar yalnız yedek değerdir. Onarım hasarlı kokpiti de kapsar.
+
 Model: Gemini (bitince Claude inceler)
 
 ## Mevcut durum
