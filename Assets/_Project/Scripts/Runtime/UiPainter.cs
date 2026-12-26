@@ -79,6 +79,13 @@ namespace Game.Runtime
             return false;
         }
 
+        /// <summary>Turkuaz çerçeveli, her zaman açık düğme.</summary>
+        public static bool BorderButton(Rect rect, string label, Color background, GUIStyle style)
+        {
+            Fill(rect, Turquoise);
+            return Button(new Rect(rect.x + 2f, rect.y + 2f, rect.width - 4f, rect.height - 4f), label, true, background, style);
+        }
+
         /// <summary>Düğme zemini: imleç üstündeyken açılır, kapalıyken laciverte yaklaşır.</summary>
         public static Color ButtonFill(bool enabled, bool hover, Color background)
         {

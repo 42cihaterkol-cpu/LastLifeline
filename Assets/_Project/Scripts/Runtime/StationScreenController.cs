@@ -26,9 +26,6 @@ namespace Game.Runtime
         private const string VipName = "VIP Vali";
         private const string VipCargoKey = "Cargo_PassengerDiplomats";
 
-        private const int PanelWagons = 0;
-        private const int PanelMarket = 1;
-        private const string LabelWagonPanel = "VAGON BAKIM";
         private const string LabelTacticalSort = "Taktiksel Diz";
         private const string LabelReverse = "Ters Çevir";
         private const string LabelAutoLoad = "Otomatik Yükle";
@@ -40,28 +37,6 @@ namespace Game.Runtime
         private const string PromptSell = "Satmak için aynı düğmeye tekrar tıkla.";
         private const string PromptDrop = "Yükü burada bırakmak için aynı düğmeye tekrar tıkla.";
         private const string PromptScrap = "Hurdaya ayırmak için aynı düğmeye tekrar tıkla.";
-        private const string LabelDockRoute = "ROTA";
-        private const string LabelDockMarket = "PAZAR";
-        private const string LabelDockWagons = "VAGON ve\nGELİŞTİRME";
-        private const float DockRouteSize = 150f;
-        private const float DockSideWidth = 210f;
-        private const float DockSideHeight = 84f;
-        private const float DockGap = 18f;
-        private const float DockScoreWidth = 150f;
-        private const string LabelDockScores = "LİDERLİK\nTABLOSU";
-        private const float DockBottomMargin = 56f;
-        private const int CircleTextureSize = 128;
-        private const float ReferenceHeight = 1080f;
-        private const float ReferenceWidth = 1280f;
-
-        // Panelin yanındaki PAZAR / VAGON BAKIM / ROTA düğmeleri; üç ekranda da aynı yerde durur
-        private const float PanelWidth = 1240f;
-        private const float ScreenMargin = 20f;
-        private const float RailWidth = 190f;
-        private const float RailTop = 24f;
-        private const float RailButtonHeight = 78f;
-        private const float RailGap = 12f;
-        private const float RailPanelGap = 14f;
         private const float WagonRowHeight = 54f;
         private const float AskWidth = 720f;
         private const float AskHeight = 260f;
@@ -154,9 +129,7 @@ namespace Game.Runtime
         private bool _canRefillAmmo;
         private bool _canRepair;
 
-        private Texture2D _circleTexture;
         private GUIStyle _titleStyle;
-        private GUIStyle _titleStyleCentered;
         private GUIStyle _cardValueStyle;
         private GUIStyle _textStyle;
         private GUIStyle _smallStyle;
@@ -210,7 +183,9 @@ namespace Game.Runtime
         private int _marketRowCount;
         private bool _marketDirty = true;
         private bool _wasDockedForMarket;
-        private int _activePanel;
+        private StationTab _activeTab;
+        private readonly DockMenuScreen _dockMenu = new DockMenuScreen();
+        private readonly StationRail _rail = new StationRail();
 
         private readonly StringBuilder _sb = new StringBuilder(160);
         private string _statusMessage = IdleMessage;
@@ -401,7 +376,12 @@ namespace Game.Runtime
             {
                 ClearConfirm();
                 _askModuleId = -1;
-                DrawDockMenu();
+                if (IsDockMenuVisible())
+                {
+                    EnsureStyles();
+                    HandleDockAction(_dockMenu.Draw(hudController.GoalText));
+                }
+
                 DrawRailOnRouteScreen();
                 return;
             }
@@ -417,15 +397,15 @@ namespace Game.Runtime
 
             Matrix4x4 oldMatrix = GUI.matrix;
             int oldDepth = GUI.depth;
-            float scale = PanelScale();
+            float scale = StationRail.ScaleFor(Screen.width, Screen.height);
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             GUI.depth = -10; // Uçuş HUD'unun üstünde çizilir ve tıklamayı önce alır.
 
             float screenWidth = Screen.width / scale;
             float screenHeight = Screen.height / scale;
             float h = Mathf.Min(960f, screenHeight - 40f);
-            const float w = PanelWidth;
-            var panel = new Rect(PanelLeft(screenWidth), (screenHeight - h) * 0.5f, w, h);
+            const float w = StationRail.PanelWidth;
+            var panel = new Rect(StationRail.PanelLeft(screenWidth), (screenHeight - h) * 0.5f, w, h);
 
             // Satış / hurda sorusu açıkken alttaki hiçbir düğme tıklanamaz
             bool asking = _askModuleId >= 0;
@@ -437,7 +417,7 @@ namespace Game.Runtime
             float y = panel.y + 14f;
             float contentW = w - 48f;
 
-            Text(new Rect(x, y, contentW, 40f), _activePanel == PanelMarket ? LabelDockMarket : LabelWagonPanel, _titleStyle, Turquoise);
+            Text(new Rect(x, y, contentW, 40f), StationRail.Title(_activeTab), _titleStyle, Turquoise);
             Text(new Rect(x + contentW - 360f, y + 8f, 360f, 24f), hudController.GoalText, _smallStyle, Turquoise);
             string storm = hudController.StormText;
             if (storm != null)
@@ -461,7 +441,7 @@ namespace Game.Runtime
             y += 96f;
 
             float footerY = panel.yMax - 62f;
-            if (_activePanel == PanelWagons)
+            if (_activeTab == StationTab.Wagons)
             {
                 DrawMaintenancePanel(x, y, contentW, footerY - 8f);
             }
@@ -479,7 +459,7 @@ namespace Game.Runtime
             }
 
             // En son: tıklama paneli değiştirse de bu karenin çizimi tek panelle tamamlanmış olur
-            DrawRail(screenWidth, _activePanel == PanelMarket ? LabelDockMarket : LabelWagonPanel);
+            HandleDockAction(_rail.Draw(screenWidth, _activeTab));
 
             GUI.enabled = true;
             if (asking)
@@ -592,17 +572,6 @@ namespace Game.Runtime
             return true;
         }
 
-        /// <summary>Panel ile yan düğmeler dar ekranda da yan yana sığacak ölçek. O(1).</summary>
-        private static float PanelScale()
-        {
-            const float NeededWidth = PanelWidth + RailWidth + RailPanelGap + (2f * ScreenMargin);
-            return Mathf.Min(Screen.height / ReferenceHeight, Screen.width / NeededWidth);
-        }
-
-        /// <summary>Panel ortada durur; solunda düğmelere yer kalmıyorsa gerektiği kadar sağa kayar. O(1).</summary>
-        private static float PanelLeft(float screenWidth) =>
-            Mathf.Max((screenWidth - PanelWidth) * 0.5f, ScreenMargin + RailWidth + RailPanelGap);
-
         /// <summary>ROTA ekranı açıkken aynı yan düğmeleri aynı yere çizer. O(1), 0 GC.</summary>
         private void DrawRailOnRouteScreen()
         {
@@ -616,96 +585,39 @@ namespace Game.Runtime
             EnsureStyles();
             Matrix4x4 oldMatrix = GUI.matrix;
             int oldDepth = GUI.depth;
-            float scale = PanelScale();
+            float scale = StationRail.ScaleFor(Screen.width, Screen.height);
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             GUI.depth = -10;
-            DrawRail(Screen.width / scale, LabelDockRoute);
+            HandleDockAction(_rail.Draw(Screen.width / scale, StationTab.Route));
             GUI.matrix = oldMatrix;
             GUI.depth = oldDepth;
         }
 
-        /// <summary>PAZAR, VAGON BAKIM ve ROTA düğmelerini alt alta çizer; açık olan turkuaz dolguludur. O(1), 0 GC.</summary>
-        private void DrawRail(float screenWidth, string open)
+        /// <summary>Giriş ve yan düğmelerin işini yapar. O(k), 0 GC.</summary>
+        private void HandleDockAction(DockAction action)
         {
-            var rect = new Rect(PanelLeft(screenWidth) - RailPanelGap - RailWidth, RailTop, RailWidth, RailButtonHeight);
-            if (RailButton(rect, LabelDockMarket, open))
+            switch (action)
             {
-                OpenStationPanel(PanelMarket);
-            }
-
-            rect.y += RailButtonHeight + RailGap;
-            if (RailButton(rect, LabelWagonPanel, open))
-            {
-                OpenStationPanel(PanelWagons);
-            }
-
-            rect.y += RailButtonHeight + RailGap;
-            if (RailButton(rect, LabelDockRoute, open))
-            {
-                ClearConfirm();
-                hudController.ShowDockScreen(GameScreen.StarMapEditor);
+                case DockAction.OpenMarket:
+                    OpenStationPanel(StationTab.Market);
+                    break;
+                case DockAction.OpenWagons:
+                    OpenStationPanel(StationTab.Wagons);
+                    break;
+                case DockAction.OpenRoute:
+                    ClearConfirm();
+                    hudController.ShowDockScreen(GameScreen.StarMapEditor);
+                    break;
+                case DockAction.ToggleRoute:
+                    hudController.ToggleStarMapScreen();
+                    break;
+                case DockAction.OpenLeaderboard:
+                    hudController.OpenLeaderboard();
+                    break;
             }
         }
 
-        /// <summary>Yan düğme; zaten açık olan ekranınkine basmak bir şey değiştirmez.</summary>
-        private bool RailButton(Rect rect, string label, string open)
-        {
-            bool isOpen = ReferenceEquals(label, open);
-            Fill(rect, Turquoise);
-            return Button(new Rect(rect.x + 2f, rect.y + 2f, rect.width - 4f, rect.height - 4f), label, true, isOpen ? Turquoise : Navy)
-                && !isOpen;
-        }
-
-        /// <summary>
-        /// Kenetliyken ve hiçbir menü açık değilken alt ortada ROTA / PAZAR / VAGON / LİDERLİK giriş düğmelerini çizer. O(1), 0 GC.
-        /// </summary>
-        private void DrawDockMenu()
-        {
-            if (!IsDockMenuVisible())
-            {
-                return;
-            }
-
-            EnsureStyles();
-            EnsureCircleTexture();
-
-            Matrix4x4 oldMatrix = GUI.matrix;
-            float scale = Mathf.Min(Screen.height / ReferenceHeight, Screen.width / ReferenceWidth);
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
-
-            float centerX = Screen.width / scale * 0.5f;
-            float centerY = (Screen.height / scale) - DockBottomMargin - (DockRouteSize * 0.5f);
-            float sideY = centerY - (DockSideHeight * 0.5f);
-            float sideOffset = (DockRouteSize * 0.5f) + DockGap;
-
-            if (DockSideButton(new Rect(centerX - sideOffset - DockSideWidth, sideY, DockSideWidth, DockSideHeight), LabelDockMarket))
-            {
-                OpenStationPanel(PanelMarket);
-            }
-
-            if (DockSideButton(new Rect(centerX + sideOffset, sideY, DockSideWidth, DockSideHeight), LabelDockWagons))
-            {
-                OpenStationPanel(PanelWagons);
-            }
-
-            if (DockSideButton(
-                new Rect(centerX + sideOffset + DockSideWidth + DockGap, sideY, DockScoreWidth, DockSideHeight), LabelDockScores))
-            {
-                hudController.OpenLeaderboard();
-            }
-
-            var goalRect = new Rect(centerX - 170f, centerY - (DockRouteSize * 0.5f) - 46f, 340f, 32f);
-            Fill(goalRect, Navy);
-            Text(goalRect, hudController.GoalText, _smallStyleCentered, Turquoise);
-
-            if (DockRoundButton(new Vector2(centerX, centerY), DockRouteSize, LabelDockRoute))
-            {
-                hudController.ToggleStarMapScreen();
-            }
-
-            GUI.matrix = oldMatrix;
-        }
-
+        /// <summary>Kenetliyken ve hiçbir menü açık değilken <c>true</c>. O(1), 0 GC.</summary>
         private bool IsDockMenuVisible()
         {
             if (hudController == null || hudController.IsGameOver
@@ -717,85 +629,22 @@ namespace Game.Runtime
             return !hudController.ScreenStack.TryPeek(out GameScreen top) || top == GameScreen.FlightHud;
         }
 
-        private void OpenStationPanel(int panel)
+        private void OpenStationPanel(StationTab tab)
         {
-            if (_activePanel != panel)
+            if (_activeTab != tab)
             {
                 // Diğer panelin onayı ve mesajı bu panele taşınmaz
                 ClearConfirm();
                 _statusMessage = IdleMessage;
-                _activePanel = panel;
+                _activeTab = tab;
             }
 
             hudController.ShowDockScreen(GameScreen.Station);
         }
 
-        private bool DockSideButton(Rect rect, string label)
-        {
-            Fill(rect, Turquoise);
-            return Button(new Rect(rect.x + 2f, rect.y + 2f, rect.width - 4f, rect.height - 4f), label, true, Navy);
-        }
-
-        private bool DockRoundButton(Vector2 center, float size, string label)
-        {
-            var rect = new Rect(center.x - (size * 0.5f), center.y - (size * 0.5f), size, size);
-            bool hover = (Event.current.mousePosition - center).sqrMagnitude <= size * size * 0.25f;
-
-            Color old = GUI.color;
-            GUI.color = OffWhite;
-            GUI.DrawTexture(rect, _circleTexture);
-            GUI.color = hover ? Color.Lerp(Turquoise, Color.white, 0.3f) : Turquoise;
-            GUI.DrawTexture(new Rect(rect.x + 4f, rect.y + 4f, size - 8f, size - 8f), _circleTexture);
-            GUI.color = old;
-
-            Text(rect, label, _titleStyleCentered, Navy);
-
-            // Köşelerdeki tıklamalar daireye sayılmaz.
-            if (GUI.Button(rect, GUIContent.none, GUIStyle.none) && hover)
-            {
-                AudioFeedback.Current?.Play(SfxKind.Click);
-                return true;
-            }
-
-            return false;
-        }
-
-        /// <summary>Kenarı yumuşatılmış beyaz daire dokusunu yalnızca bir kez üretir. O(n²), sonraki çağrılarda O(1).</summary>
-        private void EnsureCircleTexture()
-        {
-            if (_circleTexture != null)
-            {
-                return;
-            }
-
-            _circleTexture = new Texture2D(CircleTextureSize, CircleTextureSize, TextureFormat.RGBA32, false)
-            {
-                wrapMode = TextureWrapMode.Clamp,
-                hideFlags = HideFlags.HideAndDontSave
-            };
-            var pixels = new Color32[CircleTextureSize * CircleTextureSize];
-            float radius = CircleTextureSize * 0.5f;
-            for (int py = 0; py < CircleTextureSize; py++)
-            {
-                for (int px = 0; px < CircleTextureSize; px++)
-                {
-                    float dx = px + 0.5f - radius;
-                    float dy = py + 0.5f - radius;
-                    float alpha = Mathf.Clamp01(radius - Mathf.Sqrt((dx * dx) + (dy * dy)));
-                    pixels[(py * CircleTextureSize) + px] = new Color32(255, 255, 255, (byte)(alpha * 255f));
-                }
-            }
-
-            _circleTexture.SetPixels32(pixels);
-            _circleTexture.Apply(false, true);
-        }
-
         private void OnDestroy()
         {
-            if (_circleTexture != null)
-            {
-                Destroy(_circleTexture);
-            }
+            _dockMenu.Release();
         }
 
         private void DrawMaintenancePanel(float x, float y, float contentW, float bottom)
@@ -1347,12 +1196,14 @@ namespace Game.Runtime
             _textStyle.active.textColor = Color.white;
             _askStyle = new GUIStyle(_textStyle) { wordWrap = true };
             _titleStyle = new GUIStyle(_textStyle) { fontSize = 30, fontStyle = FontStyle.Bold };
-            _titleStyleCentered = new GUIStyle(_titleStyle) { alignment = TextAnchor.MiddleCenter };
+            var titleCentered = new GUIStyle(_titleStyle) { alignment = TextAnchor.MiddleCenter };
             _cardValueStyle = new GUIStyle(_textStyle) { fontSize = 34, fontStyle = FontStyle.Bold };
             _smallStyle = new GUIStyle(_textStyle) { fontSize = 18, fontStyle = FontStyle.Bold };
             _cardNoteStyle = new GUIStyle(_textStyle) { fontSize = 16 };
             _smallStyleCentered = new GUIStyle(_smallStyle) { alignment = TextAnchor.MiddleCenter };
             _buttonStyle = new GUIStyle(_textStyle) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            _dockMenu.SetStyles(titleCentered, _smallStyleCentered, _buttonStyle);
+            _rail.SetStyles(_buttonStyle);
         }
 
         private bool Button(Rect rect, string label, bool enabled, Color background)
