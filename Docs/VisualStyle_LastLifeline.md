@@ -69,7 +69,31 @@ Vagonlar bu tonların `Materials/Wagons/Wagon_*` sürümlerini kullanır (`LastL
 
 ---
 
-## 5. Modeller nerede
+## 5. Mini harita ve hikâye pencereleri
+
+**Mini harita (`MiniMapPanel`)**
+- Yeri sol üst köşedir. Vagon çubuğu oraya kadar uzarsa çubuğun altına iner.
+- Zemin koyu lacivert, çerçeve ve hatlar camgöbeğidir; zeminde küçük soluk yıldızlar vardır. **Sarı yoktur.**
+- Güvenli hat düz, kestirme kesikli, seçili rota kalın ve parlaktır.
+- İstasyon kare işaret ve kısa addır; gidilen istasyon daha büyük ve parlaktır. Kilitli istasyon soluk `?`'dir.
+- Gemi, turkuaz çerçeveli beyaz baklava işaretidir.
+
+| Öğe | Renk (R, G, B, saydamlık) |
+| :--- | :--- |
+| Zemin | 0.03, 0.05, 0.11, 0.94 |
+| Güvenli hat | 0.25, 0.82, 0.88, 0.45 |
+| Kestirme | 0.25, 0.82, 0.88, 0.28 |
+| Seçili rota | 0.45, 0.95, 1.00, 1.00 |
+
+Büyük rota haritasının renkleri ayrıdır: güvenli hat yeşil, kestirme kesikli kırmızı, fırtınalı hat turuncudur.
+
+**Hikâye pencereleri (`IntroScreen`, `StoryNoteScreen`)**
+- Duraklatma menüsüyle aynı pencereyi kullanır (`MenuWindow`): karartılmış arka plan, ortada lacivert panel, turkuaz başlık ve tek turkuaz düğme.
+- Enkaz kaydında üstteki cümle soluk, kaydın kendisi kırık beyazdır.
+
+---
+
+## 6. Modeller nerede
 
 - Vagon modelleri: `Assets/_Project/Models/Wagon_*.fbx`
 - İstasyon, asteroit, korsan, kapalı enkaz ve rota haritası modelleri: `Assets/_Project/Resources/`

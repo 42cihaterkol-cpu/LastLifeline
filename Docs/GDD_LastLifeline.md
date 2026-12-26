@@ -15,6 +15,8 @@
 
 Oyuncu bir uzay trenini yönetir. İstasyondan yük ve yolcu alır, rotasını seçer, yolda treni korur ve yükü hedefine götürür.
 
+**Hikâye:** Büyük Güneş Patlaması hatları yakmış, istasyonlar susmuştur. Oyuncu, Turna gemisinin kaptanı Deniz Aral'dır; hatları yeniden bağlarken kaybolan kardeşi Ege'nin izini sürer. Giriş yazısı her yeni oyunda bir kez çıkar. Ege'nin beş kaydı bulunan enkazlardan gelir, zafer ekranı hikâyeyi bitirir. Bütün metinler `Data/Story.asset` içindedir.
+
 1. **İstasyon:** Oyun Alpha Dock'ta başlar. Trende iki biyo vagon ve bir taret vardır; ilk biyo vagon Ceres'e gidecek yükle doludur.
    - **PAZAR:** Yük al, sütunlara göre sırala, Otomatik Yükle, tamir kiti al.
    - **VAGON ve GELİŞTİRME:** Vagon al, sat, hurdaya ayır, sırasını değiştir; yakıt, mermi ve onarım al.
@@ -22,13 +24,19 @@ Oyuncu bir uzay trenini yönetir. İstasyondan yük ve yolcu alır, rotasını s
 2. **Sefer:** Tren yalnız ileri ve geri gider. Güvenli hat daha az, kestirme daha çok tehlikelidir.
    - Asteroitler ve asteroit yağmurları vagonlara hasar verir veya bağlantıyı koparır.
    - Korsanlar trenin yanında uçup ateş eder. Aynı vagona yeterince isabet gelirse o vagon ve arkasındakiler kopar. Kestirmede ve fırtınalı hatta bazen **TOPLU BASKIN** olur.
-   - Kopan vagona geri gidince yeniden bağlanır. Yol kenarındaki enkaz, yanında durunca çekilir; içi istasyonda açılır.
+   - Kopan vagona geri gidince yeniden bağlanır. Yol kenarındaki enkaz, yanında durunca çekilir.
    - Güneş fırtınası bir güvenli hattı geçici olarak tehlikeli yapar.
+   - Sol üstteki **mini harita** istasyonları, döşeli hatları, seçili rotayı ve geminin anlık yerini gösterir. Kilitli istasyon `?` olarak durur. Yalnız yolda görünür, tıklanmaz.
 3. **Varış:** Tren kendiliğinden kenetlenir. Hedefi o istasyon olan yük ödenir. Geride kalan kopuk vagonlar silinir.
+   - Trene bağlı enkazın içi burada açılır ve ondan çıkan **kayıt** ekranın ortasında okunur. Üstündeki cümle enkazın içeriğine göre değişir. Birden çok enkaz ulaşırsa kayıtlar art arda gelir; beşinciden sonra yenisi gelmez.
    - Tren geri dönerse çıktığı istasyona yeniden kenetlenir; rota ve pazar aynı kalır.
 4. **Yeni hatlar:** Helios, Kepler ve Vega kilitli başlar. Haritadan **HAT AL** ile hattı alınır, tren ilk kez varınca istasyon açılır.
 
-**Kazanma:** Üç görev bitince oyun kazanılır: kilitli istasyonları aç, farklı istasyonlara teslimat yap, teslimatlardan para kazan. Görevler seferde sağ altta görünür.
+**Kazanma:** Dört görev bitince oyun kazanılır. Görevler seferde sağ altta görünür.
+1. Kilitli istasyonları aç.
+2. Her istasyona yük teslim et.
+3. Teslimatlardan para kazan.
+4. Enkaz bul ve istasyona ulaştır. Yalnız yolda bulunup trene bağlı gelen enkaz sayılır; oyuncunun kendi kopan vagonu ve geride kalan enkaz sayılmaz.
 
 **Kaybetme:** Oyun iki durumda biter:
 - Yakıt biter ve oyuncu yakıt tankerini reddeder.
@@ -64,7 +72,7 @@ Hasar üç aşamalıdır: çalışıyor, sarı arıza (vagon işini yapmaz), pat
 | `T` / `M` | İstasyon ekranı / harita (yalnız istasyonda) |
 | `D`, `W`, `→`, `↑` | İstasyonda: planlı rotayla sefere çık |
 | `Ctrl+Z` / `Ctrl+Y` | İstasyonda: rota düzenlemesini geri al / yinele |
-| `ESC` | Geri; açık ekran yoksa duraklat |
+| `ESC` | Geri; açık ekran yoksa duraklat. Giriş yazısını ve enkaz kaydını da kapatır. |
 | `Enter` | Oyun bitince yeniden başlat |
 
 Liderlik tablosu duraklatma menüsünden, oyun sonu ve zafer ekranlarından açılır.
@@ -94,12 +102,13 @@ Bağımlılık yalnız aşağı doğrudur.
 
 Yollar `Assets/_Project/` içindedir. `C/` = `Scripts/Collections`, `S/` = `Scripts/Simulation`, `R/` = `Scripts/Runtime`.
 
-### Oyun döngüsü (slayt 4)
+### Dünya, hikâye ve oyun döngüsü (slayt 3-4)
 
 | Sunum | Dosya |
 | :--- | :--- |
+| World, story: kaybolan kardeşin izi | `Data/Story.asset`, `S/StoryLog.cs`, `R/IntroScreen.cs`, `R/StoryNoteScreen.cs` |
 | Station: yolcular sırayla biner, yük alınır, vagon eklenir | `S/DockQueue.cs`, `S/StationMarket.cs`, `S/StationServices.cs`, `R/StationScreenController.cs` |
-| Journey: rota, haydut, fırtına, telgraf | `S/Voyage.cs`, `S/RaidSchedule.cs`, `S/EventScheduler.cs`, `R/RadioSignalFeed.cs` |
+| Journey: rota, haydut, fırtına, telgraf | `S/Voyage.cs`, `S/RaidSchedule.cs`, `S/EventScheduler.cs`, `R/RadioSignalFeed.cs`, `R/MiniMapPanel.cs` |
 | Market: satış; fiyat, ağırlık ve nadirliğe göre sıralama | `S/TripEconomy.cs`, `S/MarketBoard.cs`, `R/MarketPanel.cs` |
 | Upgrade: yeni vagon, yeni hat, yeni şehir | `R/WagonPanel.cs`, `S/TrackNetwork.cs`, `R/TrackMapPanel.cs` |
 
@@ -117,6 +126,8 @@ Yollar `Assets/_Project/` içindedir. `C/` = `Scripts/Collections`, `S/` = `Scri
 | `TimeCompass`: son 10 saniye | `S/BlackBoxRecorder.cs`, `R/TimeCompassController.cs` | `C/Deque.cs` |
 | `EventScheduler`: VIP ve zamanlı olaylar | `S/EventScheduler.cs` | `C/MinHeap.cs` |
 | `RoutePlanner`: BFS + Dijkstra | `S/RoutePlanning.cs` | `C/RingQueue.cs` (BFS), `C/MinHeap.cs` (Dijkstra) |
+
+`RingQueue`, sunumun istediği dört yerden başka enkaz kayıtlarının sırasında da kullanılır (`S/StoryLog.cs`).
 
 ### Sıralamalar (slayt 17)
 
@@ -161,6 +172,7 @@ Hepsi `Assets/_Project/Data/` altındadır.
 | `AsteroidWaveDef.asset` | Asteroit ve yağmur sıklığı, hızı, hasarı |
 | `RaiderWaveDef.asset` | Baskın olasılığı, gemi sayısı, kaç isabette kopma |
 | `DefaultShipFlightConfig.asset` | Hız, itki, yakıt tüketimi, kütlenin etkisi |
+| `Story.asset` | Sayı değil metin: giriş, beş kayıt, enkaz türüne göre cümleler, zafer cümlesi |
 
 Kodda bazı varsayılan sayılar da durur. Bunlar asset verilmeyen yerlerde (çoğunlukla testlerde) kullanılır; oyun asset'i okur.
 
@@ -193,6 +205,9 @@ n = eleman, V = istasyon, E = hat, k = saklanan sonuç.
 | Güvenli rota düğmesi, `SafePathFinder` | O(V² + V·E), dizi tabanlı Dijkstra |
 | Kara kutu kaydı | O(vagon sayısı); 500 kayıt, 4 MB altı |
 | Vagon takibi | O(n) |
+| Enkaz kaydı ekleme ve kapatma, `StoryLog` | O(1) |
+| Mini haritada istasyon ve gemi yeri, `MapProjection` | Kurulum ve sorgu O(V) |
+| Mini harita çizimi, `MiniMapPanel` | O(V² + rota uzunluğu); V = 6 |
 | Taktiksel Diz | O(C(n,t) · 2^(n−t) · n); t = taret. Üstel ama vagon sayısı en fazla 11 |
 
 Taktiksel Diz önce `SortInPlace` ile soğutma gruplarını kurar, sonra taretleri en çok vagonu koruyacak yerlere koyar.
@@ -201,7 +216,7 @@ Taktiksel Diz önce `SortInPlace` ile soğutma gruplarını kurar, sonra taretle
 
 ## 7. Testler
 
-Unity'de: **Window > General > Test Runner**. EditMode saf kuralları, PlayMode açık sahneyi dener.
+Unity'de: **Window > General > Test Runner**. EditMode saf kuralları, PlayMode açık sahneyi dener. Bugün **EditMode'da 1025, PlayMode'da 16 test** vardır.
 
 | Sunumdaki hedef | Test |
 | :--- | :--- |
@@ -213,7 +228,9 @@ Unity'de: **Window > General > Test Runner**. EditMode saf kuralları, PlayMode 
 | 10.000+ satır | `SortTests.HybridQuickSort_TenThousand_…`, `LeaderboardTests` |
 | Yasaklı API | `BannedApiTests` |
 
-**PlayMode (13 test):**
+Son eklenenlerin EditMode testleri: `MissionTests` (dört görev), `StoryLogTests` ve `StoryAssetTests` (kayıt sırası, metinlerin birebirliği), `MiniMapTests` (istasyon ve gemi yeri, `?` kuralı, panellerin üst üste binmemesi).
+
+**PlayMode (16 test):**
 
 | Dosya | Ne dener |
 | :--- | :--- |
@@ -224,16 +241,18 @@ Unity'de: **Window > General > Test Runner**. EditMode saf kuralları, PlayMode 
 | `ExpeditionPlayTests` | Hattı alınan istasyon ilk varışta açılır |
 | `ReturnAndRescuePlayTests` | Geri dönüş, geride kalan vagonların silinmesi, kokpit yardımı |
 | `PauseLeaderboardPlayTests` | Liderlik tablosu duraklatma menüsünden açılır |
+| `StoryPlayTests` | Giriş bir kez çıkar; iki enkazın kaydı istasyonda art arda gelir; geri sarılan enkaz kayıt vermez |
 
 ---
 
 ## 8. Bilinen eksikler
 
 - **Profiler kaydı eski:** Elimizdeki kayıtlar 15 Aralık'tan; bugünkü oyunu göstermez. `ProfilerCaptures/` Git'e de girmez, PR'a görüntü ayrıca eklenmelidir.
-- **Büyük sınıflar:** `StarMapAndHudController` (yaklaşık 1600 satır), `StationScreenController` ve `CorridorDefenseController` (yaklaşık 1000'er satır) "ince MonoBehaviour" kuralına göre hâlâ büyüktür.
+- **Büyük sınıflar:** `StarMapAndHudController` (yaklaşık 1700 satır), `StationScreenController` ve `CorridorDefenseController` (yaklaşık 1000'er satır) "ince MonoBehaviour" kuralına göre hâlâ büyüktür.
 - **Ekran çizimi ölçülmüyor:** GC testleri `OnGUI`'yi saymaz.
 - **Sahne farkı:** `World` ve `Station` ayrı sahne değildir (Bölüm 3).
 - **İtibar etkisizdir:** `ReputationModel` durur ama fiyatı ve ödülü değiştirmez.
 - **Hat almanın geri alması yoktur:** `Ctrl+Z` yalnız rota düzenlemesini geri alır.
 - **Kalıntı bileşen:** `SectorWaveAndTurretTester` sahnede durur; tuşu yoktur, otomatik üretimi kapalıdır.
 - **Kayıt yoktur:** Oyun kapanınca ilerleme saklanmaz.
+- **Kullanılmayan cümle:** `Story.asset` içindeki yük enkazı cümlesi (`freightNote`) ekrana gelmez, çünkü oyunda içi yük dolu enkaz çıkmaz.
