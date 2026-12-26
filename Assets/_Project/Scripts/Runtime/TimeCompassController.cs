@@ -17,7 +17,7 @@ namespace Game.Runtime
     {
         // 10 saniyelik kayıt yaklaşık 3,3 saniyede sarılır
         private const int RecordsPerStep = 3;
-        // Yanlışlıkla dokunuş 300 kr harcatmasın
+        // Yanlışlıkla dokunuş kredi harcatmasın
         private const float HoldSeconds = 0.25f;
 
         private static readonly Color ScreenTint = new Color(0.10f, 0.38f, 0.95f, 0.26f);
@@ -27,7 +27,8 @@ namespace Game.Runtime
         private static readonly Color OffWhite = new Color(0.92f, 0.94f, 0.97f, 1f);
 
         private readonly BlackBoxRecorder _recorder = new BlackBoxRecorder();
-        private readonly RewindCharge _charge = new RewindCharge();
+        private RewindCharge _charge = new RewindCharge();
+        private string _noCreditsText = string.Empty;
         private readonly string[] _countdownTexts = new string[(BlackBoxRecorder.Seconds * 10) + 1];
 
         private StarMapAndHudController _hud;
@@ -50,12 +51,15 @@ namespace Game.Runtime
 
         /// <summary>Sahne bileşenlerini bağlar; HUD, <c>Awake</c> içinde bir kez çağırır. O(1).</summary>
         public void Initialize(
-            StarMapAndHudController hud, ShipController ship, ShipChainController chain, CorridorDefenseController defense)
+            StarMapAndHudController hud, ShipController ship, ShipChainController chain, CorridorDefenseController defense,
+            int rewindPrice)
         {
             _hud = hud;
             _ship = ship;
             _chain = chain;
             _defense = defense;
+            _charge = new RewindCharge(rewindPrice);
+            _noCreditsText = "Zaman Pusulası için " + rewindPrice + " kr gerekir.";
         }
 
         /// <summary>İstasyona kenetlenince hakkı yeniler ve eski seferin kayıtlarını siler. O(1), 0 GC.</summary>
@@ -226,10 +230,10 @@ namespace Game.Runtime
             }
         }
 
-        private static string BlockText(RewindBlock block) => block switch
+        private string BlockText(RewindBlock block) => block switch
         {
             RewindBlock.AlreadyUsed => "Zaman Pusulası bu sefer kullanıldı; istasyonda yenilenir.",
-            RewindBlock.NotEnoughCredits => "Zaman Pusulası için 300 kr gerekir.",
+            RewindBlock.NotEnoughCredits => _noCreditsText,
             RewindBlock.TooShort => "Geri sarmak için henüz erken.",
             _ => string.Empty,
         };

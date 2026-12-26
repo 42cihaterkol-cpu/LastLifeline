@@ -376,7 +376,8 @@ namespace Game.Simulation
             DLNode<ShipModuleState> node,
             out int creditsEarned,
             out ModuleTradeResult tradeResult,
-            StationPrices prices = null)
+            StationPrices prices = null,
+            EconomyRules economy = null)
         {
             if (wallet == null)
             {
@@ -406,7 +407,8 @@ namespace Game.Simulation
                 return StationServiceStatus.InvalidModule;
             }
 
-            tradeResult = chain.TrySellModule(node, isDocked, baseValue, out creditsEarned);
+            tradeResult = chain.TrySellModule(
+                node, isDocked, baseValue, out creditsEarned, (economy ?? EconomyRules.Default).SellRatePercent);
             if (tradeResult != ModuleTradeResult.Success)
             {
                 creditsEarned = 0;
@@ -428,7 +430,8 @@ namespace Game.Simulation
             DLNode<ShipModuleState> node,
             out int creditsEarned,
             out ModuleTradeResult tradeResult,
-            StationPrices prices = null)
+            StationPrices prices = null,
+            EconomyRules economy = null)
         {
             if (wallet == null)
             {
@@ -458,7 +461,8 @@ namespace Game.Simulation
                 return StationServiceStatus.InvalidModule;
             }
 
-            tradeResult = chain.TryScrapModule(node, isDocked, baseValue, out creditsEarned);
+            tradeResult = chain.TryScrapModule(
+                node, isDocked, baseValue, out creditsEarned, (economy ?? EconomyRules.Default).ScrapRatePercent);
             if (tradeResult != ModuleTradeResult.Success)
             {
                 creditsEarned = 0;
@@ -480,16 +484,17 @@ namespace Game.Simulation
             DLNode<ShipModuleState> node,
             out int creditsEarned,
             out ModuleTradeResult tradeResult,
-            StationPrices prices = null)
+            StationPrices prices = null,
+            EconomyRules economy = null)
         {
-            StationServiceStatus status = SellModule(isDocked, wallet, chain, node, out creditsEarned, out tradeResult, prices);
+            StationServiceStatus status = SellModule(isDocked, wallet, chain, node, out creditsEarned, out tradeResult, prices, economy);
             if (tradeResult != ModuleTradeResult.PassengersAboard || !IsIntact(in node.Value))
             {
                 return status;
             }
 
             chain.UnloadPayload(node, node.Value.CurrentLoad);
-            return SellModule(isDocked, wallet, chain, node, out creditsEarned, out tradeResult, prices);
+            return SellModule(isDocked, wallet, chain, node, out creditsEarned, out tradeResult, prices, economy);
         }
 
         /// <summary>
@@ -503,16 +508,17 @@ namespace Game.Simulation
             DLNode<ShipModuleState> node,
             out int creditsEarned,
             out ModuleTradeResult tradeResult,
-            StationPrices prices = null)
+            StationPrices prices = null,
+            EconomyRules economy = null)
         {
-            StationServiceStatus status = ScrapModule(isDocked, wallet, chain, node, out creditsEarned, out tradeResult, prices);
+            StationServiceStatus status = ScrapModule(isDocked, wallet, chain, node, out creditsEarned, out tradeResult, prices, economy);
             if (tradeResult != ModuleTradeResult.PassengersAboard)
             {
                 return status;
             }
 
             chain.UnloadPayload(node, node.Value.CurrentLoad);
-            return ScrapModule(isDocked, wallet, chain, node, out creditsEarned, out tradeResult, prices);
+            return ScrapModule(isDocked, wallet, chain, node, out creditsEarned, out tradeResult, prices, economy);
         }
 
         /// <summary>Vagon satılabilecek kadar sağlam mı: arızasız, yükü bozulmamış, yolcusu kaybedilmemiş. O(1), 0 GC.</summary>
@@ -520,12 +526,12 @@ namespace Game.Simulation
             => wagon.HealthStage == ModuleHealthStage.Active && !wagon.IsSpoiled && !wagon.IsCriticalLost;
 
         /// <summary>Vagon türünün satış bedeli; alınıp satılmıyorsa 0. O(1), 0 GC.</summary>
-        public static int GetSellValue(ModuleKind kind, StationPrices prices = null)
-            => GetTradeValue(kind, ShipChain.SellRatePercent, prices);
+        public static int GetSellValue(ModuleKind kind, StationPrices prices = null, EconomyRules economy = null)
+            => GetTradeValue(kind, (economy ?? EconomyRules.Default).SellRatePercent, prices);
 
         /// <summary>Vagon türünün hurda bedeli; alınıp satılmıyorsa 0. O(1), 0 GC.</summary>
-        public static int GetScrapValue(ModuleKind kind, StationPrices prices = null)
-            => GetTradeValue(kind, ShipChain.ScrapRatePercent, prices);
+        public static int GetScrapValue(ModuleKind kind, StationPrices prices = null, EconomyRules economy = null)
+            => GetTradeValue(kind, (economy ?? EconomyRules.Default).ScrapRatePercent, prices);
 
         private static int GetTradeValue(ModuleKind kind, int ratePercent, StationPrices prices)
         {
@@ -559,14 +565,16 @@ namespace Game.Simulation
         /// Tamir kiti şu an alınabilir mi; nedenlerin sırası <see cref="ShipChain.TryBuyRepairKit"/> ile aynıdır,
         /// para alınmaz. O(1), 0 GC.
         /// </summary>
-        public static StationServiceStatus CheckBuyRepairKit(int repairKits, int credits)
+        public static StationServiceStatus CheckBuyRepairKit(int repairKits, int credits, EconomyRules economy = null)
         {
             if (repairKits >= ShipChain.MaxRepairKits)
             {
                 return StationServiceStatus.NothingToDo;
             }
 
-            return credits >= ShipChain.RepairKitPrice ? StationServiceStatus.Success : StationServiceStatus.InsufficientCredits;
+            return credits >= (economy ?? EconomyRules.Default).RepairKitPrice
+                ? StationServiceStatus.Success
+                : StationServiceStatus.InsufficientCredits;
         }
 
         /// <summary>Yakıt düğmesi: 1 kredi bile kısmi dolum alır. Uçuş yoksa depo dolu sayılır. O(1), 0 GC.</summary>

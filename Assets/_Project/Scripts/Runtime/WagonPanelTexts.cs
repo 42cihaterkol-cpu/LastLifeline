@@ -47,6 +47,10 @@ namespace Game.Runtime
 
         private readonly WagonRow[] _rows = new WagonRow[ShipChain.MaxChainLength];
         private readonly WagonCard[] _cards = new WagonCard[MaxCards];
+        private readonly EconomyRules _economy;
+
+        /// <param name="economy">Satış, hurda ve yük bırakma oranları.</param>
+        public WagonPanelTexts(EconomyRules economy = null) => _economy = economy ?? EconomyRules.Default;
 
         /// <summary>Kokpit dışındaki bağlı vagon sayısı.</summary>
         public int RowCount { get; private set; }
@@ -128,8 +132,8 @@ namespace Game.Runtime
             for (DLNode<ShipModuleState> n = chain.Attached.Head.Next; n != null && RowCount < _rows.Length; n = n.Next)
             {
                 ref readonly ShipModuleState state = ref n.Value;
-                int sellValue = StationServices.GetSellValue(state.Kind, prices);
-                int scrapValue = StationServices.GetScrapValue(state.Kind, prices);
+                int sellValue = StationServices.GetSellValue(state.Kind, prices, _economy);
+                int scrapValue = StationServices.GetScrapValue(state.Kind, prices, _economy);
 
                 ref WagonRow row = ref _rows[RowCount];
                 row.Node = n;
@@ -164,7 +168,7 @@ namespace Game.Runtime
         }
 
         /// <summary>Yükün hedefi ile "burada bırak" düğmesi; boş vagonda hedef yazılmaz.</summary>
-        private static void RefreshTarget(
+        private void RefreshTarget(
             ref WagonRow row, in ShipModuleState state, ReputationModel reputation, StarMap map, int stationId)
         {
             row.Target = null;
@@ -173,13 +177,15 @@ namespace Game.Runtime
                 return;
             }
 
-            int pay = TripEconomy.GetDropPay(in state, stationId, reputation);
-            TripEconomy.EstimateWagon(in state, out float reward, out _);
+            int pay = TripEconomy.GetDropPay(in state, stationId, reputation, _economy);
+            TripEconomy.EstimateWagon(in state, out float reward, out _, _economy);
             string target = state.CargoDestinationId == 0 ? "her istasyon"
                 : map.TryGetNode(state.CargoDestinationId, out StarNode node) ? node.Name
                 : string.Empty;
             row.Target = "Hedef: " + target + "   Ücret: " + Mathf.RoundToInt(reputation.CalculateReward(reward)) + " kr";
-            row.DropLabel = pay > 0 ? "Burada bırak (%40)  +" + pay + " kr" : "Burada bırak  0 kr";
+            row.DropLabel = pay > 0
+                ? "Burada bırak (%" + _economy.WrongStationPercent + ")  +" + pay + " kr"
+                : "Burada bırak  0 kr";
             row.DropConfirmLabel = "Onayla  +" + pay + " kr";
         }
 

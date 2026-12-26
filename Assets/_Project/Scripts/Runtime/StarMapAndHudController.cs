@@ -37,8 +37,11 @@ namespace Game.Runtime
         [SerializeField] private RadioSignalFeed radioFeed;
         [Tooltip("Hedef, tanker, enkaz, fırtına ve VIP ayarları (Data/GameRules).")]
         [SerializeField] private GameRulesDefinition rules;
+        [Tooltip("Tamir kiti, geri sarma, satış ve ödeme oranları (Data/Economy).")]
+        [SerializeField] private EconomyDefinition economy;
         [SerializeField] private bool showOverlay = true;
 
+        private EconomyRules _economy;
         private StarMap _starMap;
         private RoutePlan _routePlan;
         private RouteEditHistory _history;
@@ -125,6 +128,12 @@ namespace Game.Runtime
 
         /// <summary>Oyunun asset'teki genel kuralları. O(1).</summary>
         public GameRulesDefinition Rules => rules;
+
+        /// <summary>Asset'teki fiyat ve oranlar; ilk erişimde bir kez okunur, bileşenlerin uyanma sırası önemli değildir. O(1).</summary>
+        public EconomyRules Economy => _economy ??= economy != null
+            ? economy.ToRules()
+            : throw new System.InvalidOperationException("Ekonomi asset'i bağlı değil (Data/Economy).");
+
         public StarMap Map => _starMap;
         public RoutePlan Plan => _routePlan;
         public RouteEditHistory History => _history;
@@ -144,7 +153,7 @@ namespace Game.Runtime
             full = 0f;
             if (chainController != null && chainController.Chain != null)
             {
-                TripEconomy.Estimate(chainController.Chain, out current, out full);
+                TripEconomy.Estimate(chainController.Chain, out current, out full, Economy);
             }
 
             return current;
@@ -196,10 +205,10 @@ namespace Game.Runtime
             _stationScreen = GetComponent<StationScreenController>();
             _starMap = StarMap.CreateRing(_stationScreen.BuildMapNodes(), rules.UnitsPerMapUnit, rules.ShortcutHazard);
             BuildVoyageTexts();
-            _planner = new RoutePlanner(_starMap);
+            _planner = new RoutePlanner(_starMap, Economy);
             CreateWorldEvents();
             _flightHud = new FlightHudScreen(_hudTexts, new WagonBar(_hudTexts, LoadSilhouettes()),
-                new AlertBanners(WagonTexts.BuildKindLabels()), _telegraphBanner);
+                new AlertBanners(WagonTexts.BuildKindLabels()), _telegraphBanner, Economy.RewindPrice);
             _routePlan = new RoutePlan(_starMap, startNodeId: 1, initialCapacity: 32, isDocked: true);
             _voyage = new Voyage(_routePlan);
             _history = new RouteEditHistory(initialCapacity: 64);
@@ -233,7 +242,7 @@ namespace Game.Runtime
             }
 
             _timeCompass = new GameObject("TimeCompass").AddComponent<TimeCompassController>();
-            _timeCompass.Initialize(this, shipController, chainController, defenseController);
+            _timeCompass.Initialize(this, shipController, chainController, defenseController, Economy.RewindPrice);
             _audio = new GameObject("AudioFeedback").AddComponent<AudioFeedback>();
         }
 
@@ -754,7 +763,8 @@ namespace Game.Runtime
                 _statusNotice = _arrivalTexts[_voyage.DestinationNodeId, Mathf.Clamp(inspected, 0, ShipChain.MaxChainLength)];
                 if (chainController != null && chainController.Chain != null)
                 {
-                    int pay = TripEconomy.Deliver(chainController.Chain, _wallet, _reputationModel, _voyage.DestinationNodeId);
+                    int pay = TripEconomy.Deliver(
+                        chainController.Chain, _wallet, _reputationModel, _voyage.DestinationNodeId, Economy);
                     if (pay > 0)
                     {
                         _audio?.Play(SfxKind.Money);
@@ -1573,7 +1583,7 @@ namespace Game.Runtime
             {
                 for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
                 {
-                    TripEconomy.EstimateWagon(in n.Value, out float current, out _);
+                    TripEconomy.EstimateWagon(in n.Value, out float current, out _, Economy);
                     hash = unchecked((((hash * 31) + n.Value.CargoDestinationId) * 31) + Mathf.RoundToInt(current) + (n.Value.HasPayload ? 1 : 0));
                 }
             }
@@ -1593,7 +1603,7 @@ namespace Game.Runtime
                     int index = n.Value.CargoDestinationId - 1;
                     if (n.Value.HasPayload && index >= 0 && index < RouteMapView.StationCount)
                     {
-                        TripEconomy.EstimateWagon(in n.Value, out float current, out _);
+                        TripEconomy.EstimateWagon(in n.Value, out float current, out _, Economy);
                         _mapCargoValues[index] += current;
                         _mapCargoWagons[index]++;
                     }

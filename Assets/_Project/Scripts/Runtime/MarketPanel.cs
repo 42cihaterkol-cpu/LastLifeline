@@ -40,7 +40,6 @@ namespace Game.Runtime
         private const string LabelNoCargoWagon = "Bu vagon yük taşımaz.";
         private const string LabelNoOffersForWagon = "Bu istasyonda bu vagona uygun yük yok.";
         private const string LabelKit = "Tamir Kiti";
-        private const string LabelKitPrice = "150 kr";
         private const string LabelKitTarget = "Envanter";
         private const string LabelKitNote = "Özel • Durunca R: %100";
         private const int ColumnCount = 8;
@@ -301,7 +300,7 @@ namespace Game.Runtime
         private string KitCell(int column) => column switch
         {
             0 => LabelKit,
-            1 => LabelKitPrice,
+            1 => _texts.KitPriceText,
             2 => LabelKitTarget,
             CrisisColumn => LabelKitNote,
             ColumnCount - 1 => _texts.KitStockText,

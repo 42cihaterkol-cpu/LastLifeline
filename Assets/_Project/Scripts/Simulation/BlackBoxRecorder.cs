@@ -166,10 +166,17 @@ namespace Game.Simulation
     /// </summary>
     public sealed class RewindCharge
     {
+        /// <summary>Varsayılan ücret; oyunda <see cref="EconomyRules.RewindPrice"/> okunur.</summary>
         public const int Price = 300;
 
         /// <summary>Hakkın boşa gitmemesi için gereken en az kayıt (1 sn).</summary>
         public const int MinRecords = BlackBoxRecorder.RecordsPerSecond;
+
+        /// <param name="cost">Bir geri sarmanın ücreti (kr).</param>
+        public RewindCharge(int cost = Price) => Cost = cost;
+
+        /// <summary>Bir geri sarmanın ücreti (kr). O(1).</summary>
+        public int Cost { get; }
 
         /// <summary>Bu seferin hakkı duruyorsa <c>true</c>. O(1).</summary>
         public bool IsReady { get; private set; } = true;
@@ -206,16 +213,16 @@ namespace Game.Simulation
                 return RewindBlock.TooShort;
             }
 
-            return wallet.CanAfford(Price) ? RewindBlock.None : RewindBlock.NotEnoughCredits;
+            return wallet.CanAfford(Cost) ? RewindBlock.None : RewindBlock.NotEnoughCredits;
         }
 
-        /// <summary>Engel yoksa <see cref="Price"/> krediyi düşer ve hakkı harcar; varsa hiçbir şey değişmez. O(1), 0 GC.</summary>
+        /// <summary>Engel yoksa <see cref="Cost"/> krediyi düşer ve hakkı harcar; varsa hiçbir şey değişmez. O(1), 0 GC.</summary>
         public RewindBlock TryUse(bool isGameOver, bool isDocked, int recordCount, CreditWallet wallet)
         {
             RewindBlock block = Check(isGameOver, isDocked, recordCount, wallet);
             if (block == RewindBlock.None)
             {
-                wallet.TrySpend(Price);
+                wallet.TrySpend(Cost);
                 IsReady = false;
             }
 

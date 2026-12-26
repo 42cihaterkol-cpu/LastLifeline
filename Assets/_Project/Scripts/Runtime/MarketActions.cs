@@ -84,22 +84,28 @@ namespace Game.Runtime
         /// <param name="reputation">Ücreti etkileyen itibar.</param>
         /// <param name="stationId">Bulunulan istasyon.</param>
         /// <param name="pay">Ödenen ücret; ödenmediyse 0.</param>
+        /// <param name="economy">Ödeme oranları.</param>
         public static string Drop(
-            ShipChain chain, DLNode<ShipModuleState> wagon, CreditWallet wallet, ReputationModel reputation, int stationId, out int pay)
+            ShipChain chain, DLNode<ShipModuleState> wagon, CreditWallet wallet, ReputationModel reputation, int stationId, out int pay,
+            EconomyRules economy = null)
         {
-            pay = TripEconomy.DropCargo(chain, wagon, wallet, reputation, stationId);
+            pay = TripEconomy.DropCargo(chain, wagon, wallet, reputation, stationId, economy);
             return pay > 0 ? "Yük burada bırakıldı: +" + pay + " kr." : "Yük burada bırakıldı, ücret ödenmedi.";
         }
 
         /// <summary>Bir tamir kiti satın alır. O(1).</summary>
-        public static string BuyRepairKit(ShipChain chain, bool isDocked, CreditWallet wallet) => chain.TryBuyRepairKit(isDocked, wallet) switch
+        public static string BuyRepairKit(ShipChain chain, bool isDocked, CreditWallet wallet, EconomyRules economy = null)
         {
-            StationServiceStatus.Success => "Tamir Kiti satın alındı (-" + ShipChain.RepairKitPrice + " kr). Envanter: "
-                + chain.RepairKits + "/" + ShipChain.MaxRepairKits + ".",
-            StationServiceStatus.NothingToDo => "Tamir kiti stoğu dolu (en fazla 5 adet).",
-            StationServiceStatus.InsufficientCredits => "Tamir Kiti için yetersiz kredi (150 kr).",
-            _ => "Tamir Kiti yalnızca istasyonda satın alınabilir.",
-        };
+            int price = (economy ?? EconomyRules.Default).RepairKitPrice;
+            return chain.TryBuyRepairKit(isDocked, wallet, price) switch
+            {
+                StationServiceStatus.Success => "Tamir Kiti satın alındı (-" + price + " kr). Envanter: "
+                    + chain.RepairKits + "/" + ShipChain.MaxRepairKits + ".",
+                StationServiceStatus.NothingToDo => "Tamir kiti stoğu dolu (en fazla 5 adet).",
+                StationServiceStatus.InsufficientCredits => "Tamir Kiti için yetersiz kredi (" + price + " kr).",
+                _ => "Tamir Kiti yalnızca istasyonda satın alınabilir.",
+            };
+        }
 
         /// <summary>Yüklenen tekliflerin adını ve ikonunu kayda geçirir. O(k × n).</summary>
         private void Record(ShipChain chain, int count, WorldEvents events)

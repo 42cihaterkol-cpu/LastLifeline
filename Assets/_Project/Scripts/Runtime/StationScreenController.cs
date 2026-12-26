@@ -62,10 +62,10 @@ namespace Game.Runtime
         private StationTab _activeTab;
         private readonly DockMenuScreen _dockMenu = new DockMenuScreen();
         private readonly StationRail _rail = new StationRail();
-        private readonly WagonPanelTexts _wagonTexts = new WagonPanelTexts();
         private readonly ConfirmTimer _confirm = new ConfirmTimer();
         private readonly SellAskWindow _sellAsk = new SellAskWindow();
         private readonly OfferLabels _offerLabels = new OfferLabels();
+        private WagonPanelTexts _wagonTexts;
         private WagonPanel _wagonPanel;
         private MarketActions _marketActions;
         private MarketPanelTexts _marketTexts;
@@ -144,10 +144,12 @@ namespace Game.Runtime
                 _silhouettes[i] = Resources.Load<Texture2D>("Hud/Silhouette_" + (ModuleKind)i);
             }
 
+            _wagonTexts = new WagonPanelTexts(hudController.Economy);
             _wagonPanel = new WagonPanel(_wagonTexts, _confirm, _silhouettes);
             var cargo = new CargoManifest<CargoLabel>(MaxHeldCargo);
             _marketActions = new MarketActions(_market, _offerLabels, cargo, Platform);
-            _marketTexts = new MarketPanelTexts(_market, _offerLabels, cargo, MaxHeldCargo, _wagonTexts, Platform, _silhouettes);
+            _marketTexts = new MarketPanelTexts(
+                _market, _offerLabels, cargo, MaxHeldCargo, _wagonTexts, Platform, _silhouettes, hudController.Economy);
             _marketPanel = new MarketPanel(_marketTexts, _wagonTexts, _market, _confirm, _silhouettes,
                 Resources.Load<Texture2D>(RepairKitIconPath), SecondsText);
 
@@ -454,7 +456,7 @@ namespace Game.Runtime
                         chain, value, _marketTexts.SelectedModuleId, hudController.Map, hudController.WorldEvents));
                     break;
                 case MarketAction.BuyRepairKit:
-                    ShowResult(MarketActions.BuyRepairKit(chain, hudController.Plan.IsDocked, wallet));
+                    ShowResult(MarketActions.BuyRepairKit(chain, hudController.Plan.IsDocked, wallet, hudController.Economy));
                     break;
             }
         }
@@ -796,11 +798,12 @@ namespace Game.Runtime
             }
 
             bool isDocked = hudController.Plan.IsDocked;
+            EconomyRules economy = hudController.Economy;
             int earned;
             ModuleTradeResult result;
             StationServiceStatus status = scrap
-                ? StationServices.ScrapConfirmed(isDocked, wallet, chain, node, out earned, out result, Prices)
-                : StationServices.SellConfirmed(isDocked, wallet, chain, node, out earned, out result, Prices);
+                ? StationServices.ScrapConfirmed(isDocked, wallet, chain, node, out earned, out result, Prices, economy)
+                : StationServices.SellConfirmed(isDocked, wallet, chain, node, out earned, out result, Prices, economy);
 
             if (status == StationServiceStatus.Success && earned > 0)
             {
@@ -869,7 +872,8 @@ namespace Game.Runtime
                 return;
             }
 
-            _statusMessage = MarketActions.Drop(chain, node, wallet, rep, hudController.Plan.StartNodeId, out int pay);
+            _statusMessage = MarketActions.Drop(
+                chain, node, wallet, rep, hudController.Plan.StartNodeId, out int pay, hudController.Economy);
             if (pay > 0)
             {
                 AudioFeedback.Current?.Play(SfxKind.Money);

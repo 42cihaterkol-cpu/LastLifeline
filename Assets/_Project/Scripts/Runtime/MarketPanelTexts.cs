@@ -64,6 +64,10 @@ namespace Game.Runtime
         private readonly CargoItem[] _items;
         private readonly string[] _stripNumbers = new string[ShipChain.MaxChainLength];
         private readonly string[] _stripLoads = new string[ShipChain.MaxChainLength];
+        private readonly EconomyRules _economy;
+        private readonly string _vegaHint;
+        private readonly string _heliosHint;
+        private readonly string _hint;
         private readonly string[] _kitStockTexts = new string[ShipChain.MaxRepairKits + 1];
 
         /// <param name="market">Bulunulan istasyonun pazarı.</param>
@@ -73,9 +77,10 @@ namespace Game.Runtime
         /// <param name="wagons">Vagon satırları; bu sınıftan önce yenilenir.</param>
         /// <param name="platform">Yolcu peronu; yoksa <c>null</c>.</param>
         /// <param name="silhouettes">Adı bilinmeyen yükün ikonu için vagon siluetleri.</param>
+        /// <param name="economy">Tamir kiti fiyatı ve ödeme oranları.</param>
         public MarketPanelTexts(
             StationMarket market, OfferLabels labels, CargoManifest<CargoLabel> cargo, int maxCargo, WagonPanelTexts wagons,
-            DockQueue platform, Texture2D[] silhouettes)
+            DockQueue platform, Texture2D[] silhouettes, EconomyRules economy = null)
         {
             _market = market;
             _labels = labels;
@@ -83,6 +88,12 @@ namespace Game.Runtime
             _wagons = wagons;
             _platform = platform;
             _silhouettes = silhouettes;
+            _economy = economy ?? EconomyRules.Default;
+            string wrongStation = "%" + _economy.WrongStationPercent + ".";
+            _vegaHint = "Yük almak bedava. Vega yolcuları +%25 öder; hedef dışı istasyon " + wrongStation;
+            _heliosHint = "Yük almak bedava. Helios biyo yükü +%25 öder; hedef dışı istasyon " + wrongStation;
+            _hint = "Yük almak bedava. Hedefte tam ücret, başka istasyonda " + wrongStation;
+            KitPriceText = _economy.RepairKitPrice + " kr";
             _items = new CargoItem[maxCargo + 1];
             for (int i = 0; i < _kitStockTexts.Length; i++)
             {
@@ -108,6 +119,7 @@ namespace Game.Runtime
         /// <summary>Seçili vagondaki yükün hedefi.</summary>
         public string ItemTarget { get; private set; } = string.Empty;
         public string KitStockText { get; private set; }
+        public string KitPriceText { get; }
         public string KitBuyLabel { get; private set; } = LabelKitBuy;
         public bool CanBuyKit { get; private set; }
 
@@ -124,15 +136,15 @@ namespace Game.Runtime
 
         /// <summary>İpucunu istasyona göre değiştirir.</summary>
         public void SetStation(int stationId) => HintText =
-            stationId == StationContracts.VegaColony ? "Yük almak bedava. Vega yolcuları +%25 öder; hedef dışı istasyon %40."
-            : stationId == StationContracts.HeliosBioLab ? "Yük almak bedava. Helios biyo yükü +%25 öder; hedef dışı istasyon %40."
-            : "Yük almak bedava. Hedefte tam ücret, başka istasyonda %40.";
+            stationId == StationContracts.VegaColony ? _vegaHint
+            : stationId == StationContracts.HeliosBioLab ? _heliosHint
+            : _hint;
 
         /// <summary>Tamir kiti satırı.</summary>
         public void RefreshRepairKit(ShipChain chain, int credits)
         {
             int kits = chain != null ? chain.RepairKits : 0;
-            StationServiceStatus status = StationServices.CheckBuyRepairKit(kits, credits);
+            StationServiceStatus status = StationServices.CheckBuyRepairKit(kits, credits, _economy);
             CanBuyKit = chain != null && status == StationServiceStatus.Success;
             KitStockText = _kitStockTexts[Mathf.Clamp(kits, 0, ShipChain.MaxRepairKits)];
             KitBuyLabel = status == StationServiceStatus.NothingToDo ? LabelKitFull
@@ -195,7 +207,7 @@ namespace Game.Runtime
                 return;
             }
 
-            float rate = MarketRules.GetRewardRate(in state, reputation, out float restValue);
+            float rate = MarketRules.GetRewardRate(in state, reputation, out float restValue, _economy);
             ItemTarget = state.CargoDestinationId == 0 ? "her istasyon"
                 : MarketRules.GetStationName(map, state.CargoDestinationId);
 

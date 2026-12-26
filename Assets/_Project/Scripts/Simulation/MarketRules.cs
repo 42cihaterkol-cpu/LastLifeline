@@ -63,9 +63,10 @@ namespace Game.Simulation
         /// <param name="wagon">Yüklü vagon.</param>
         /// <param name="reputation">Oyuncunun itibarı.</param>
         /// <param name="fullValue">Yükün hasarsız toplam değeri.</param>
-        public static float GetRewardRate(in ShipModuleState wagon, ReputationModel reputation, out float fullValue)
+        /// <param name="economy">Ödeme oranları.</param>
+        public static float GetRewardRate(in ShipModuleState wagon, ReputationModel reputation, out float fullValue, EconomyRules economy = null)
         {
-            TripEconomy.EstimateWagon(in wagon, out float current, out fullValue);
+            TripEconomy.EstimateWagon(in wagon, out float current, out fullValue, economy);
             return fullValue > 0f ? reputation.CalculateReward(current) / fullValue : 0f;
         }
 

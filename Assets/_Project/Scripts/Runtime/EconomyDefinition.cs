@@ -1,0 +1,32 @@
+using UnityEngine;
+using Game.Simulation;
+
+namespace Game.Runtime
+{
+    /// <summary>
+    /// Oyunun genel fiyat ve ödeme oranları. İstasyona göre değişen fiyatlar <see cref="StationDefinition"/>, vagon fiyatları
+    /// <see cref="ModuleDefinition"/> içindedir. Katman: <c>Game.Runtime</c>. Çalışma zamanında yalnızca okunur. O(1).
+    /// </summary>
+    [CreateAssetMenu(fileName = "Economy", menuName = "Last Lifeline/Economy")]
+    public sealed class EconomyDefinition : ScriptableObject
+    {
+        [Header("Fiyatlar (kr)")]
+        [SerializeField, Min(0)] private int repairKitPrice = ShipChain.RepairKitPrice;
+        [Tooltip("Zaman Pusulası'nın bir kullanımı.")]
+        [SerializeField, Min(0)] private int rewindPrice = RewindCharge.Price;
+
+        [Header("Vagon Satışı (alış fiyatının yüzdesi)")]
+        [SerializeField, Range(0, 100)] private int sellRatePercent = ShipChain.SellRatePercent;
+        [SerializeField, Range(0, 100)] private int scrapRatePercent = ShipChain.ScrapRatePercent;
+
+        [Header("Yük Ödemesi (tam ücretin yüzdesi)")]
+        [Tooltip("Yük, hedefi olmayan istasyonda bırakılınca.")]
+        [SerializeField, Range(0, 100)] private int wrongStationPercent = 40;
+        [Tooltip("Biyo yük bozulunca.")]
+        [SerializeField, Range(0, 100)] private int spoiledCargoPercent = 25;
+
+        /// <summary>Değerleri simülasyonun okuduğu değişmez kurallara çevirir; oyun açılırken bir kez çağrılır. O(1).</summary>
+        public EconomyRules ToRules() => new EconomyRules(
+            repairKitPrice, rewindPrice, sellRatePercent, scrapRatePercent, wrongStationPercent, spoiledCargoPercent);
+    }
+}

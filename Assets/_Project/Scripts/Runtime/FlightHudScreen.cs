@@ -72,6 +72,7 @@ namespace Game.Runtime
         private readonly WreckPanel _wreckPanel = new WreckPanel();
         private readonly AlertBanners _alerts;
         private readonly TelegraphBanner _telegraph;
+        private readonly string _rewindText;
         private readonly GUIContent _rainOnShortcut = new GUIContent("! ASTEROİT YAĞMURU (KESTİRME) !");
         private readonly GUIContent _rainOnSafeLine = new GUIContent("! ASTEROİT YAĞMURU (GÜVENLİ) !");
         private GUIStyle _keyStyle;
@@ -82,12 +83,13 @@ namespace Game.Runtime
         private GUIStyle _creditValueStyle;
         private GUIStyle _incomeStyle;
 
-        public FlightHudScreen(HudTexts texts, WagonBar wagonBar, AlertBanners alerts, TelegraphBanner telegraph)
+        public FlightHudScreen(HudTexts texts, WagonBar wagonBar, AlertBanners alerts, TelegraphBanner telegraph, int rewindPrice)
         {
             _texts = texts;
             _wagonBar = wagonBar;
             _alerts = alerts;
             _telegraph = telegraph;
+            _rewindText = "Basılı tut: 10 sn geri sar (" + rewindPrice + " kr)";
         }
 
         /// <summary>Yazı stillerini ekranın temel stillerinden bir kez türetir; yalnızca <c>OnGUI</c> içinden çağrılır.</summary>
@@ -279,7 +281,7 @@ namespace Game.Runtime
             float rewindY = panel.y + 164f;
             Text(new Rect(x, rewindY, 48f, 20f), "Z", _keyStyle, ready ? Turquoise : Muted);
             Text(new Rect(x + 49f, rewindY, w - 49f, 20f),
-                ready ? "Basılı tut: 10 sn geri sar (300 kr)" : "Geri sarma kullanıldı", _keyStyle, ready ? OffWhite : Muted);
+                ready ? _rewindText : "Geri sarma kullanıldı", _keyStyle, ready ? OffWhite : Muted);
         }
 
         private void DrawStatCard(Rect rect, string title, string value, Color valueColor)

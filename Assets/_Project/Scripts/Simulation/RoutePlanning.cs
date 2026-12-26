@@ -374,10 +374,14 @@ namespace Game.Simulation
         private int _stormFrom;
         private int _stormTo;
         private float _stormFactor = 1f;
+        private readonly EconomyRules _economy;
 
-        public RoutePlanner(StarMap map)
+        /// <param name="map">Rotaların aranacağı harita.</param>
+        /// <param name="economy">Teslim geliri tahmininde kullanılan oranlar.</param>
+        public RoutePlanner(StarMap map, EconomyRules economy = null)
         {
             _map = map ?? throw new ArgumentNullException(nameof(map));
+            _economy = economy ?? EconomyRules.Default;
             EnsureIndex();
         }
 
@@ -780,7 +784,7 @@ namespace Game.Simulation
                     continue;
                 }
 
-                TripEconomy.EstimateWagon(in n.Value, out float current, out _);
+                TripEconomy.EstimateWagon(in n.Value, out float current, out _, _economy);
                 if (n.Value.HasDecayTimer && !n.Value.IsSpoiled)
                 {
                     float rate = n.Value.HealthStage == ModuleHealthStage.Malfunctioning
@@ -788,7 +792,7 @@ namespace Game.Simulation
                         : chain.GetBioCargoDecayRateMultiplier(n);
                     if (n.Value.RemainingDecaySeconds <= seconds * rate)
                     {
-                        current *= TripEconomy.SpoiledValueFactor;
+                        current *= _economy.SpoiledValueFactor;
                     }
                 }
 

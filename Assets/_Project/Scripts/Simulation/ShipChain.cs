@@ -42,16 +42,16 @@ namespace Game.Simulation
         /// <summary>Ana trende izin verilen en fazla vagon sayısı (kokpit dahil).</summary>
         public const int MaxChainLength = 12;
 
-        /// <summary>Sağlam vagon satış bedeli, taban değerin yüzdesi.</summary>
+        /// <summary>Sağlam vagon satış bedeli, taban değerin yüzdesi; varsayılan, oyunda <see cref="EconomyRules.SellRatePercent"/> okunur.</summary>
         public const int SellRatePercent = 60;
 
-        /// <summary>Hurdaya ayırma bedeli, taban değerin yüzdesi.</summary>
+        /// <summary>Hurdaya ayırma bedeli, taban değerin yüzdesi; varsayılan, oyunda <see cref="EconomyRules.ScrapRatePercent"/> okunur.</summary>
         public const int ScrapRatePercent = 15;
 
         /// <summary>Envanterde taşınabilecek en fazla tamir kiti sayısı.</summary>
         public const int MaxRepairKits = 5;
 
-        /// <summary>İstasyon pazarında tek bir tamir kitinin sabit kredi bedeli.</summary>
+        /// <summary>Tek bir tamir kitinin bedeli (kr); varsayılan, oyunda <see cref="EconomyRules.RepairKitPrice"/> okunur.</summary>
         public const int RepairKitPrice = 150;
 
         /// <summary>Yedek parça taşıyan enkazdan çıkan tamir kiti.</summary>
@@ -328,11 +328,11 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// İstasyondayken envantere 1 tamir kiti (<see cref="RepairKitPrice"/> kr, en fazla <see cref="MaxRepairKits"/>)
+        /// İstasyondayken envantere 1 tamir kiti (<paramref name="price"/> kr, en fazla <see cref="MaxRepairKits"/>)
         /// satın alır. Vagona yük olarak girmez; başarısızsa cüzdan değişmez. O(1), 0 GC.
         /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="wallet"/> null ise.</exception>
-        public StationServiceStatus TryBuyRepairKit(bool isDocked, CreditWallet wallet)
+        public StationServiceStatus TryBuyRepairKit(bool isDocked, CreditWallet wallet, int price = RepairKitPrice)
         {
             if (wallet == null)
             {
@@ -349,7 +349,7 @@ namespace Game.Simulation
                 return StationServiceStatus.NothingToDo;
             }
 
-            if (!wallet.TrySpend(RepairKitPrice))
+            if (!wallet.TrySpend(price))
             {
                 return StationServiceStatus.InsufficientCredits;
             }
@@ -439,23 +439,25 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// İstasyondayken sağlam bir vagonu taban değerinin <see cref="SellRatePercent"/> yüzdesine satar.
+        /// İstasyondayken sağlam bir vagonu taban değerinin <paramref name="ratePercent"/> yüzdesine satar.
         /// Bağlılık denetimi O(n), çıkarma O(1), arkadakileri hizalama O(n); 0 GC.
         /// </summary>
         /// <exception cref="ArgumentNullException"><paramref name="node"/> null ise.</exception>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="baseValue"/> negatifse.</exception>
-        public ModuleTradeResult TrySellModule(DLNode<ShipModuleState> node, bool isDocked, int baseValue, out int credits)
+        public ModuleTradeResult TrySellModule(
+            DLNode<ShipModuleState> node, bool isDocked, int baseValue, out int credits, int ratePercent = SellRatePercent)
         {
-            return TryTradeModule(node, isDocked, baseValue, SellRatePercent, requireIntact: true, out credits);
+            return TryTradeModule(node, isDocked, baseValue, ratePercent, requireIntact: true, out credits);
         }
 
         /// <summary>
-        /// İstasyondayken herhangi bir (hasarlı/bozulmuş dahil) vagonu <see cref="ScrapRatePercent"/> hurda bedeliyle
+        /// İstasyondayken herhangi bir (hasarlı/bozulmuş dahil) vagonu taban değerinin <paramref name="ratePercent"/> yüzdesi hurda bedeliyle
         /// zincirden çıkarır. Bağlılık denetimi O(n), çıkarma O(1), hizalama O(n); 0 GC.
         /// </summary>
-        public ModuleTradeResult TryScrapModule(DLNode<ShipModuleState> node, bool isDocked, int baseValue, out int credits)
+        public ModuleTradeResult TryScrapModule(
+            DLNode<ShipModuleState> node, bool isDocked, int baseValue, out int credits, int ratePercent = ScrapRatePercent)
         {
-            return TryTradeModule(node, isDocked, baseValue, ScrapRatePercent, requireIntact: false, out credits);
+            return TryTradeModule(node, isDocked, baseValue, ratePercent, requireIntact: false, out credits);
         }
 
         private ModuleTradeResult TryTradeModule(

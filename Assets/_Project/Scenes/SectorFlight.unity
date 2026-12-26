@@ -584,6 +584,7 @@ MonoBehaviour:
   chainController: {fileID: 81423151609131399}
   defenseController: {fileID: 1530177292}
   rules: {fileID: 11400000, guid: 5f8e47daafd4445ca7224d812331f83d, type: 2}
+  economy: {fileID: 11400000, guid: de199e6662b34ad89826a2b562c1c148, type: 2}
   startDocked: 1
   startingReputation: 100
   pendingMissionReward: 500
