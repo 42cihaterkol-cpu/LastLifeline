@@ -45,7 +45,7 @@ namespace Game.Runtime
     }
 
     /// <summary>
-    /// Uçuş ekranı: kredi paneli, vagon çubuğu, uyarı ve olay şeritleri, alt paneller (tuşlar, hız ve kit, görevler), sefer bilgisi. Yalnızca çizer.
+    /// Uçuş ekranı: kredi paneli, vagon çubuğu, mini harita, uyarı ve olay şeritleri, alt paneller (tuşlar, hız ve kit, görevler), sefer bilgisi. Yalnızca çizer.
     /// Katman: <c>Game.Runtime</c>. Çizim O(n), yazılar değişmedikçe 0 GC.
     /// </summary>
     public sealed class FlightHudScreen
@@ -73,6 +73,7 @@ namespace Game.Runtime
         private readonly AlertBanners _alerts;
         private readonly TelegraphBanner _telegraph;
         private readonly MissionPanel _missions;
+        private readonly MiniMapPanel _miniMap;
         private readonly string _rewindText;
         private readonly GUIContent _rainOnShortcut = new GUIContent("! ASTEROİT YAĞMURU (KESTİRME) !");
         private readonly GUIContent _rainOnSafeLine = new GUIContent("! ASTEROİT YAĞMURU (GÜVENLİ) !");
@@ -86,7 +87,7 @@ namespace Game.Runtime
         private GUIStyle _footerStyle;
 
         public FlightHudScreen(HudTexts texts, WagonBar wagonBar, AlertBanners alerts, TelegraphBanner telegraph, MissionPanel missions,
-            int rewindPrice, int maxWagons)
+            MiniMapPanel miniMap, int rewindPrice, int maxWagons)
         {
             _wreckPanel = new WreckPanel(maxWagons);
             _texts = texts;
@@ -94,8 +95,12 @@ namespace Game.Runtime
             _alerts = alerts;
             _telegraph = telegraph;
             _missions = missions;
+            _miniMap = miniMap;
             _rewindText = "Basılı tut: 10 sn geri sar (" + rewindPrice + " kr)";
         }
+
+        /// <summary>Mini haritanın ekrandaki yeri (piksel); görünmüyorsa boş. Tehdit yazıları buraya binmez.</summary>
+        public Rect MiniMapPixels { get; private set; }
 
         /// <summary>Yazı stillerini ekranın temel stillerinden bir kez türetir; yalnızca <c>OnGUI</c> içinden çağrılır.</summary>
         public void EnsureStyles(GUIStyle text, GUIStyle button)
@@ -115,6 +120,7 @@ namespace Game.Runtime
 
             _footerStyle = new GUIStyle(_keyStyle) { fontSize = 14, wordWrap = true, alignment = TextAnchor.LowerCenter };
             _missions.SetStyles(_titleStyle, _keyStyle);
+            _miniMap.SetStyles(_keyStyle);
 
             var banner = new GUIStyle(_keyStyle) { fontSize = 15, fontStyle = FontStyle.Bold };
             _telegraph.SetStyles(banner, new GUIStyle(banner) { alignment = TextAnchor.MiddleRight }, _smallStyle);
@@ -139,7 +145,10 @@ namespace Game.Runtime
             GUI.skin.label.fontSize = 15;
             GUI.skin.button.fontSize = 17;
 
+            MiniMapPixels = default;
             bool salvage = DrawContent(in state, Screen.width / scale, Screen.height / scale);
+            Rect map = MiniMapPixels;
+            MiniMapPixels = new Rect(map.x * scale, map.y * scale, map.width * scale, map.height * scale);
 
             GUI.matrix = oldMatrix;
             GUI.skin.box.fontSize = oldBox;
@@ -179,16 +188,29 @@ namespace Game.Runtime
 
             float bannerY = Mathf.Max(trainBottom, CreditPanelBottom) + 8f;
             float centerBannerY = Mathf.Max(bannerY, alertBottom + 6f);
+            float leftBannerY = bannerY;
+            if (showFlight && !state.IsDocked && !state.IsGameOver)
+            {
+                // Menü açılınca harita gizlenir ama yeri durur: şeritler yukarı aşağı oynamaz
+                Rect map = MiniMapPanel.Place(screenWidth, _wagonBar.Left, trainBottom, alertBottom);
+                leftBannerY = Mathf.Max(bannerY, map.yMax + MiniMapPanel.Gap);
+                if (MiniMapPanel.IsShownOn(state.Screen, state.IsDocked, state.IsGameOver))
+                {
+                    _miniMap.Draw(map);
+                    MiniMapPixels = map;
+                }
+            }
+
             if (showFlight && !string.IsNullOrEmpty(state.Warning))
             {
                 GUI.color = Warning;
-                GUI.Box(new Rect(10f, bannerY, 410f, 28f), state.Warning);
+                GUI.Box(new Rect(10f, leftBannerY, 410f, 28f), state.Warning);
                 GUI.color = Color.white;
             }
 
             if (showFlight && !state.IsGameOver)
             {
-                _telegraph.Draw(bannerY + 34f, state.Events,
+                _telegraph.Draw(leftBannerY + 34f, state.Events,
                     _texts.Seconds(state.Events.StormSecondsLeft), _texts.Seconds(state.Events.VipSecondsLeft));
             }
 

@@ -58,6 +58,9 @@ namespace Game.Runtime
         /// <summary>TOPLU BASKIN başlayınca, ilk gemi görünmeden önce tetiklenir.</summary>
         public event System.Action MassRaidStarted;
 
+        /// <summary>Tehdit yazılarının girmeyeceği ekran alanı (mini harita, piksel); boşsa her yere yazılır.</summary>
+        public Rect LabelFreeArea { get; set; }
+
         /// <summary>Arka plandaki saf C# yan tehdit ve taret savunma simülasyonu. O(1).</summary>
         public CorridorCombatSimulation Combat => _combat;
 
@@ -639,6 +642,7 @@ namespace Game.Runtime
                 float guiY = t.Phase == ThreatPhase.Warning && t.Side == ThreatSide.Bottom
                     ? lowestY
                     : Mathf.Clamp(Screen.height - screenPos.y - 24f, 106f, lowestY);
+                guiY = MiniMapPanel.KeepClear(new Rect(guiX, guiY, 102f, 24f), LabelFreeArea);
 
                 if (t.Raider != RaiderType.None)
                 {

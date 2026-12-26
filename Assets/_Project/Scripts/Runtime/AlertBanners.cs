@@ -11,7 +11,9 @@ namespace Game.Runtime
     /// </summary>
     public sealed class AlertBanners
     {
-        private const float Width = 440f;
+        /// <summary>Ekranın ortasındaki şeridin genişliği.</summary>
+        public const float Width = 440f;
+
         private const float Height = 26f;
         private const float Gap = 3f;
         private const string MassRaidText = "TOPLU BASKIN: Korsan filosu yaklaşıyor!";

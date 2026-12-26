@@ -230,7 +230,8 @@ namespace Game.Runtime
             _victory = new VictoryRules(rules.GoalStations, rules.GoalEarnings, rules.GoalOpenedStations, rules.GoalWrecks);
             _missions = new MissionPanel(_victory);
             _flightHud = new FlightHudScreen(_hudTexts, new WagonBar(_hudTexts, LoadSilhouettes(), Turret.Ammo),
-                new AlertBanners(WagonTexts.BuildKindLabels(), in alerts), _telegraphBanner, _missions, Economy.RewindPrice, rules.Wagons.MaxWagons);
+                new AlertBanners(WagonTexts.BuildKindLabels(), in alerts), _telegraphBanner, _missions,
+                new MiniMapPanel(_starMap, _routePlan, _tracks, _voyage), Economy.RewindPrice, rules.Wagons.MaxWagons);
             _wrecks = new WreckSchedule((uint)System.Environment.TickCount * 0x85EBCA6Bu, rules.Wreck);
             _camera = Camera.main;
             _rescues = new RescueShips(rules, _menuWindow, _wallet, shipController, chainController, defenseController);
@@ -1155,6 +1156,11 @@ namespace Game.Runtime
             if (_flightHud.Draw(in state) && chain != null)
             {
                 chain.TryStartSalvage(state.Speed);
+            }
+
+            if (defenseController != null)
+            {
+                defenseController.LabelFreeArea = _flightHud.MiniMapPixels;
             }
         }
 

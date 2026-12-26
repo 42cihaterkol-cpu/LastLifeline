@@ -37,6 +37,9 @@ namespace Game.Runtime
             _silhouettes = silhouettes;
         }
 
+        /// <summary>Son çizilen çubuğun sol kenarı; çubuk çizilmediyse ekranın sağı.</summary>
+        public float Left { get; private set; }
+
         /// <summary>Yazı stillerini verir; ikisinin de boyutu çizerken ekrana göre değişir.</summary>
         public void SetStyles(GUIStyle label, GUIStyle countdown)
         {
@@ -52,6 +55,7 @@ namespace Game.Runtime
         public float Draw(ShipChain chain, float fuel, float screenWidth, float screenHeight)
         {
             int count = chain != null ? chain.FillTelemetryOrder(_slots) : 0;
+            Left = screenWidth;
             if (count == 0)
             {
                 return 0f;
@@ -66,6 +70,7 @@ namespace Game.Runtime
             var layout = new WagonBarLayout(screenWidth, screenHeight, count, hasDetached);
             _labelStyle.fontSize = layout.LabelFontSize;
             Panel(layout.Panel);
+            Left = layout.Panel.x;
 
             // Satır zeminleri önce çizilir; her kart panel içinde hizalı kalır
             for (int i = 0; i < count; i++)
