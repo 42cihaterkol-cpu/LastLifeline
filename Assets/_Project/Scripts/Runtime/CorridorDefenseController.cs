@@ -53,15 +53,7 @@ namespace Game.Runtime
         private float _bottomOffscreenOffsetZ;
         private float _topVisibleOffsetZ;
         private float _bottomVisibleOffsetZ;
-        private float _spawnTimer;
-        private int _spawnCounter;
-        private bool _spawnRequested;
-        private XorShift32 _showerRng;
-        private bool _showerPending;
-        private bool _showerOnShortcut;
-        private float _showerAtProgress;
-        private bool _legStorm;
-        private bool _showerFromStorm;
+        private ShowerSchedule _showers;
         private XorShift32 _raidRng;
         private bool _raidPending;
         private float _raidAtFraction;
@@ -73,15 +65,15 @@ namespace Game.Runtime
         public CorridorCombatSimulation Combat => _combat;
 
         /// <summary>Güvenli etapta yağmur olasılığı (yüzde). O(1).</summary>
-        public int SafeShowerPercent => Mathf.RoundToInt(asteroidWaves.SafeShowerChance * 100f);
+        public int SafeShowerPercent => ShowerSchedule.ChancePercent(shortcut: false, storm: false, CurrentShowers);
 
         /// <summary>Kestirme etapta yağmur olasılığı (yüzde). O(1).</summary>
-        public int ShortcutShowerPercent => Mathf.RoundToInt(asteroidWaves.ShortcutShowerChance * 100f);
+        public int ShortcutShowerPercent => ShowerSchedule.ChancePercent(shortcut: true, storm: false, CurrentShowers);
 
         /// <summary>Fırtınalı hatta yağmur olasılığı (yüzde); hattın kendi riskinden düşük olamaz. O(1).</summary>
         public int GetStormShowerPercent(bool shortcut)
         {
-            return Mathf.RoundToInt(Mathf.Max(asteroidWaves.StormShowerChance, shortcut ? asteroidWaves.ShortcutShowerChance : asteroidWaves.SafeShowerChance) * 100f);
+            return ShowerSchedule.ChancePercent(shortcut, storm: true, CurrentShowers);
         }
 
         /// <summary>
@@ -90,29 +82,7 @@ namespace Game.Runtime
         /// </summary>
         public void SetLegStorm(bool active)
         {
-            if (active == _legStorm)
-            {
-                return;
-            }
-
-            _legStorm = active;
-            if (!active)
-            {
-                _showerPending &= !_showerFromStorm;
-                _showerFromStorm = false;
-                return;
-            }
-
-            _spawnTimer = Mathf.Min(_spawnTimer, asteroidWaves.SpawnIntervalSeconds * asteroidWaves.StormSpawnIntervalScale);
-            if (_showerPending || _combat == null || _combat.IsAsteroidShowerActive)
-            {
-                return;
-            }
-
-            // Kalkışta yağmur çıkmadıysa yalnızca aradaki fark kadar yeniden şans verilir
-            float baseChance = _showerOnShortcut ? asteroidWaves.ShortcutShowerChance : asteroidWaves.SafeShowerChance;
-            float extra = baseChance >= 1f ? 0f : (asteroidWaves.StormShowerChance - baseChance) / (1f - baseChance);
-            _showerPending = _showerFromStorm = _showerRng.NextFloat01() < extra;
+            _showers.SetStorm(active, isRaining: _combat == null || _combat.IsAsteroidShowerActive, CurrentShowers);
         }
 
         /// <summary>
@@ -121,13 +91,19 @@ namespace Game.Runtime
         /// </summary>
         public void RestoreLegStorm(bool active)
         {
-            _legStorm = active;
-            if (!active)
-            {
-                _showerPending &= !_showerFromStorm;
-                _showerFromStorm = false;
-            }
+            _showers.RestoreStorm(active);
         }
+
+        /// <summary>Asset'teki değerler; Play Mode'da değiştirilirse hemen geçerli olur. O(1), 0 GC.</summary>
+        private ShowerSettings CurrentShowers => new ShowerSettings
+        {
+            SpawnIntervalSeconds = asteroidWaves.SpawnIntervalSeconds,
+            StormSpawnIntervalScale = asteroidWaves.StormSpawnIntervalScale,
+            SafeChance = asteroidWaves.SafeShowerChance,
+            ShortcutChance = asteroidWaves.ShortcutShowerChance,
+            StormChance = asteroidWaves.StormShowerChance,
+            GraceSeconds = asteroidWaves.ShowerGraceSeconds,
+        };
 
         private void Awake()
         {
@@ -146,8 +122,7 @@ namespace Game.Runtime
             _combat = new CorridorCombatSimulation(maxThreats, turretRange, turretDamage, turretFireInterval);
             _threatViews = new PooledEntity[maxThreats];
             _threatViewIds = new int[maxThreats];
-            _spawnTimer = asteroidWaves.SpawnIntervalSeconds;
-            _showerRng = new XorShift32((uint)System.Environment.TickCount);
+            _showers = new ShowerSchedule((uint)System.Environment.TickCount, asteroidWaves.SpawnIntervalSeconds);
             _raidRng = new XorShift32((uint)System.Environment.TickCount * 0x9E3779B9u);
             ApplyRaiderSettings();
             ComputeCameraOffscreenBounds();
@@ -226,7 +201,7 @@ namespace Game.Runtime
                 AudioFeedback.Current?.Play(SfxKind.AsteroidBreak);
             }
 
-            _showerPending = false;
+            _showers.CancelShower();
             _raidPending = false;
             _combat.Clear();
         }
@@ -244,8 +219,7 @@ namespace Game.Runtime
             }
 
             _clickRequested = false;
-            _spawnRequested = false;
-            _spawnTimer = asteroidWaves.SpawnIntervalSeconds * (_legStorm ? asteroidWaves.StormSpawnIntervalScale : 1f);
+            _showers.RestartSpawnTimer(CurrentShowers);
         }
 
         /// <summary>
@@ -261,8 +235,7 @@ namespace Game.Runtime
             }
 
             _clickRequested = false;
-            _spawnRequested = false;
-            _spawnTimer = asteroidWaves.SpawnIntervalSeconds * (_legStorm ? asteroidWaves.StormSpawnIntervalScale : 1f);
+            _showers.RestartSpawnTimer(CurrentShowers);
         }
 
         /// <summary>İstasyon güvenli bölgesi: açıkken tehditler temizlenir ve yenisi üretilmez. O(n), 0 GC.</summary>
@@ -272,9 +245,7 @@ namespace Game.Runtime
             _nearStation = false;
             if (safe)
             {
-                _legStorm = false;
-                _showerFromStorm = false;
-                _showerPending = false;
+                _showers?.EndLeg();
                 _raidPending = false;
                 _combat?.Clear();
             }
@@ -284,11 +255,7 @@ namespace Game.Runtime
         public void BeginLeg(bool shortcut)
         {
             _legSeconds = 0f;
-            _legStorm = false;
-            _showerFromStorm = false;
-            _showerOnShortcut = shortcut;
-            _showerPending = _showerRng.NextFloat01() < (shortcut ? asteroidWaves.ShortcutShowerChance : asteroidWaves.SafeShowerChance);
-            _showerAtProgress = _showerRng.NextRange(0.2f, 0.6f);
+            _showers.BeginLeg(shortcut, CurrentShowers);
             _raidPending = _raidRng.NextFloat01() < (shortcut ? raiderWaves.ShortcutRaidChance : raiderWaves.SafeRaidChance);
             _raidAtFraction = _raidRng.NextRange(0.1f, 0.45f);
         }
@@ -462,21 +429,22 @@ namespace Game.Runtime
         /// </summary>
         public void TryStartLegShower(float travelled)
         {
-            if (!_showerPending || _safeZone || _nearStation || _sheltered || _legSeconds < asteroidWaves.ShowerGraceSeconds || travelled < _showerAtProgress
-                || _combat.CountRaiders() > 0 || _combat.PendingRaiderCount > 0)
+            if (!_showers.IsPending || _safeZone || _nearStation || _sheltered)
             {
                 return;
             }
 
-            _showerPending = false;
-            TriggerAsteroidShowerAhead(_showerOnShortcut);
+            bool raidersPresent = _combat.CountRaiders() > 0 || _combat.PendingRaiderCount > 0;
+            if (_showers.TryStart(travelled, _legSeconds, raidersPresent, CurrentShowers, out bool shortcut))
+            {
+                TriggerAsteroidShowerAhead(shortcut);
+            }
         }
 
         private void FixedUpdate()
         {
             if (_safeZone || _nearStation || _rewinding || _sheltered)
             {
-                _spawnRequested = false;
                 return;
             }
 
@@ -493,19 +461,8 @@ namespace Game.Runtime
                 TryFocusThreatAtScreenPoint(_pendingClickScreenPos);
             }
 
-            if (autoSpawnThreats)
+            if (autoSpawnThreats && _showers.StepSpawn(Time.fixedDeltaTime, CurrentShowers))
             {
-                _spawnTimer -= Time.fixedDeltaTime;
-                if (_spawnTimer <= 0f)
-                {
-                    _spawnTimer = asteroidWaves.SpawnIntervalSeconds * (_legStorm ? asteroidWaves.StormSpawnIntervalScale : 1f);
-                    _spawnRequested = true;
-                }
-            }
-
-            if (_spawnRequested)
-            {
-                _spawnRequested = false;
                 SpawnSideThreatWave();
             }
 
@@ -672,23 +629,19 @@ namespace Game.Runtime
                 return;
             }
 
-            _spawnCounter++;
-            if (_spawnCounter % 3 == 0)
+            if (!_showers.TryNextSpawn(out ThreatSide side, out int column))
             {
-                // Bu sıra eskiden çarpan korsanındı; asteroit sıklığı aynı kalsın diye boş geçilir
                 return;
             }
 
             ShipFlightState hull = shipController.CurrentState;
-            ThreatSide side = (_spawnCounter % 2 == 0) ? ThreatSide.Top : ThreatSide.Bottom;
-
             float sideSign = side == ThreatSide.Top ? 1f : -1f;
             _combat.GetSidePacing(side, asteroidWaves.WarningSeconds, out float spawnOffsetZ, out float pacedWarning, out float speedMult);
             float effectiveSpeed = asteroidWaves.ThreatSpeed * speedMult;
             float speedLeadX = hull.Speed > 0.1f
                 ? Mathf.Clamp(hull.Speed * (pacedWarning + (spawnOffsetZ / Mathf.Max(1f, effectiveSpeed))) * 0.80f, 0f, 80f)
                 : 0f;
-            float leadOffsetX = ((_spawnCounter % 3 - 1) * 4f) + speedLeadX;
+            float leadOffsetX = (column * 4f) + speedLeadX;
             var spawnPos = new FlightVector2(hull.Position.X + leadOffsetX, hull.Position.Z + (sideSign * spawnOffsetZ));
             var velocity = new FlightVector2(0f, -sideSign * effectiveSpeed);
 

@@ -2,6 +2,8 @@ using System.Collections;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using Game.Runtime;
+using Game.Simulation;
 
 namespace Game.Tests.PlayMode
 {
@@ -69,7 +71,17 @@ namespace Game.Tests.PlayMode
             yield return MeasureFlight(threats: true);
         }
 
-        private IEnumerator MeasureFlight(bool threats)
+        /// <summary>
+        /// İlk telgraf uçuş sırasında gelince de ayırma olmaz. Metotların ilk derlenmesini de yakalasın diye önce çalışır;
+        /// başka bir test telgrafı daha önce gösterdiyse ilk derleme artık ölçülemez.
+        /// </summary>
+        [UnityTest, Order(0)]
+        public IEnumerator FirstTelegraphInFlight_ScriptsDoNotAllocate()
+        {
+            yield return MeasureFlight(threats: false, telegraph: true);
+        }
+
+        private IEnumerator MeasureFlight(bool threats, bool telegraph = false)
         {
             yield return LoadGame();
             Depart(threats);
@@ -86,13 +98,23 @@ namespace Game.Tests.PlayMode
 
             float startProgress = Hud.VoyageProgress;
             float until = Time.time + MeasureSeconds;
+            RadioSignalFeed radio = telegraph ? Object.FindAnyObjectByType<RadioSignalFeed>() : null;
             _probe = new ScriptGcProbe();
+            if (telegraph)
+            {
+                // Korsan duyurusu hemen, enkaz duyurusu sıradaki mesaj olarak gösterilir
+                radio.PublishSignal(SignalPriority.Hazard, 0,
+                    TelegraphCode.Encode(TelegraphKind.Raider, (int)ThreatSide.Top));
+                radio.PublishSignal(SignalPriority.Trade, 0,
+                    TelegraphCode.Encode(TelegraphKind.WreckRevealed, (int)DerelictRevealOutcome.IntactBioCargo));
+            }
+
             while (Time.time < until && Hud.VoyageProgress < MeasureUntilProgress)
             {
                 yield return null;
             }
 
-            string report = (threats ? "Asteroitli sefer, " : "Sakin sefer, ")
+            string report = (telegraph ? "Telgraflı sefer, " : threats ? "Asteroitli sefer, " : "Sakin sefer, ")
                 + (Hud.VoyageProgress - startProgress).ToString("F0") + " metre, " + _probe.Report();
             int frames = _probe.Frames;
             int total = _probe.Total;
@@ -102,6 +124,11 @@ namespace Game.Tests.PlayMode
 
             Assert.That(Hud.IsVoyageActive, Is.True, "Ölçüm sırasında sefer bitti.");
             Assert.That(frames, Is.GreaterThan(30), "Ölçüm için yeterli kare yok. " + report);
+            if (telegraph)
+            {
+                Assert.That(radio.Channel.PendingCount, Is.EqualTo(0), "Telgraflar ölçüm sırasında gösterilmedi. " + report);
+            }
+
             Assert.That(total, Is.EqualTo(0), report);
         }
 

@@ -169,6 +169,19 @@ namespace Game.Runtime
         private const float AlertBannerGap = 3f;
         private const string AlertFuelLowText = "YAKIT KRİTİK: %25 altı!";
         private static readonly Color StormOrange = new Color(1f, 0.48f, 0.12f, 1f);
+
+        // Telgraf yazıları sınıf yüklenirken hazırlanır: metot içindeki sabit yazılar, metot ilk kez derlenirken
+        // bellekte oluşur ve ilk telgraf uçuşta geldiğinde FixedUpdate içinde GC ayırması yapardı.
+        private static readonly string TelegraphRaiderTop = "Korsan gemisi yaklaşıyor: üst taraf";
+        private static readonly string TelegraphRaiderBottom = "Korsan gemisi yaklaşıyor: alt taraf";
+        private static readonly string TelegraphStormEnded = "Güneş fırtınası sona erdi.";
+        private static readonly string TelegraphDelivery = "Teslimat";
+        private static readonly string TelegraphWreckSighted = "Enkaz sinyali: ileride, alt şeritte.";
+        private static readonly string WreckIntactBio = "Enkazdan çıkan: sağlam biyo kargo.";
+        private static readonly string WreckSpoiledBio = "Enkazdan çıkan: bozulmuş biyo kargo.";
+        private static readonly string WreckPassengers = "Enkazdan çıkan: hayatta kalan yolcular.";
+        private static readonly string WreckRepairKits = "Enkazdan çıkan: tamir kitleri.";
+        private static readonly string WreckEmpty = "Enkazdan çıkan: boş vagon.";
         // Kırmızı sistem uyarısı paleti (sarı yok)
         private static readonly Color AlertBgDim = new Color(0.28f, 0.04f, 0.06f, 0.90f);
         private static readonly Color AlertBgBright = new Color(0.55f, 0.08f, 0.11f, 0.96f);
@@ -658,7 +671,7 @@ namespace Game.Runtime
                 case TelegraphKind.AsteroidShower:
                     return null;
                 case TelegraphKind.Raider:
-                    return argument == (int)ThreatSide.Top ? "Korsan gemisi yaklaşıyor: üst taraf" : "Korsan gemisi yaklaşıyor: alt taraf";
+                    return argument == (int)ThreatSide.Top ? TelegraphRaiderTop : TelegraphRaiderBottom;
                 case TelegraphKind.StormWarning:
                     TelegraphCode.SplitLine(argument, out int warnFrom, out int warnTo);
                     return _stormWarningTexts[warnFrom, warnTo];
@@ -666,7 +679,7 @@ namespace Game.Runtime
                     TelegraphCode.SplitLine(argument, out int stormFrom, out int stormTo);
                     return _stormActiveTexts[stormFrom, stormTo];
                 case TelegraphKind.StormEnded:
-                    return "Güneş fırtınası sona erdi.";
+                    return TelegraphStormEnded;
                 case TelegraphKind.VipArrived:
                     return _vipTexts[argument];
                 case TelegraphKind.VipLeft:
@@ -674,9 +687,9 @@ namespace Game.Runtime
                 case TelegraphKind.WagonDetached:
                     return null;
                 case TelegraphKind.Delivery:
-                    return "Teslimat";
+                    return TelegraphDelivery;
                 case TelegraphKind.WreckSighted:
-                    return "Enkaz sinyali: ileride, alt şeritte.";
+                    return TelegraphWreckSighted;
                 case TelegraphKind.WreckRevealed:
                     return WreckContentText((DerelictRevealOutcome)argument);
                 default:
@@ -1177,11 +1190,11 @@ namespace Game.Runtime
 
         private static string WreckContentText(DerelictRevealOutcome outcome) => outcome switch
         {
-            DerelictRevealOutcome.IntactBioCargo => "Enkazdan çıkan: sağlam biyo kargo.",
-            DerelictRevealOutcome.SpoiledBioCargo => "Enkazdan çıkan: bozulmuş biyo kargo.",
-            DerelictRevealOutcome.SurvivingPassengers => "Enkazdan çıkan: hayatta kalan yolcular.",
-            DerelictRevealOutcome.SparePartsFreight => "Enkazdan çıkan: tamir kitleri.",
-            _ => "Enkazdan çıkan: boş vagon.",
+            DerelictRevealOutcome.IntactBioCargo => WreckIntactBio,
+            DerelictRevealOutcome.SpoiledBioCargo => WreckSpoiledBio,
+            DerelictRevealOutcome.SurvivingPassengers => WreckPassengers,
+            DerelictRevealOutcome.SparePartsFreight => WreckRepairKits,
+            _ => WreckEmpty,
         };
 
         private static string WreckHintText(DerelictHintKind hint) => hint switch
