@@ -4,6 +4,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using Game.Collections;
 using Game.Simulation;
+using static Game.Runtime.UiPainter;
 
 namespace Game.Runtime
 {
@@ -168,7 +169,6 @@ namespace Game.Runtime
         private const float AlertBannerHeight = 26f;
         private const float AlertBannerGap = 3f;
         private const string AlertFuelLowText = "YAKIT KRİTİK: %25 altı!";
-        private static readonly Color StormOrange = new Color(1f, 0.48f, 0.12f, 1f);
 
         // Telgraf yazıları sınıf yüklenirken hazırlanır: metot içindeki sabit yazılar, metot ilk kez derlenirken
         // bellekte oluşur ve ilk telgraf uçuşta geldiğinde FixedUpdate içinde GC ayırması yapardı.
@@ -219,16 +219,8 @@ namespace Game.Runtime
         private const float ConfirmCloseDelay = 1.5f;
         private const string DepartHint = "D / W ile yola çık.";
         private static readonly string[] InfoTitles = { "İstasyon", "Mesafe", "Risk", "Süre" };
-        private static readonly Color MapNavy = new Color(0.05f, 0.08f, 0.16f, 1f);
-        private static readonly Color MapSlate = new Color(0.17f, 0.23f, 0.36f, 1f);
-        private static readonly Color MapTurquoise = new Color(0.25f, 0.82f, 0.88f, 1f);
-        private static readonly Color MapOffWhite = new Color(0.92f, 0.94f, 0.97f, 1f);
-        private static readonly Color MapMuted = new Color(0.62f, 0.68f, 0.78f, 1f);
-        private static readonly Color MapWarning = new Color(0.95f, 0.5f, 0.32f, 1f);
         private static readonly Color MapPlate = new Color(0.12f, 0.365f, 0.45f, 1f);
         private static readonly Color MapPlateEdge = new Color(0.47f, 0.67f, 0.71f, 1f);
-        // T menüsündeki satır zemini
-        private static readonly Color MapRow = new Color(0.09f, 0.13f, 0.23f, 1f);
         // Yalnızca arızalı vagon
         private static readonly Color WagonFaulty = new Color(1f, 0.85f, 0.15f, 1f);
         // Duraklatma ve oyun sonu (Docs/gorsel-stil.md): lacivert gövde, derz ve buz beyazı pencere
@@ -627,13 +619,13 @@ namespace Game.Runtime
             {
                 SystemAlertEntry entry = _systemAlerts.GetVisible(i);
                 var rect = new Rect(x, y, AlertBannerWidth, AlertBannerHeight);
-                MapFill(rect, bg);
-                MapFill(new Rect(rect.x, rect.y, 5f, rect.height), edge);
-                MapFill(new Rect(rect.x, rect.y, rect.width, 1.5f), edge);
-                MapFill(new Rect(rect.x, rect.yMax - 1.5f, rect.width, 1.5f), edge);
-                MapText(new Rect(rect.x + 12f, rect.y, 62f, rect.height), "UYARI", _hudSmallStyle, AlertRedBright);
-                MapText(new Rect(rect.x + 76f, rect.y, rect.width - 84f, rect.height),
-                    GetSystemAlertText(in entry), _bannerStyle, MapOffWhite);
+                Fill(rect, bg);
+                Fill(new Rect(rect.x, rect.y, 5f, rect.height), edge);
+                Fill(new Rect(rect.x, rect.y, rect.width, 1.5f), edge);
+                Fill(new Rect(rect.x, rect.yMax - 1.5f, rect.width, 1.5f), edge);
+                Text(new Rect(rect.x + 12f, rect.y, 62f, rect.height), "UYARI", _hudSmallStyle, AlertRedBright);
+                Text(new Rect(rect.x + 76f, rect.y, rect.width - 84f, rect.height),
+                    GetSystemAlertText(in entry), _bannerStyle, OffWhite);
                 y += AlertBannerHeight + AlertBannerGap;
             }
 
@@ -656,9 +648,9 @@ namespace Game.Runtime
             _telegraphTimer = TelegraphSeconds;
             _telegraphColor = signal.Priority switch
             {
-                SignalPriority.Distress => MapWarning,
+                SignalPriority.Distress => Warning,
                 SignalPriority.Hazard => StormOrange,
-                _ => MapTurquoise,
+                _ => Turquoise,
             };
         }
 
@@ -741,10 +733,10 @@ namespace Game.Runtime
                 _telegraphDeliveryPay = 0;
             }
 
-            MapFill(rect, MapNavy);
-            MapFill(new Rect(rect.x, rect.y, 5f, rect.height), _telegraphColor);
-            MapText(new Rect(rect.x + 14f, rect.y, 70f, rect.height), "TELGRAF", _hudSmallStyle, MapMuted);
-            MapText(new Rect(rect.x + 84f, rect.y, rect.width - 92f, rect.height), _telegraphText, _bannerStyle, _telegraphColor);
+            Fill(rect, Navy);
+            Fill(new Rect(rect.x, rect.y, 5f, rect.height), _telegraphColor);
+            Text(new Rect(rect.x + 14f, rect.y, 70f, rect.height), "TELGRAF", _hudSmallStyle, Muted);
+            Text(new Rect(rect.x + 84f, rect.y, rect.width - 92f, rect.height), _telegraphText, _bannerStyle, _telegraphColor);
         }
 
         /// <summary>Olay saatini ilerletir ve gidilen hattaki fırtınayı savunmaya bildirir. O(1), 0 GC.</summary>
@@ -813,11 +805,11 @@ namespace Game.Runtime
         /// <summary>Ölçeklenmiş IMGUI alanında yazı ve sağda geri sayım olan şerit çizer. O(1), 0 GC.</summary>
         private void DrawEventBanner(Rect rect, string text, float seconds, Color color)
         {
-            MapFill(rect, MapNavy);
-            MapFill(new Rect(rect.x, rect.y, 5f, rect.height), color);
-            MapText(new Rect(rect.x + 14f, rect.y, rect.width - 80f, rect.height), text, _bannerStyle, color);
-            MapText(new Rect(rect.xMax - 62f, rect.y, 30f, rect.height), SecondsText(seconds), _bannerNumberStyle, MapOffWhite);
-            MapText(new Rect(rect.xMax - 28f, rect.y, 26f, rect.height), "sn", _bannerStyle, MapOffWhite);
+            Fill(rect, Navy);
+            Fill(new Rect(rect.x, rect.y, 5f, rect.height), color);
+            Text(new Rect(rect.x + 14f, rect.y, rect.width - 80f, rect.height), text, _bannerStyle, color);
+            Text(new Rect(rect.xMax - 62f, rect.y, 30f, rect.height), SecondsText(seconds), _bannerNumberStyle, OffWhite);
+            Text(new Rect(rect.xMax - 28f, rect.y, 26f, rect.height), "sn", _bannerStyle, OffWhite);
         }
 
         private void LateUpdate()
@@ -1226,8 +1218,8 @@ namespace Game.Runtime
             const float Width = 210f;
             x = Mathf.Clamp(x - (Width * 0.5f), 8f, screenWidth - Width - 8f);
             var hint = new Rect(x, y - 74f, Width, 26f);
-            MapFill(hint, MapNavy);
-            MapText(hint, WreckHintText(wreck.Value.DerelictHint), _wreckStyle, MapOffWhite);
+            Fill(hint, Navy);
+            Text(hint, WreckHintText(wreck.Value.DerelictHint), _wreckStyle, OffWhite);
 
             float speed = shipController.CurrentState.Speed;
             var action = new Rect(x, hint.y - 40f, Width, 36f);
@@ -1235,22 +1227,22 @@ namespace Game.Runtime
             {
                 case SalvageBlock.InProgress:
                     float done = 1f - (wreck.Value.SalvageRemaining / ShipChain.SalvageSeconds);
-                    MapFill(action, MapNavy);
-                    MapFill(new Rect(action.x, action.yMax - 6f, action.width * Mathf.Clamp01(done), 6f), MapTurquoise);
-                    MapText(action, "Enkaz çekiliyor", _wreckStyle, MapTurquoise);
+                    Fill(action, Navy);
+                    Fill(new Rect(action.x, action.yMax - 6f, action.width * Mathf.Clamp01(done), 6f), Turquoise);
+                    Text(action, "Enkaz çekiliyor", _wreckStyle, Turquoise);
                     break;
                 case SalvageBlock.ShipMoving:
-                    MapFill(action, MapNavy);
-                    MapText(action, "Çekmek için dur", _wreckStyle, MapMuted);
+                    Fill(action, Navy);
+                    Text(action, "Çekmek için dur", _wreckStyle, Muted);
                     break;
                 case SalvageBlock.TrainFull:
-                    MapButton(action, "Enkazı Çek", false, MapTurquoise);
+                    MapButton(action, "Enkazı Çek", false, Turquoise);
                     var reason = new Rect(x, action.y - 30f, Width, 26f);
-                    MapFill(reason, MapNavy);
-                    MapText(reason, "Tren dolu: en fazla 12 vagon", _wreckStyle, MapWarning);
+                    Fill(reason, Navy);
+                    Text(reason, "Tren dolu: en fazla 12 vagon", _wreckStyle, Warning);
                     break;
                 case SalvageBlock.None:
-                    if (MapButton(action, "Enkazı Çek", true, MapTurquoise))
+                    if (MapButton(action, "Enkazı Çek", true, Turquoise))
                     {
                         chain.TryStartSalvage(speed);
                     }
@@ -1468,7 +1460,7 @@ namespace Game.Runtime
             // Seferde M tuşuyla harita açma girişimi için üst HUD uyarı kutusu
             if (current != GameScreen.StarMapEditor && current != GameScreen.Station && _topWarningTimer > 0f && !string.IsNullOrEmpty(_topWarningMessage))
             {
-                GUI.color = MapWarning;
+                GUI.color = Warning;
                 GUI.Box(new Rect(10f, bannerY, 410f, 28f), _topWarningMessage);
                 GUI.color = Color.white;
             }
@@ -1486,7 +1478,7 @@ namespace Game.Runtime
                 if (_worldEvents.IsVipWaiting)
                 {
                     DrawEventBanner(new Rect(10f, eventY, EventBannerWidth, EventBannerHeight),
-                        _vipTexts[_worldEvents.VipStationId], _worldEvents.VipSecondsLeft, MapTurquoise);
+                        _vipTexts[_worldEvents.VipStationId], _worldEvents.VipSecondsLeft, Turquoise);
                 }
 
                 if (_telegraphTimer > 0f)
@@ -1528,9 +1520,9 @@ namespace Game.Runtime
                 if (_rescue.IsActive && _rescue.Phase != FuelRescuePhase.Offer)
                 {
                     var tankerRect = new Rect((screenWidth - 300f) * 0.5f, centerBannerY, 300f, 30f);
-                    MapFill(tankerRect, MapNavy);
-                    MapFill(new Rect(tankerRect.x, tankerRect.y, 5f, tankerRect.height), MapTurquoise);
-                    MapText(tankerRect, TankerPhaseText(_rescue.Phase), _repairCountdownStyle, MapTurquoise);
+                    Fill(tankerRect, Navy);
+                    Fill(new Rect(tankerRect.x, tankerRect.y, 5f, tankerRect.height), Turquoise);
+                    Text(tankerRect, TankerPhaseText(_rescue.Phase), _repairCountdownStyle, Turquoise);
                 }
             }
             else if (!_isGameOver && current == GameScreen.FlightHud)
@@ -1645,7 +1637,7 @@ namespace Game.Runtime
             }
 
             var panel = new Rect(screenWidth - PanelWidth - 10f, 8f, PanelWidth, CreditPanelBottom - 8f);
-            DrawPanel(panel);
+            Panel(panel);
 
             Color offWhite = new Color(0.9f, 0.92f, 0.95f, 1f);
             Color cyan = new Color(0.35f, 0.85f, 0.95f, 1f);
@@ -1702,12 +1694,12 @@ namespace Game.Runtime
         private void DrawKeyPanel(float screenHeight)
         {
             var panel = new Rect(10f, screenHeight - KeyPanelHeight - 8f, KeyPanelWidth, KeyPanelHeight);
-            DrawPanel(panel);
+            Panel(panel);
             float x = panel.x + 18f;
             float w = panel.width - 28f;
 
             ShipChain chain = chainController != null ? chainController.Chain : null;
-            MapText(new Rect(x, panel.y + 7f, 140f, 22f), _routePlan.IsDocked ? "İSTASYONDA" : "SEFERDE", _hudTitleStyle, MapTurquoise);
+            Text(new Rect(x, panel.y + 7f, 140f, 22f), _routePlan.IsDocked ? "İSTASYONDA" : "SEFERDE", _hudTitleStyle, Turquoise);
             // Yan şeritteki enkaz bizden kopan bir vagon değildir
             int detached = chain != null ? chain.TotalDetachedModuleCount - (chain.FreeWreck != null ? 1 : 0) : 0;
             if (detached > 0)
@@ -1718,44 +1710,38 @@ namespace Game.Runtime
                     _detachedText = "Kopuk vagon: " + detached;
                 }
 
-                MapText(new Rect(x + w - 110f, panel.y + 7f, 110f, 22f), _detachedText, _keyStyle, MapWarning);
+                Text(new Rect(x + w - 110f, panel.y + 7f, 110f, 22f), _detachedText, _keyStyle, Warning);
             }
 
             float speed = shipController != null ? Mathf.Abs(shipController.CurrentState.Speed) : 0f;
             float cardW = (w - 6f) * 0.5f;
             float cardY = panel.y + 33f;
-            DrawStatCard(new Rect(x, cardY, cardW, 42f), "HIZ", CachedNumber(_tenthTexts, Mathf.RoundToInt(speed * 10f)), MapOffWhite);
+            DrawStatCard(new Rect(x, cardY, cardW, 42f), "HIZ", CachedNumber(_tenthTexts, Mathf.RoundToInt(speed * 10f)), OffWhite);
             int kits = chain != null ? chain.RepairKits : 0;
             DrawStatCard(new Rect(x + cardW + 6f, cardY, cardW, 42f), "KİT",
-                CachedNumber(_kitTexts, kits), kits > 0 ? MapOffWhite : MapMuted);
+                CachedNumber(_kitTexts, kits), kits > 0 ? OffWhite : Muted);
 
             for (int i = 0; i < KeyNames.Length; i++)
             {
                 float keyX = x + ((i % 2) * 150f);
                 float keyY = panel.y + 84f + ((i / 2) * 20f);
-                MapText(new Rect(keyX, keyY, 48f, 20f), KeyNames[i], _keyStyle, MapTurquoise);
-                MapText(new Rect(keyX + 49f, keyY, 103f, 20f), KeyActions[i], _keyStyle, MapOffWhite);
+                Text(new Rect(keyX, keyY, 48f, 20f), KeyNames[i], _keyStyle, Turquoise);
+                Text(new Rect(keyX + 49f, keyY, 103f, 20f), KeyActions[i], _keyStyle, OffWhite);
             }
 
             bool rewindReady = _timeCompass.IsReady;
             float rewindY = panel.y + 164f;
-            MapText(new Rect(x, rewindY, 48f, 20f), "Z", _keyStyle, rewindReady ? MapTurquoise : MapMuted);
-            MapText(new Rect(x + 49f, rewindY, w - 49f, 20f),
+            Text(new Rect(x, rewindY, 48f, 20f), "Z", _keyStyle, rewindReady ? Turquoise : Muted);
+            Text(new Rect(x + 49f, rewindY, w - 49f, 20f),
                 rewindReady ? "Basılı tut: 10 sn geri sar (300 kr)" : "Geri sarma kullanıldı", _keyStyle,
-                rewindReady ? MapOffWhite : MapMuted);
+                rewindReady ? OffWhite : Muted);
         }
 
         private void DrawStatCard(Rect rect, string title, string value, Color valueColor)
         {
-            MapFill(rect, MapRow);
-            MapText(new Rect(rect.x + 7f, rect.y + 3f, rect.width - 8f, 15f), title, _hudSmallStyle, MapMuted);
-            MapText(new Rect(rect.x + 7f, rect.y + 18f, rect.width - 8f, 21f), value, _hudTitleStyle, valueColor);
-        }
-
-        private static void DrawPanel(Rect panel)
-        {
-            MapFill(panel, MapNavy);
-            MapFill(new Rect(panel.x, panel.y, 6f, panel.height), MapTurquoise);
+            Fill(rect, Row);
+            Text(new Rect(rect.x + 7f, rect.y + 3f, rect.width - 8f, 15f), title, _hudSmallStyle, Muted);
+            Text(new Rect(rect.x + 7f, rect.y + 18f, rect.width - 8f, 21f), value, _hudTitleStyle, valueColor);
         }
 
         /// <summary>
@@ -1832,14 +1818,14 @@ namespace Game.Runtime
 
             _wagonLabelStyle.fontSize = Mathf.Clamp(Mathf.RoundToInt(Mathf.Min(lineHeight * 0.78f, pitch * 0.165f)), 8, 12);
 
-            DrawPanel(new Rect(panelX, panelY, panelWidth, panelHeight));
+            Panel(new Rect(panelX, panelY, panelWidth, panelHeight));
 
             // Satır zeminleri önce çizilir; her kart panel içinde hizalı kalır.
             float cardInsetX = pitch > 28f ? 1.5f : 0.5f;
             for (int i = 0; i < _telemetryCount; i++)
             {
                 float cardX = right - ((i + 1) * pitch) - (_telemetrySlots[i].IsDetached ? detachedGap : 0f);
-                MapFill(new Rect(cardX + cardInsetX, cardY, pitch - (cardInsetX * 2f), cardHeight), MapRow);
+                Fill(new Rect(cardX + cardInsetX, cardY, pitch - (cardInsetX * 2f), cardHeight), Row);
             }
 
             // Yakıt tek depodur: gösterimde önce kokpit dolu sayılır, sonra öndeki tanklar; arkadaki tank önce boşalır.
@@ -1861,10 +1847,10 @@ namespace Game.Runtime
                 bool repairing = !unknown && chain.IsRepairing && slot.ModuleId == chain.RepairingModuleId;
                 float health = unknown ? 1f : Mathf.Clamp01(slot.IntegrityRatio);
                 Color color = unknown || repairing
-                    ? MapMuted
+                    ? Muted
                     : slot.HealthStage == ModuleHealthStage.Malfunctioning
                         ? WagonFaulty
-                        : health > 0.6f ? MapTurquoise : MapWarning;
+                        : health > 0.6f ? Turquoise : Warning;
 
                 var rect = new Rect(x + ((pitch - silWidth) * 0.5f), cardY + 2f + silTopOffset, silWidth, drawSilHeight);
                 DrawWagonFill(rect, (int)slot.Kind, repairing ? 1f : health, color);
@@ -1876,11 +1862,11 @@ namespace Game.Runtime
                         (int)ShipChain.RepairDurationSeconds);
                     string countdownText = CachedNumber(_wholeTexts, countdown);
                     _repairCountdownStyle.fontSize = Mathf.Clamp(Mathf.RoundToInt(drawSilHeight * 0.85f), 11, 20);
-                    MapText(new Rect(rect.x + 1f, rect.y + 1f, rect.width, rect.height), countdownText, _repairCountdownStyle, MapNavy);
-                    MapText(rect, countdownText, _repairCountdownStyle, MapOffWhite);
+                    Text(new Rect(rect.x + 1f, rect.y + 1f, rect.width, rect.height), countdownText, _repairCountdownStyle, Navy);
+                    Text(rect, countdownText, _repairCountdownStyle, OffWhite);
                 }
 
-                MapText(new Rect(x, nameY, pitch, lineHeight), WagonNameText(slot.Kind, unknown, Mathf.RoundToInt(health * 100f)),
+                Text(new Rect(x, nameY, pitch, lineHeight), WagonNameText(slot.Kind, unknown, Mathf.RoundToInt(health * 100f)),
                     _wagonLabelStyle, color);
 
                 if (unknown || wagon == null)
@@ -1942,12 +1928,12 @@ namespace Game.Runtime
                 {
                     float trackPad = Mathf.Min(4f, pitch * 0.08f);
                     var track = new Rect(x + trackPad, trackY, Mathf.Max(4f, pitch - (trackPad * 2f)), trackHeight);
-                    MapFill(track, MapSlate);
-                    MapFill(new Rect(track.x, track.y, track.width * ratio, track.height), PauseWindow);
+                    Fill(track, Slate);
+                    Fill(new Rect(track.x, track.y, track.width * ratio, track.height), PauseWindow);
                 }
 
-                MapText(new Rect(x, infoY, pitch, lineHeight), WagonInfoText(i, info, amount, state.CargoCapacity),
-                    _wagonLabelStyle, MapOffWhite);
+                Text(new Rect(x, infoY, pitch, lineHeight), WagonInfoText(i, info, amount, state.CargoCapacity),
+                    _wagonLabelStyle, OffWhite);
             }
 
             return panelY + panelHeight;
@@ -2005,7 +1991,7 @@ namespace Game.Runtime
             Texture2D silhouette = kind >= 0 && kind < _wagonSilhouettes.Length ? _wagonSilhouettes[kind] : null;
             if (silhouette == null)
             {
-                MapFill(rect, MapSlate);
+                Fill(rect, Slate);
                 return;
             }
 
@@ -2605,14 +2591,14 @@ namespace Game.Runtime
             GUIUtility.RotateAroundPivot(Mathf.Atan2(end.y - start.y, end.x - start.x) * Mathf.Rad2Deg, start);
             if (_worldEvents.Storm == StormPhase.Active)
             {
-                MapFill(new Rect(start.x, start.y - (thickness * 0.5f), length, thickness), StormOrange);
+                Fill(new Rect(start.x, start.y - (thickness * 0.5f), length, thickness), StormOrange);
             }
             else
             {
                 float step = length / Dashes;
                 for (int i = 0; i < Dashes; i++)
                 {
-                    MapFill(new Rect(start.x + (i * step), start.y - (thickness * 0.5f), step * 0.6f, thickness), StormOrange);
+                    Fill(new Rect(start.x + (i * step), start.y - (thickness * 0.5f), step * 0.6f, thickness), StormOrange);
                 }
             }
 
@@ -2635,25 +2621,9 @@ namespace Game.Runtime
                 }
                 else if (_mapCargoLabels[i] != null)
                 {
-                    MapText(new Rect(point.x - 160f, point.y + (lineHeight * 0.4f), 320f, lineHeight), _mapCargoLabels[i], _mapLabelStyle, MapTurquoise);
+                    Text(new Rect(point.x - 160f, point.y + (lineHeight * 0.4f), 320f, lineHeight), _mapCargoLabels[i], _mapLabelStyle, Turquoise);
                 }
             }
-        }
-
-        private static void MapFill(Rect rect, Color color)
-        {
-            Color old = GUI.color;
-            GUI.color = color;
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.color = old;
-        }
-
-        private static void MapText(Rect rect, string text, GUIStyle style, Color color)
-        {
-            Color old = GUI.contentColor;
-            GUI.contentColor = color;
-            GUI.Label(rect, text, style);
-            GUI.contentColor = old;
         }
 
         private float MapTextHeight(string text, float width)
@@ -2668,22 +2638,7 @@ namespace Game.Runtime
         }
 
         private bool MapButton(Rect rect, string label, bool enabled, Color background)
-        {
-            bool hover = enabled && rect.Contains(Event.current.mousePosition);
-            MapFill(rect, enabled
-                ? (hover ? Color.Lerp(background, Color.white, 0.18f) : background)
-                : Color.Lerp(background, MapNavy, 0.65f));
-            MapText(rect, label, _mapButtonStyle, !enabled
-                ? Color.Lerp(MapMuted, MapNavy, 0.35f)
-                : background == MapTurquoise ? MapNavy : MapOffWhite);
-            if (enabled && GUI.Button(rect, GUIContent.none, GUIStyle.none))
-            {
-                _audio?.Play(SfxKind.Click);
-                return true;
-            }
-
-            return false;
-        }
+            => UiPainter.Button(rect, label, enabled, background, _mapButtonStyle);
 
         /// <summary>Haritadaki Rota Bilgisi levhasının üstünü kaplayan okunaklı panel ve çizgi açıklaması. O(1).</summary>
         private void DrawRouteInfoPanel(float scale)
@@ -2694,46 +2649,46 @@ namespace Game.Runtime
                 (model.y / scale) - 16f,
                 Mathf.Max((model.width / scale) + 40f, 472f),
                 Mathf.Max((model.height / scale) + 32f, 444f));
-            MapFill(panel, MapNavy);
-            MapFill(new Rect(panel.x, panel.y, 6f, panel.height), MapTurquoise);
+            Fill(panel, Navy);
+            Fill(new Rect(panel.x, panel.y, 6f, panel.height), Turquoise);
 
             float x = panel.x + 34f;
             float w = panel.width - 62f;
             float y = panel.y + 24f;
-            MapText(new Rect(x, y, w, 34f), "ROTA BİLGİSİ", _mapTitleStyle, MapTurquoise);
+            Text(new Rect(x, y, w, 34f), "ROTA BİLGİSİ", _mapTitleStyle, Turquoise);
             y += 40f;
-            MapText(new Rect(x, y, w, 56f), _draft.Count > 0
+            Text(new Rect(x, y, w, 56f), _draft.Count > 0
                 ? "Yeşil değer: güvenli rota. Kırmızı değer: kestirme rota."
                 : _routePlan.EdgeCount > 0
                     ? "Planlı rotanın toplamı."
-                    : "İstasyonlara sırayla tıkla, sonra Güvenli ya da Kestirme Rota'ya bas.", _mapTextStyle, MapMuted);
+                    : "İstasyonlara sırayla tıkla, sonra Güvenli ya da Kestirme Rota'ya bas.", _mapTextStyle, Muted);
             y += 60f;
             for (int row = 0; row < _mapInfo.Length; row++)
             {
-                MapText(new Rect(x, y, 110f, 28f), InfoTitles[row], _mapTextStyle, MapMuted);
-                MapText(new Rect(x + 110f, y, w - 110f, 28f), _mapInfo[row], _mapTextStyle, MapOffWhite);
+                Text(new Rect(x, y, 110f, 28f), InfoTitles[row], _mapTextStyle, Muted);
+                Text(new Rect(x + 110f, y, w - 110f, 28f), _mapInfo[row], _mapTextStyle, OffWhite);
                 y += 32f;
             }
 
             y += 10f;
-            MapFill(new Rect(x, y, w, 2f), MapSlate);
+            Fill(new Rect(x, y, w, 2f), Slate);
             y += 12f;
-            MapFill(new Rect(x, y + 10f, 46f, 6f), _mapView.SafeLaneColor);
-            MapText(new Rect(x + 60f, y, w - 60f, 28f), "Açık yeşil: seçili / planlı rota", _mapTextStyle, MapOffWhite);
+            Fill(new Rect(x, y + 10f, 46f, 6f), _mapView.SafeLaneColor);
+            Text(new Rect(x + 60f, y, w - 60f, 28f), "Açık yeşil: seçili / planlı rota", _mapTextStyle, OffWhite);
             y += 30f;
-            MapFill(new Rect(x, y + 10f, 46f, 6f), _mapView.DimLaneColor);
-            MapText(new Rect(x + 60f, y, w - 60f, 28f), "Koyu yeşil: kullanılmayan güvenli hat", _mapTextStyle, MapOffWhite);
+            Fill(new Rect(x, y + 10f, 46f, 6f), _mapView.DimLaneColor);
+            Text(new Rect(x + 60f, y, w - 60f, 28f), "Koyu yeşil: kullanılmayan güvenli hat", _mapTextStyle, OffWhite);
             y += 30f;
             Color shortColor = _mapView.ShortLaneColor;
             for (int dash = 0; dash < 3; dash++)
             {
-                MapFill(new Rect(x + (dash * 17f), y + 10f, 12f, 6f), shortColor);
+                Fill(new Rect(x + (dash * 17f), y + 10f, 12f, 6f), shortColor);
             }
 
-            MapText(new Rect(x + 60f, y, w - 60f, 28f), "Kesikli kırmızı: kestirme", _mapTextStyle, MapOffWhite);
+            Text(new Rect(x + 60f, y, w - 60f, 28f), "Kesikli kırmızı: kestirme", _mapTextStyle, OffWhite);
             y += 30f;
-            MapFill(new Rect(x, y + 10f, 46f, 6f), StormOrange);
-            MapText(new Rect(x + 60f, y, w - 60f, 28f), "Turuncu: güneş fırtınası", _mapTextStyle, MapOffWhite);
+            Fill(new Rect(x, y + 10f, 46f, 6f), StormOrange);
+            Text(new Rect(x + 60f, y, w - 60f, 28f), "Turuncu: güneş fırtınası", _mapTextStyle, OffWhite);
         }
 
         /// <summary>Büyük harita düğmelerinin altına, aynı görünümde onay düğmesi çizer. O(1).</summary>
@@ -2749,15 +2704,15 @@ namespace Game.Runtime
             Color edge = MapPlateEdge;
             if (!enabled && !confirmed)
             {
-                plate = Color.Lerp(plate, MapNavy, 0.65f);
-                edge = Color.Lerp(edge, MapNavy, 0.65f);
+                plate = Color.Lerp(plate, Navy, 0.65f);
+                edge = Color.Lerp(edge, Navy, 0.65f);
             }
 
-            MapFill(rect, edge);
-            MapFill(new Rect(rect.x + 2f, rect.y + 2f, rect.width - 4f, rect.height - 4f), plate);
-            MapFill(new Rect(rect.x, rect.y, 8f, rect.height), edge);
-            MapText(rect, confirmed ? "ONAYLANDI" : "GÜZERGÂHI ONAYLA", _mapButtonStyle,
-                enabled || confirmed ? MapOffWhite : Color.Lerp(MapMuted, MapNavy, 0.35f));
+            Fill(rect, edge);
+            Fill(new Rect(rect.x + 2f, rect.y + 2f, rect.width - 4f, rect.height - 4f), plate);
+            Fill(new Rect(rect.x, rect.y, 8f, rect.height), edge);
+            Text(rect, confirmed ? "ONAYLANDI" : "GÜZERGÂHI ONAYLA", _mapButtonStyle,
+                enabled || confirmed ? OffWhite : Color.Lerp(Muted, Navy, 0.35f));
             if (enabled && GUI.Button(rect, GUIContent.none, GUIStyle.none))
             {
                 _audio?.Play(SfxKind.Click);
@@ -2767,8 +2722,8 @@ namespace Game.Runtime
             if (_routeTooLong)
             {
                 var reason = new Rect(rect.x, rect.yMax + 4f, rect.width, 30f);
-                MapFill(reason, MapNavy);
-                MapText(reason, "Bir etap depoya sığmıyor", _mapButtonStyle, MapWarning);
+                Fill(reason, Navy);
+                Text(reason, "Bir etap depoya sığmıyor", _mapButtonStyle, Warning);
             }
         }
 
@@ -2789,61 +2744,61 @@ namespace Game.Runtime
             float panelHeight = 56f + routeHeight + fuelHeight + selectionHeight + noticeHeight + repairHeight + 28f;
 
             var panel = new Rect(16f, height - panelHeight - 12f, panelWidth, panelHeight);
-            MapFill(panel, MapNavy);
-            MapFill(new Rect(panel.x, panel.y, 6f, panel.height), MapTurquoise);
+            Fill(panel, Navy);
+            Fill(new Rect(panel.x, panel.y, 6f, panel.height), Turquoise);
 
             float x = panel.x + 24f;
-            MapText(new Rect(x, panel.y + 10f, 300f, 34f), "GÜZERGÂH", _mapTitleStyle, MapTurquoise);
+            Text(new Rect(x, panel.y + 10f, 300f, 34f), "GÜZERGÂH", _mapTitleStyle, Turquoise);
 
             float right = panel.xMax - 12f;
-            if (MapButton(new Rect(right - 140f, panel.y + 9f, 140f, 36f), "Geri (ESC)", true, MapSlate))
+            if (MapButton(new Rect(right - 140f, panel.y + 9f, 140f, 36f), "Geri (ESC)", true, Slate))
             {
                 _screenStack.TryPop(out _);
             }
 
-            if (MapButton(new Rect(right - 332f, panel.y + 9f, 184f, 36f), "İleri Al (Ctrl+Y)", _history.CanRedo, MapSlate))
+            if (MapButton(new Rect(right - 332f, panel.y + 9f, 184f, 36f), "İleri Al (Ctrl+Y)", _history.CanRedo, Slate))
             {
                 _history.Redo();
             }
 
-            if (MapButton(new Rect(right - 524f, panel.y + 9f, 184f, 36f), "Son Durağı Çıkar", _routePlan.EdgeCount > 0, MapSlate))
+            if (MapButton(new Rect(right - 524f, panel.y + 9f, 184f, 36f), "Son Durağı Çıkar", _routePlan.EdgeCount > 0, Slate))
             {
                 _history.Do(new RemoveLastStopCommand(_routePlan));
             }
 
             bool canClear = _draft.CanClear;
-            if (MapButton(new Rect(right - 708f, panel.y + 9f, 176f, 36f), "Rotayı Temizle", canClear, MapSlate))
+            if (MapButton(new Rect(right - 708f, panel.y + 9f, 176f, 36f), "Rotayı Temizle", canClear, Slate))
             {
                 ClearRoute();
             }
 
-            if (MapButton(new Rect(right - 900f, panel.y + 9f, 184f, 36f), _suggestionButtonText, true, MapTurquoise))
+            if (MapButton(new Rect(right - 900f, panel.y + 9f, 184f, 36f), _suggestionButtonText, true, Turquoise))
             {
                 SuggestRoute();
             }
 
             float y = panel.y + 56f;
-            MapText(new Rect(x, y, textWidth, routeHeight), _mapRouteText, _mapTextStyle, MapOffWhite);
+            Text(new Rect(x, y, textWidth, routeHeight), _mapRouteText, _mapTextStyle, OffWhite);
             y += routeHeight + 4f;
-            MapText(new Rect(x, y, textWidth, fuelHeight), _mapFuelText, _mapTextStyle, MapOffWhite);
+            Text(new Rect(x, y, textWidth, fuelHeight), _mapFuelText, _mapTextStyle, OffWhite);
             y += fuelHeight + 4f;
             if (selectionHeight > 0f)
             {
-                MapText(new Rect(x, y, textWidth, selectionHeight), selection, _mapTextStyle,
-                    _confirmedRouteHash != 0 ? MapTurquoise : MapOffWhite);
+                Text(new Rect(x, y, textWidth, selectionHeight), selection, _mapTextStyle,
+                    _confirmedRouteHash != 0 ? Turquoise : OffWhite);
                 y += selectionHeight + 4f;
             }
 
             if (noticeHeight > 0f)
             {
-                MapText(new Rect(x, y, textWidth, noticeHeight), notice, _mapTextStyle,
-                    _topWarningTimer > 0f ? MapWarning : MapMuted);
+                Text(new Rect(x, y, textWidth, noticeHeight), notice, _mapTextStyle,
+                    _topWarningTimer > 0f ? Warning : Muted);
                 y += noticeHeight + 4f;
             }
 
             if (repairHeight > 0f)
             {
-                MapText(new Rect(x, y, textWidth, repairHeight), repair, _mapTextStyle, MapMuted);
+                Text(new Rect(x, y, textWidth, repairHeight), repair, _mapTextStyle, Muted);
             }
         }
 
@@ -2960,30 +2915,30 @@ namespace Game.Runtime
         {
             bool affordable = _wallet.CanAfford(_rescue.Price);
             Matrix4x4 oldMatrix = GUI.matrix;
-            Rect panel = BeginMenuPanel("YAKIT BİTTİ", string.Empty, MapMuted, FuelOfferHeight);
+            Rect panel = BeginMenuPanel("YAKIT BİTTİ", string.Empty, Muted, FuelOfferHeight);
             float x = panel.x + 28f;
             float width = panel.width - 48f;
 
-            MapText(new Rect(x, panel.y + 98f, width, 28f), "Acil yakıt tankeri çağrılsın mı?", _pauseHintStyle, MapOffWhite);
+            Text(new Rect(x, panel.y + 98f, width, 28f), "Acil yakıt tankeri çağrılsın mı?", _pauseHintStyle, OffWhite);
             var row = new Rect(x, panel.y + 136f, width, 42f);
-            MapFill(row, MapRow);
-            MapText(new Rect(row.x + 14f, row.y, 160f, row.height), "Ücret", _pauseHintStyle, MapMuted);
-            MapText(new Rect(row.x, row.y, row.width - 14f, row.height), _tankerPriceText, _pauseStatusStyle,
-                affordable ? MapTurquoise : MapWarning);
+            Fill(row, Row);
+            Text(new Rect(row.x + 14f, row.y, 160f, row.height), "Ücret", _pauseHintStyle, Muted);
+            Text(new Rect(row.x, row.y, row.width - 14f, row.height), _tankerPriceText, _pauseStatusStyle,
+                affordable ? Turquoise : Warning);
 
-            if (MapButton(new Rect(x, panel.y + 194f, width, 52f), _tankerAcceptText, affordable, MapTurquoise))
+            if (MapButton(new Rect(x, panel.y + 194f, width, 52f), _tankerAcceptText, affordable, Turquoise))
             {
                 AcceptFuelOffer();
             }
 
-            if (MapButton(new Rect(x, panel.y + 256f, width, 52f), "Hayır, seferi bitir", true, MapSlate))
+            if (MapButton(new Rect(x, panel.y + 256f, width, 52f), "Hayır, seferi bitir", true, Slate))
             {
                 DeclineFuelOffer();
             }
 
             if (!affordable)
             {
-                MapText(new Rect(x, panel.yMax - 42f, width, 28f), "Yetersiz kredi", _pauseHintStyle, MapWarning);
+                Text(new Rect(x, panel.yMax - 42f, width, 28f), "Yetersiz kredi", _pauseHintStyle, Warning);
             }
 
             GUI.matrix = oldMatrix;
@@ -3013,31 +2968,31 @@ namespace Game.Runtime
         private void DrawVictoryWindow()
         {
             Matrix4x4 oldMatrix = GUI.matrix;
-            Rect panel = BeginMenuPanel("HAT YENİDEN KURULDU", string.Empty, MapMuted, VictoryHeight);
+            Rect panel = BeginMenuPanel("HAT YENİDEN KURULDU", string.Empty, Muted, VictoryHeight);
             float x = panel.x + 28f;
             float width = panel.width - 48f;
 
             var row = new Rect(x, panel.y + 102f, width, 46f);
-            MapFill(row, MapRow);
-            MapText(new Rect(row.x + 14f, row.y, 220f, row.height), "Teslimat kazancı", _pauseHintStyle, MapOffWhite);
-            MapText(new Rect(row.x, row.y, row.width - 14f, row.height), _victoryEarningsText, _pauseStatusStyle, MapTurquoise);
+            Fill(row, Row);
+            Text(new Rect(row.x + 14f, row.y, 220f, row.height), "Teslimat kazancı", _pauseHintStyle, OffWhite);
+            Text(new Rect(row.x, row.y, row.width - 14f, row.height), _victoryEarningsText, _pauseStatusStyle, Turquoise);
 
-            if (MapButton(new Rect(x, panel.y + 164f, width, 52f), "Liderlik Tablosu", true, MapSlate))
+            if (MapButton(new Rect(x, panel.y + 164f, width, 52f), "Liderlik Tablosu", true, Slate))
             {
                 OpenLeaderboard();
             }
 
-            if (MapButton(new Rect(x, panel.y + 228f, width, 52f), "Devam Et", true, MapTurquoise))
+            if (MapButton(new Rect(x, panel.y + 228f, width, 52f), "Devam Et", true, Turquoise))
             {
                 _screenStack.TryPop(out _);
             }
 
-            if (MapButton(new Rect(x, panel.y + 292f, width, 52f), "Yeniden Başla", true, MapSlate))
+            if (MapButton(new Rect(x, panel.y + 292f, width, 52f), "Yeniden Başla", true, Slate))
             {
                 RestartScene();
             }
 
-            MapText(new Rect(x, panel.yMax - 42f, width, 28f), "ESC: oyuna dön", _pauseHintStyle, MapMuted);
+            Text(new Rect(x, panel.yMax - 42f, width, 28f), "ESC: oyuna dön", _pauseHintStyle, Muted);
             GUI.matrix = oldMatrix;
         }
 
@@ -3081,14 +3036,14 @@ namespace Game.Runtime
         private void DrawLeaderboardWindow()
         {
             Matrix4x4 oldMatrix = GUI.matrix;
-            Rect panel = BeginMenuPanel("LİDERLİK TABLOSU", _leaderboardStatus, MapMuted, LeaderboardHeight);
+            Rect panel = BeginMenuPanel("LİDERLİK TABLOSU", _leaderboardStatus, Muted, LeaderboardHeight);
             float x = panel.x + 28f;
             float width = panel.width - 48f;
             float y = panel.y + 98f;
 
-            MapText(new Rect(x + 12f, y, 60f, 24f), "Sıra", _pauseHintStyle, MapMuted);
-            MapText(new Rect(x + 86f, y, 200f, 24f), "Kaptan", _pauseHintStyle, MapMuted);
-            MapText(new Rect(x, y, width - 12f, 24f), "Yük kazancı", _pauseStatusStyle, MapMuted);
+            Text(new Rect(x + 12f, y, 60f, 24f), "Sıra", _pauseHintStyle, Muted);
+            Text(new Rect(x + 86f, y, 200f, 24f), "Kaptan", _pauseHintStyle, Muted);
+            Text(new Rect(x, y, width - 12f, 24f), "Yük kazancı", _pauseStatusStyle, Muted);
             y += 28f;
 
             for (int i = 0; i < _leaderboardRows; i++)
@@ -3098,11 +3053,11 @@ namespace Game.Runtime
             }
 
             y += 6f;
-            MapText(new Rect(x, y, width, 24f), "Senin sıran", _pauseHintStyle, MapTurquoise);
+            Text(new Rect(x, y, width, 24f), "Senin sıran", _pauseHintStyle, Turquoise);
             y += 27f;
             DrawLeaderboardRow(new Rect(x, y, width, 36f), LeaderboardTopRows, true);
 
-            if (MapButton(new Rect(x, panel.yMax - 47f, width, 40f), "Geri (ESC)", true, MapSlate))
+            if (MapButton(new Rect(x, panel.yMax - 47f, width, 40f), "Geri (ESC)", true, Slate))
             {
                 _screenStack.TryPop(out _);
             }
@@ -3112,11 +3067,11 @@ namespace Game.Runtime
 
         private void DrawLeaderboardRow(Rect rect, int slot, bool isPlayer)
         {
-            Color text = isPlayer ? MapNavy : MapOffWhite;
-            MapFill(rect, isPlayer ? MapTurquoise : MapRow);
-            MapText(new Rect(rect.x + 12f, rect.y, 74f, rect.height), _rankTexts[slot], _scoreStyle, text);
-            MapText(new Rect(rect.x + 86f, rect.y, rect.width - 206f, rect.height), _captainTexts[slot], _scoreStyle, text);
-            MapText(new Rect(rect.xMax - 132f, rect.y, 120f, rect.height), _earningTexts[slot], _scoreRightStyle, text);
+            Color text = isPlayer ? Navy : OffWhite;
+            Fill(rect, isPlayer ? Turquoise : Row);
+            Text(new Rect(rect.x + 12f, rect.y, 74f, rect.height), _rankTexts[slot], _scoreStyle, text);
+            Text(new Rect(rect.x + 86f, rect.y, rect.width - 206f, rect.height), _captainTexts[slot], _scoreStyle, text);
+            Text(new Rect(rect.xMax - 132f, rect.y, 120f, rect.height), _earningTexts[slot], _scoreRightStyle, text);
         }
 
         /// <summary>Duraklatma menüsü: arkası karartılmış, T menüsü görünümünde ortalanmış panel. O(1), doku yok.</summary>
@@ -3124,23 +3079,23 @@ namespace Game.Runtime
         {
             bool docked = _routePlan.IsDocked;
             Matrix4x4 oldMatrix = GUI.matrix;
-            Rect panel = BeginMenuPanel("DURAKLATILDI", docked ? "İstasyonda" : "Seferde", MapMuted, PauseMenuHeight);
+            Rect panel = BeginMenuPanel("DURAKLATILDI", docked ? "İstasyonda" : "Seferde", Muted, PauseMenuHeight);
             float x = panel.x + 28f;
             float width = panel.width - 48f;
 
-            if (MapButton(new Rect(x, panel.y + 104f, width, 52f), "Devam Et", true, MapTurquoise))
+            if (MapButton(new Rect(x, panel.y + 104f, width, 52f), "Devam Et", true, Turquoise))
             {
                 _screenStack.TryPop(out _);
             }
 
             if (MapButton(new Rect(x, panel.y + 168f, width, 52f),
-                docked ? "Yıldız Haritası" : "Yıldız Haritası (seferde kilitli)", docked, MapSlate))
+                docked ? "Yıldız Haritası" : "Yıldız Haritası (seferde kilitli)", docked, Slate))
             {
                 _screenStack.Push(GameScreen.StarMapEditor);
             }
 
             bool muted = _audio != null && _audio.IsMuted;
-            if (MapButton(new Rect(x, panel.y + 232f, width, 52f), muted ? LabelAudioOff : LabelAudioOn, true, MapSlate))
+            if (MapButton(new Rect(x, panel.y + 232f, width, 52f), muted ? LabelAudioOff : LabelAudioOn, true, Slate))
             {
                 if (_audio != null)
                 {
@@ -3152,12 +3107,12 @@ namespace Game.Runtime
                 }
             }
 
-            if (MapButton(new Rect(x, panel.y + 296f, width, 52f), "Çıkış", true, MapSlate))
+            if (MapButton(new Rect(x, panel.y + 296f, width, 52f), "Çıkış", true, Slate))
             {
                 QuitGame();
             }
 
-            MapText(new Rect(x, panel.yMax - 42f, width, 28f), "ESC: oyuna dön", _pauseHintStyle, MapMuted);
+            Text(new Rect(x, panel.yMax - 42f, width, 28f), "ESC: oyuna dön", _pauseHintStyle, Muted);
             GUI.matrix = oldMatrix;
         }
 
@@ -3167,14 +3122,14 @@ namespace Game.Runtime
         private Rect BeginMenuPanel(string title, string status, Color statusColor, float height = MenuHeight)
         {
             EnsureMenuStyles();
-            MapFill(new Rect(0f, 0f, Screen.width, Screen.height), PauseDim);
+            Fill(new Rect(0f, 0f, Screen.width, Screen.height), PauseDim);
 
             float scale = Mathf.Max(0.6f, Mathf.Min(Screen.height / 900f, Screen.width / 1000f));
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             var panel = new Rect(
                 ((Screen.width / scale) - MenuWidth) * 0.5f, ((Screen.height / scale) - height) * 0.5f,
                 MenuWidth, height);
-            DrawPanel(panel);
+            Panel(panel);
 
             // Üst şeritte istasyondaki gibi bir pencere sırası, altında panel derzleri
             float x = panel.x + 28f;
@@ -3183,14 +3138,14 @@ namespace Game.Runtime
             for (int i = 0; i < PauseWindowCount; i++)
             {
                 bool lit = ((PauseWindowPattern >> i) & 1) != 0;
-                MapFill(new Rect(x + (i * step) + ((step - 11f) * 0.5f), panel.y + 15f, 11f, 6f), lit ? PauseWindow : MapSlate);
+                Fill(new Rect(x + (i * step) + ((step - 11f) * 0.5f), panel.y + 15f, 11f, 6f), lit ? PauseWindow : Slate);
             }
 
-            MapFill(new Rect(panel.x + 6f, panel.y + 34f, panel.width - 6f, 2f), PauseSeam);
-            MapFill(new Rect(panel.x + 6f, panel.yMax - 54f, panel.width - 6f, 2f), PauseSeam);
+            Fill(new Rect(panel.x + 6f, panel.y + 34f, panel.width - 6f, 2f), PauseSeam);
+            Fill(new Rect(panel.x + 6f, panel.yMax - 54f, panel.width - 6f, 2f), PauseSeam);
 
-            MapText(new Rect(x, panel.y + 48f, width, 40f), title, _pauseTitleStyle, MapTurquoise);
-            MapText(new Rect(x, panel.y + 48f, width, 40f), status, _pauseStatusStyle, statusColor);
+            Text(new Rect(x, panel.y + 48f, width, 40f), title, _pauseTitleStyle, Turquoise);
+            Text(new Rect(x, panel.y + 48f, width, 40f), status, _pauseStatusStyle, statusColor);
             return panel;
         }
 
@@ -3224,22 +3179,22 @@ namespace Game.Runtime
         private void DrawGameOverOverlay()
         {
             Matrix4x4 oldMatrix = GUI.matrix;
-            Rect panel = BeginMenuPanel("OYUN BİTTİ", "Yakıt tükendi", MapWarning, GameOverMenuHeight);
+            Rect panel = BeginMenuPanel("OYUN BİTTİ", "Yakıt tükendi", Warning, GameOverMenuHeight);
             float x = panel.x + 28f;
             float width = panel.width - 48f;
 
-            MapText(new Rect(x, panel.y + 108f, width, 30f), "Mekik uzayda yakıtsız kaldı.", _mapTextStyle, MapOffWhite);
-            if (MapButton(new Rect(x, panel.y + 168f, width, 52f), "Tekrar Oyna", true, MapTurquoise))
+            Text(new Rect(x, panel.y + 108f, width, 30f), "Mekik uzayda yakıtsız kaldı.", _mapTextStyle, OffWhite);
+            if (MapButton(new Rect(x, panel.y + 168f, width, 52f), "Tekrar Oyna", true, Turquoise))
             {
                 RestartScene();
             }
 
-            if (MapButton(new Rect(x, panel.y + 232f, width, 52f), "Liderlik Tablosu", true, MapSlate))
+            if (MapButton(new Rect(x, panel.y + 232f, width, 52f), "Liderlik Tablosu", true, Slate))
             {
                 OpenLeaderboard();
             }
 
-            MapText(new Rect(x, panel.yMax - 42f, width, 28f), "Enter: tekrar oyna", _pauseHintStyle, MapMuted);
+            Text(new Rect(x, panel.yMax - 42f, width, 28f), "Enter: tekrar oyna", _pauseHintStyle, Muted);
             GUI.matrix = oldMatrix;
         }
     }

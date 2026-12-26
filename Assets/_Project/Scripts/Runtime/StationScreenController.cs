@@ -2,6 +2,7 @@ using System.Text;
 using UnityEngine;
 using Game.Collections;
 using Game.Simulation;
+using static Game.Runtime.UiPainter;
 
 namespace Game.Runtime
 {
@@ -91,16 +92,8 @@ namespace Game.Runtime
         private const string LabelRepairKitFull = "Dolu";
         private const string LabelRepairKitNoCredit = "Kredi yok";
 
-        // Arayüz paleti (sarı yalnızca arızalı vagonlara ayrıldığı için burada kullanılmaz).
-        private static readonly Color Navy = new Color(0.05f, 0.08f, 0.16f, 1f);
-        private static readonly Color Row = new Color(0.09f, 0.13f, 0.23f, 1f);
-        private static readonly Color Slate = new Color(0.17f, 0.23f, 0.36f, 1f);
-        private static readonly Color Turquoise = new Color(0.25f, 0.82f, 0.88f, 1f);
-        private static readonly Color OffWhite = new Color(0.92f, 0.94f, 0.97f, 1f);
-        private static readonly Color Muted = new Color(0.62f, 0.68f, 0.78f, 1f);
-        private static readonly Color Warning = new Color(0.95f, 0.5f, 0.32f, 1f);
+        // Satışı onaylatan düğme
         private static readonly Color Danger = new Color(0.55f, 0.2f, 0.2f, 1f);
-        private static readonly Color StormOrange = new Color(1f, 0.48f, 0.12f, 1f);
 
         private static readonly string[] ColumnTitles = { "Ad", "Teslim ücreti", "Hedef", "Kütle", "Oran", "Kriz", "Nadirlik", "Vagon" };
         private static readonly float[] ColumnWidths = { 0.2f, 0.12f, 0.13f, 0.055f, 0.055f, 0.12f, 0.095f, 0.125f };
@@ -438,8 +431,7 @@ namespace Game.Runtime
             bool asking = _askModuleId >= 0;
             GUI.enabled = !asking;
 
-            Fill(panel, Navy);
-            Fill(new Rect(panel.x, panel.y, 6f, panel.height), Turquoise);
+            Panel(panel);
 
             float x = panel.x + 28f;
             float y = panel.y + 14f;
@@ -1363,56 +1355,8 @@ namespace Game.Runtime
             _buttonStyle = new GUIStyle(_textStyle) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
         }
 
-        private static void Fill(Rect rect, Color color)
-        {
-            Color old = GUI.color;
-            GUI.color = color;
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.color = old;
-        }
-
-        private static void Icon(Rect rect, Texture2D texture, Color tint)
-        {
-            if (texture == null)
-            {
-                return;
-            }
-
-            Color old = GUI.color;
-            GUI.color = tint;
-            GUI.DrawTexture(rect, texture, ScaleMode.ScaleToFit, true);
-            GUI.color = old;
-        }
-
-        private static void Text(Rect rect, string text, GUIStyle style, Color color)
-        {
-            Color old = GUI.contentColor;
-            GUI.contentColor = color;
-            GUI.Label(rect, text, style);
-            GUI.contentColor = old;
-        }
-
-        /// <summary>Düz renkli düğme; kapalıyken soluk çizilir ve tıklanamaz. O(1).</summary>
         private bool Button(Rect rect, string label, bool enabled, Color background)
-        {
-            bool hover = enabled && GUI.enabled && rect.Contains(Event.current.mousePosition);
-            Color fill = enabled
-                ? (hover ? Color.Lerp(background, Color.white, 0.18f) : background)
-                : Color.Lerp(background, Navy, 0.65f);
-            Fill(rect, fill);
-
-            Color textColor = !enabled
-                ? Color.Lerp(Muted, Navy, 0.35f)
-                : (background == Turquoise ? Navy : OffWhite);
-            Text(rect, label, _buttonStyle, textColor);
-            if (enabled && GUI.Button(rect, GUIContent.none, GUIStyle.none))
-            {
-                AudioFeedback.Current?.Play(SfxKind.Click);
-                return true;
-            }
-
-            return false;
-        }
+            => UiPainter.Button(rect, label, enabled, background, _buttonStyle);
 
         private void DrawCard(Rect rect, string title, string value)
         {
