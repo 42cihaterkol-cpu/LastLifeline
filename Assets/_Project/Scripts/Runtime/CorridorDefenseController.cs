@@ -54,9 +54,7 @@ namespace Game.Runtime
         private float _topVisibleOffsetZ;
         private float _bottomVisibleOffsetZ;
         private ShowerSchedule _showers;
-        private XorShift32 _raidRng;
-        private bool _raidPending;
-        private float _raidAtFraction;
+        private RaidSchedule _raids;
         private float _legSeconds;
         private bool _clickRequested;
         private Vector2 _pendingClickScreenPos;
@@ -105,6 +103,19 @@ namespace Game.Runtime
             GraceSeconds = asteroidWaves.ShowerGraceSeconds,
         };
 
+        /// <summary>Asset'teki baskın değerleri; Play Mode'da değiştirilirse hemen geçerli olur. O(1), 0 GC.</summary>
+        private RaidSettings CurrentRaids => new RaidSettings
+        {
+            SafeChance = raiderWaves.SafeRaidChance,
+            ShortcutChance = raiderWaves.ShortcutRaidChance,
+            MaxShips = raiderWaves.MaxShips,
+            HeavyShare = raiderWaves.HeavyShare,
+            GraceSeconds = raiderWaves.GraceSeconds,
+            StationMargin = raiderWaves.StationMargin,
+            WarningSeconds = raiderWaves.WarningSeconds,
+            ShipStaggerSeconds = raiderWaves.ShipStaggerSeconds,
+        };
+
         private void Awake()
         {
             if (mainCamera == null)
@@ -123,7 +134,7 @@ namespace Game.Runtime
             _threatViews = new PooledEntity[maxThreats];
             _threatViewIds = new int[maxThreats];
             _showers = new ShowerSchedule((uint)System.Environment.TickCount, asteroidWaves.SpawnIntervalSeconds);
-            _raidRng = new XorShift32((uint)System.Environment.TickCount * 0x9E3779B9u);
+            _raids = new RaidSchedule((uint)System.Environment.TickCount * 0x9E3779B9u);
             ApplyRaiderSettings();
             ComputeCameraOffscreenBounds();
         }
@@ -202,7 +213,7 @@ namespace Game.Runtime
             }
 
             _showers.CancelShower();
-            _raidPending = false;
+            _raids.Cancel();
             _combat.Clear();
         }
 
@@ -246,7 +257,7 @@ namespace Game.Runtime
             if (safe)
             {
                 _showers?.EndLeg();
-                _raidPending = false;
+                _raids?.Cancel();
                 _combat?.Clear();
             }
         }
@@ -256,8 +267,7 @@ namespace Game.Runtime
         {
             _legSeconds = 0f;
             _showers.BeginLeg(shortcut, CurrentShowers);
-            _raidPending = _raidRng.NextFloat01() < (shortcut ? raiderWaves.ShortcutRaidChance : raiderWaves.SafeRaidChance);
-            _raidAtFraction = _raidRng.NextRange(0.1f, 0.45f);
+            _raids.BeginLeg(shortcut, CurrentRaids);
         }
 
         /// <summary>
@@ -271,31 +281,24 @@ namespace Game.Runtime
                 return;
             }
 
-            float usable = legLength - stationShatterDistance - raiderWaves.StationMargin;
-            if (progress >= usable)
+            RaidSettings raids = CurrentRaids;
+            if (_raids.TryEndNearStation(progress, legLength, stationShatterDistance, in raids))
             {
-                _raidPending = false;
                 _combat.WithdrawRaiders();
                 return;
             }
 
-            if (!_raidPending || _legSeconds < raiderWaves.GraceSeconds || progress < usable * _raidAtFraction
-                || _combat.IsAsteroidShowerActive || chainController == null || chainController.Chain == null)
+            if (chainController == null || chainController.Chain == null
+                || !_raids.TryStart(progress, legLength, stationShatterDistance, _legSeconds, _combat.IsAsteroidShowerActive, in raids))
             {
                 return;
             }
 
-            _raidPending = false;
             ApplyRaiderSettings();
-            int ships = 1 + Mathf.Min(raiderWaves.MaxShips - 1, (int)(_raidRng.NextFloat01() * raiderWaves.MaxShips));
-            bool top = _raidRng.NextBool();
-            for (int i = 0; i < ships; i++)
+            while (_raids.TryNextShip(in raids, out RaidOrder ship))
             {
-                // İkinci gemi karşı yandan gelir
-                ThreatSide side = top == (i % 2 == 0) ? ThreatSide.Top : ThreatSide.Bottom;
-                RaiderType type = _raidRng.NextFloat01() < raiderWaves.HeavyShare ? RaiderType.Heavy : RaiderType.Hunter;
                 // Gemiler kuyruğa girer; sonraki gemi aralık kadar sonra çıkar, saldırı anı değişmez
-                _combat.QueueRaider(type, side, raiderWaves.WarningSeconds, i == 0 ? 0f : raiderWaves.ShipStaggerSeconds);
+                _combat.QueueRaider(ship.Type, ship.Side, ship.WarningSeconds, ship.DelaySeconds);
             }
         }
 
