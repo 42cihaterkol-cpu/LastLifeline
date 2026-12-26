@@ -149,6 +149,44 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void Suggest_WhenTheCargosDestinationChanges_UpdatesTheRoute_InOneUndoStep()
+        {
+            AddLoad(destination: 2, value: 500f);
+            Suggest();
+            AssertRoute(1, 2);
+
+            _chain.Attached.Tail.Value.CargoDestinationId = 6;
+            Assert.That(Suggest(), Is.EqualTo(RouteAdviceResult.Shown));
+            Assert.That(_advisor.Count, Is.EqualTo(1));
+            AssertRoute(1, 6);
+            Assert.That(_advisor.IsShown, Is.True);
+            Assert.That(_history.UndoCount, Is.EqualTo(2));
+
+            Suggest(); // hedef aynı kaldı: geçmişe yeni adım eklenmez
+            Assert.That(_history.UndoCount, Is.EqualTo(2));
+
+            _draft.Undo();
+            AssertRoute(1, 2);
+        }
+
+        [Test]
+        public void Suggest_WhenTheCargosDestinationChanges_UpdatesALongRoute_AndBack()
+        {
+            AddLoad(destination: 4, value: 900f);
+            Suggest();
+            int stops = _plan.StopCount;
+
+            _chain.Attached.Tail.Value.CargoDestinationId = 5;
+            Suggest();
+            Assert.That(_plan.GetStopAt(_plan.StopCount - 1), Is.EqualTo(5));
+
+            _chain.Attached.Tail.Value.CargoDestinationId = 4;
+            Suggest();
+            Assert.That(_plan.StopCount, Is.EqualTo(stops));
+            Assert.That(_plan.GetStopAt(stops - 1), Is.EqualTo(4));
+        }
+
+        [Test]
         public void Suggest_StartsOver_AfterTheRouteChangesOrIsForgotten()
         {
             Suggest();

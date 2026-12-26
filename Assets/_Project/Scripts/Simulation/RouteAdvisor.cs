@@ -151,7 +151,8 @@ namespace Game.Simulation
             }
 
             _draft.Reset();
-            if (!showing || count > 1)
+            // Tek öneri ekrandakinin aynısıysa geçmişe adım eklenmez; yük değiştiyse rota da değişir
+            if (!showing || count > 1 || !IsPlanned(edges))
             {
                 _history.Do(new ReplaceRouteCommand(_plan, _edges, edges));
             }
@@ -228,6 +229,25 @@ namespace Game.Simulation
             => forCargo
                 ? _planner.FindTopRoutes(_plan.StartNodeId, chain, reputation, in costs)
                 : _planner.FindEmptyTrainRoutes(_plan.StartNodeId, reputation, in costs);
+
+        /// <summary>Bulunan hatlar planlı rotanın aynısı mı. O(L), 0 GC.</summary>
+        private bool IsPlanned(int edgeCount)
+        {
+            if (_plan.EdgeCount != edgeCount)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < edgeCount; i++)
+            {
+                if (_plan.GetEdgeIdAt(i) != _edges[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
 
         private void ApplyStorm()
         {
