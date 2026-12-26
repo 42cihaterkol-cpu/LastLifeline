@@ -46,12 +46,6 @@ namespace Game.Runtime
 
         private ReputationModel _reputationModel;
         private CreditWallet _wallet;
-        private GUIStyle _creditTitleStyle;
-        private GUIStyle _creditValueStyle;
-        private GUIStyle _incomeStyle;
-        private GUIStyle _keyStyle;
-        private GUIStyle _hudTitleStyle;
-        private GUIStyle _hudSmallStyle;
         private bool _isGameOver;
         private bool _isPaused;
         private string _statusNotice = string.Empty;
@@ -62,8 +56,6 @@ namespace Game.Runtime
         private int _deliveryNoticePay;
         private string _topWarningMessage = string.Empty;
         private float _topWarningTimer;
-        private readonly GUIContent _showerContent = new GUIContent();
-        private int _showerTextKey = -1;
         private bool _wasDocked;
         private Voyage _voyage;
         private StationBackdrop _station;
@@ -100,7 +92,8 @@ namespace Game.Runtime
         private readonly TelegraphDisplay _telegraphDisplay = new TelegraphDisplay();
         private TelegraphTexts _telegraphTexts;
         private TelegraphBanner _telegraphBanner;
-        private AlertBanners _alertBanners;
+        private HudTexts _hudTexts;
+        private FlightHudScreen _flightHud;
         private readonly SystemAlerts _systemAlerts = new SystemAlerts();
         private readonly int[] _hopCounts = new int[RouteMapView.StationCount];
         private string _suggestionText = string.Empty;
@@ -127,40 +120,6 @@ namespace Game.Runtime
         private static readonly string[] InfoTitles = { "İstasyon", "Mesafe", "Risk", "Süre" };
         private static readonly Color MapPlate = new Color(0.12f, 0.365f, 0.45f, 1f);
         private static readonly Color MapPlateEdge = new Color(0.47f, 0.67f, 0.71f, 1f);
-        // Yalnızca arızalı vagon
-        private static readonly Color WagonFaulty = new Color(1f, 0.85f, 0.15f, 1f);
-        private readonly WagonTelemetryEntry[] _telemetrySlots = new WagonTelemetryEntry[16];
-        private readonly int[] _wagonLoadKeys = new int[16];
-        private readonly string[] _wagonLoadTexts = new string[16];
-        private int _telemetryCount;
-        private const float PanelWidth = 240f;
-        private const float CreditPanelBottom = 112f;
-        private const float KeyPanelWidth = 330f;
-        private const float KeyPanelHeight = 190f;
-        private static readonly string[] KeyNames = { "A / D", "Shift", "R", "Sol Tık", "T", "M", "ESC" };
-        private static readonly string[] KeyActions =
-        {
-            "Fren / Gaz", "Hızlan", "Durunca tamir", "Odaklan",
-            "İstasyon", "Harita", "Geri / Duraklat"
-        };
-        // Sayılar Awake içinde bir kez yazıya çevrilir; çizimde bellek ayrılmaz.
-        private readonly string[] _wholeTexts = new string[600];
-        private readonly string[] _tenthTexts = new string[600];
-        private readonly string[] _kitTexts = new string[ShipChain.MaxRepairKits + 1];
-        private readonly string[] _fuelTexts = new string[600];
-        private readonly string[] _secondTexts = new string[600];
-        private readonly string[] _ammoTexts = new string[ShipModuleState.TurretAmmoCapacity + 1];
-        private readonly string[,] _wagonNameTexts = new string[7, 101]; // [tür, can yüzdesi]
-        private readonly string[] _unknownWagonTexts = new string[7];
-        private int _shownDetached = -1;
-        private string _detachedText = string.Empty;
-        private const float WagonBarMaxHeightRatio = 0.08f;
-        private const float SilhouetteBottom = 0.047f;
-        private static readonly float[] SilhouetteTops = { 0.953f, 0.922f, 0.938f, 1f, 1f, 0.844f, 0.891f };
-        private readonly Texture2D[] _wagonSilhouettes = new Texture2D[7];
-        private GUIStyle _wagonLabelStyle;
-        private GUIStyle _repairCountdownStyle;
-        private GUIStyle _wreckStyle;
         private AudioFeedback _audio;
         private readonly StringBuilder _hudBuilder = new StringBuilder(320);
 
@@ -231,24 +190,7 @@ namespace Game.Runtime
                 throw new System.InvalidOperationException("Oyun kuralları asset'i bağlı değil (Data/GameRules).");
             }
 
-            for (int i = 0; i < _wagonSilhouettes.Length; i++)
-            {
-                _wagonSilhouettes[i] = Resources.Load<Texture2D>("Hud/Silhouette_" + ((ModuleKind)i).ToString());
-            }
-
-            for (int i = 0; i < _wholeTexts.Length; i++)
-            {
-                _wholeTexts[i] = i.ToString();
-                _tenthTexts[i] = (i * 0.1f).ToString("F1");
-            }
-
-            for (int i = 0; i < _kitTexts.Length; i++)
-            {
-                _kitTexts[i] = i + "/" + ShipChain.MaxRepairKits;
-            }
-
-            _alertBanners = new AlertBanners(BuildKindLabels());
-            BuildWagonTexts();
+            _hudTexts = new HudTexts();
 
             // Aynı nesnedeki bileşen: istasyon ve fiyat asset'leri oradadır
             _stationScreen = GetComponent<StationScreenController>();
@@ -256,6 +198,8 @@ namespace Game.Runtime
             BuildVoyageTexts();
             _planner = new RoutePlanner(_starMap);
             CreateWorldEvents();
+            _flightHud = new FlightHudScreen(_hudTexts, new WagonBar(_hudTexts, LoadSilhouettes()),
+                new AlertBanners(WagonTexts.BuildKindLabels()), _telegraphBanner);
             _routePlan = new RoutePlan(_starMap, startNodeId: 1, initialCapacity: 32, isDocked: true);
             _voyage = new Voyage(_routePlan);
             _history = new RouteEditHistory(initialCapacity: 64);
@@ -343,31 +287,6 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>Vagon çubuğunda seferde değişen yazıları bir kez kurar.</summary>
-        private void BuildWagonTexts()
-        {
-            for (int i = 0; i < _fuelTexts.Length; i++)
-            {
-                _fuelTexts[i] = "Yakıt " + i;
-                _secondTexts[i] = i + " sn";
-            }
-
-            for (int i = 0; i < _ammoTexts.Length; i++)
-            {
-                _ammoTexts[i] = "Mermi " + i;
-            }
-
-            for (int k = 0; k < _unknownWagonTexts.Length; k++)
-            {
-                string label = GetShortKindLabel((ModuleKind)k);
-                _unknownWagonTexts[k] = label + " ?";
-                for (int percent = 0; percent <= 100; percent++)
-                {
-                    _wagonNameTexts[k, percent] = label + " %" + percent;
-                }
-            }
-        }
-
         /// <summary>"Hedef | Kalan" yazılarını her istasyon için, oraya giden en uzun hattın her metresine bir kez kurar.</summary>
         private void BuildVoyageTexts()
         {
@@ -427,17 +346,6 @@ namespace Game.Runtime
 
         private void HandleWagonDestroyed(int moduleId, ModuleKind kind)
             => _systemAlerts.NotifyWagonDestroyed(moduleId, kind);
-
-        private static string[] BuildKindLabels()
-        {
-            var labels = new string[StationPrices.KindCount];
-            for (int k = 0; k < labels.Length; k++)
-            {
-                labels[k] = GetShortKindLabel((ModuleKind)k);
-            }
-
-            return labels;
-        }
 
         private void TickSystemAlerts()
         {
@@ -545,7 +453,7 @@ namespace Game.Runtime
             => _telegraphTexts.Storm(_worldEvents.Storm, _worldEvents.StormFromNodeId, _worldEvents.StormToNodeId);
 
         /// <summary>Kalan süreyi hazır yazılardan verir (yukarı yuvarlar). O(1), 0 GC.</summary>
-        public string SecondsText(float seconds) => CachedNumber(_wholeTexts, Mathf.CeilToInt(seconds));
+        public string SecondsText(float seconds) => _hudTexts.Seconds(seconds);
 
         private void LateUpdate()
         {
@@ -747,11 +655,11 @@ namespace Game.Runtime
             }
 
             EnsureMapStyles();
-            EnsureHudStyles();
+            _flightHud.EnsureStyles(_mapTextStyle, _mapButtonStyle);
             _menuWindow.EnsureStyles(_mapTitleStyle, _mapTextStyle, _mapButtonStyle);
             GameScreen current = _screenStack.TryPeek(out GameScreen top) ? top : GameScreen.FlightHud;
 
-            DrawTopFlightHud(current);
+            DrawFlightHud(current);
 
             if (current == GameScreen.Leaderboard)
             {
@@ -868,7 +776,7 @@ namespace Game.Runtime
             UpdateLegScenery();
             SpawnWreckIfDue();
 
-            _voyageText = CachedNumber(_voyageTexts[_voyage.DestinationNodeId], Mathf.CeilToInt(_voyage.Remaining));
+            _voyageText = HudTexts.Pick(_voyageTexts[_voyage.DestinationNodeId], Mathf.CeilToInt(_voyage.Remaining));
         }
 
         /// <summary>Etabın enkazını, yaklaşınca yan şeride bırakır ve telgrafla haber verir. Bırakma anı dışında O(1), 0 GC.</summary>
@@ -914,68 +822,6 @@ namespace Game.Runtime
             _statusNotice = result == SalvageStep.Attached
                 ? "Enkaz bağlandı. İçeriği istasyonda açılacak."
                 : "Tren hareket etti: enkaz çekme iptal.";
-        }
-
-        private static string WreckHintText(DerelictHintKind hint) => hint switch
-        {
-            DerelictHintKind.CoolingLeak => "Soğutma Sızıntısı",
-            DerelictHintKind.FaintLifeSign => "Zayıf Yaşam Sinyali",
-            _ => "Ağır Metal",
-        };
-
-        /// <summary>Enkazın üstünde ipucunu, hizasında durunca çekme düğmesini veya engelin nedenini çizer. O(S), 0 GC.</summary>
-        private void DrawWreck(float screenWidth, float screenHeight)
-        {
-            ShipChain chain = chainController != null ? chainController.Chain : null;
-            DLNode<ShipModuleState> wreck = chain != null ? chain.FreeWreck : null;
-            if (wreck == null || _camera == null || shipController == null)
-            {
-                return;
-            }
-
-            FlightVector2 position = wreck.Value.Position;
-            Vector3 screen = _camera.WorldToScreenPoint(new Vector3(position.X, shipController.FlightPlaneY, position.Z));
-            float x = screen.x * screenWidth / Screen.width;
-            float y = screenHeight - (screen.y * screenHeight / Screen.height);
-            if (screen.z <= 0f || x < 0f || x > screenWidth || y < 0f || y > screenHeight)
-            {
-                return;
-            }
-
-            const float Width = 210f;
-            x = Mathf.Clamp(x - (Width * 0.5f), 8f, screenWidth - Width - 8f);
-            var hint = new Rect(x, y - 74f, Width, 26f);
-            Fill(hint, Navy);
-            Text(hint, WreckHintText(wreck.Value.DerelictHint), _wreckStyle, OffWhite);
-
-            float speed = shipController.CurrentState.Speed;
-            var action = new Rect(x, hint.y - 40f, Width, 36f);
-            switch (chain.CheckSalvage(speed))
-            {
-                case SalvageBlock.InProgress:
-                    float done = 1f - (wreck.Value.SalvageRemaining / ShipChain.SalvageSeconds);
-                    Fill(action, Navy);
-                    Fill(new Rect(action.x, action.yMax - 6f, action.width * Mathf.Clamp01(done), 6f), Turquoise);
-                    Text(action, "Enkaz çekiliyor", _wreckStyle, Turquoise);
-                    break;
-                case SalvageBlock.ShipMoving:
-                    Fill(action, Navy);
-                    Text(action, "Çekmek için dur", _wreckStyle, Muted);
-                    break;
-                case SalvageBlock.TrainFull:
-                    MapButton(action, "Enkazı Çek", false, Turquoise);
-                    var reason = new Rect(x, action.y - 30f, Width, 26f);
-                    Fill(reason, Navy);
-                    Text(reason, "Tren dolu: en fazla 12 vagon", _wreckStyle, Warning);
-                    break;
-                case SalvageBlock.None:
-                    if (MapButton(action, "Enkazı Çek", true, Turquoise))
-                    {
-                        chain.TryStartSalvage(speed);
-                    }
-
-                    break;
-            }
         }
 
         private void SetUndocked()
@@ -1142,163 +988,72 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>Üst HUD'u yüksek çözünürlükte büyüyen ölçekle çizer ve IMGUI ayarlarını geri yükler. O(n).</summary>
-        private void DrawTopFlightHud(GameScreen current)
+        /// <summary>Uçuş ekranını o anki durumla çizer; oyuncu enkazı isterse çekmeyi başlatır. O(n), yazılar değişmedikçe 0 GC.</summary>
+        private void DrawFlightHud(GameScreen current)
         {
-            float uiScale = Mathf.Max(1f, Screen.height / 900f);
-            Matrix4x4 oldMatrix = GUI.matrix;
-            int oldBox = GUI.skin.box.fontSize;
-            int oldLabel = GUI.skin.label.fontSize;
-            int oldButton = GUI.skin.button.fontSize;
-            GUI.matrix = Matrix4x4.Scale(new Vector3(uiScale, uiScale, 1f));
-            GUI.skin.box.fontSize = 17;
-            GUI.skin.label.fontSize = 15;
-            GUI.skin.button.fontSize = 17;
-
-            DrawTopFlightHudContent(current, Screen.width / uiScale, Screen.height / uiScale);
-
-            GUI.matrix = oldMatrix;
-            GUI.skin.box.fontSize = oldBox;
-            GUI.skin.label.fontSize = oldLabel;
-            GUI.skin.button.fontSize = oldButton;
-        }
-
-        private void DrawTopFlightHudContent(GameScreen current, float screenWidth, float screenHeight)
-        {
-            DrawCreditPanel(screenWidth);
-
-            float trainBottom = 0f;
-            float alertBottom = 0f;
-            // İstasyon menüsü açıkken vagon çubuğu ve tuş kutusu gizlenir.
-            if (current != GameScreen.StarMapEditor && current != GameScreen.Station)
+            ShipChain chain = chainController != null ? chainController.Chain : null;
+            ShipFlightState ship = shipController != null ? shipController.CurrentState : default;
+            EstimateIncome(out float fullIncome);
+            var state = new FlightHudState
             {
-                trainBottom = DrawTelemetryBar(screenWidth, screenHeight);
-                if (!_isGameOver)
-                {
-                    alertBottom = _alertBanners.Draw(_systemAlerts, screenWidth, trainBottom);
-                }
+                Screen = current,
+                IsGameOver = _isGameOver,
+                IsDocked = _routePlan.IsDocked,
+                IsRewinding = _timeCompass.IsRewinding,
+                IsRewindReady = _timeCompass.IsReady,
+                Chain = chain,
+                Speed = ship.Speed,
+                Fuel = ship.Fuel,
+                Credits = Credits,
+                Income = EffectivePendingReward,
+                FullIncome = _reputationModel != null ? _reputationModel.CalculateReward(fullIncome) : fullIncome,
+                Events = _worldEvents,
+                Alerts = _systemAlerts,
+                Warning = _topWarningTimer > 0f ? _topWarningMessage : null,
+                Voyage = _voyageText,
+                Tanker = _rescue.IsActive && _rescue.Phase != FuelRescuePhase.Offer ? TankerPhaseText(_rescue.Phase) : null,
+                Footer = _hudTexts.Footer(StatusNotice(), chainController != null ? chainController.LastRepairMessage : null),
+                Camera = shipController != null ? _camera : null,
+                FlightPlaneY = shipController != null ? shipController.FlightPlaneY : 0f,
+            };
 
-                DrawKeyPanel(screenHeight);
-            }
-
-            float bannerY = Mathf.Max(trainBottom, CreditPanelBottom) + 8f;
-            float centerBannerY = Mathf.Max(bannerY, alertBottom + 6f);
-
-            // Seferde M tuşuyla harita açma girişimi için üst HUD uyarı kutusu
-            if (current != GameScreen.StarMapEditor && current != GameScreen.Station && _topWarningTimer > 0f && !string.IsNullOrEmpty(_topWarningMessage))
-            {
-                GUI.color = Warning;
-                GUI.Box(new Rect(10f, bannerY, 410f, 28f), _topWarningMessage);
-                GUI.color = Color.white;
-            }
-
-            if (current != GameScreen.StarMapEditor && current != GameScreen.Station && !_isGameOver)
-            {
-                _telegraphBanner.Draw(bannerY + 34f, _worldEvents,
-                    SecondsText(_worldEvents.StormSecondsLeft), SecondsText(_worldEvents.VipSecondsLeft));
-            }
-
-            // Çok dalgalı Asteroid Yağmuru uyarısı
             if (defenseController != null && defenseController.Combat != null && defenseController.Combat.IsAsteroidShowerActive)
             {
-                AsteroidShowerState shower = defenseController.Combat.CurrentShower;
-                int showerKey = shower.IsShortcutRoute ? 2 : 1;
-                if (showerKey != _showerTextKey)
-                {
-                    _showerTextKey = showerKey;
-                    _showerContent.text = shower.IsShortcutRoute
-                        ? "! ASTEROİT YAĞMURU (KESTİRME) !"
-                        : "! ASTEROİT YAĞMURU (GÜVENLİ) !";
-                }
-
-                Vector2 showerSize = GUI.skin.box.CalcSize(_showerContent);
-                float showerWidth = showerSize.x + 28f;
-                GUI.color = new Color(1f, 0.55f, 0.1f, 1f);
-                GUI.Box(new Rect((screenWidth - showerWidth) * 0.5f, centerBannerY, showerWidth, Mathf.Max(30f, showerSize.y + 4f)),
-                    _showerContent);
-                GUI.color = Color.white;
+                state.IsRaining = true;
+                state.IsRainOnShortcut = defenseController.Combat.CurrentShower.IsShortcutRoute;
             }
 
-            if (!_routePlan.IsDocked && !_isGameOver)
+            if (_routePlan.IsDocked)
             {
-                if (current == GameScreen.FlightHud && !_timeCompass.IsRewinding)
-                {
-                    DrawWreck(screenWidth, screenHeight);
-                }
-
-                GUI.Box(new Rect(screenWidth - 460f, bannerY, 450f, 26f), _voyageText);
-                if (_rescue.IsActive && _rescue.Phase != FuelRescuePhase.Offer)
-                {
-                    var tankerRect = new Rect((screenWidth - 300f) * 0.5f, centerBannerY, 300f, 30f);
-                    Fill(tankerRect, Navy);
-                    Fill(new Rect(tankerRect.x, tankerRect.y, 5f, tankerRect.height), Turquoise);
-                    Text(tankerRect, TankerPhaseText(_rescue.Phase), _repairCountdownStyle, Turquoise);
-                }
+                state.NextStop = NextStopText();
             }
-            else if (!_isGameOver && current == GameScreen.FlightHud)
+
+            if (_flightHud.Draw(in state) && chain != null)
             {
-                GUI.Box(new Rect(screenWidth - 330f, bannerY, 320f, 30f),
-                    _routePlan.EdgeCount == 0
-                        ? "M: rota planla"
-                        : NextStopText());
+                chain.TryStartSalvage(state.Speed);
             }
-
-            string footer = FooterText();
-            if (current != GameScreen.StarMapEditor && !string.IsNullOrEmpty(footer))
-            {
-                GUI.Label(new Rect(356f, screenHeight - 30f, screenWidth - 366f, 24f), footer);
-            }
-        }
-
-        // Sık çizilen HUD yazıları; yalnızca gösterdikleri değer değişince yeniden kurulur
-        private int _shownCredits = int.MinValue;
-        private string _creditPanelText;
-        private int _shownIncome = int.MinValue;
-        private int _shownLoss = int.MinValue;
-        private string _incomeText;
-        private int _shownNextStop = int.MinValue;
-        private int _shownEdgeCount = int.MinValue;
-        private string _nextStopText;
-        private string _footerNotice;
-        private string _footerRepair;
-        private string _footerText;
-
-        private string CreditPanelText()
-        {
-            int credits = Credits;
-            if (credits != _shownCredits)
-            {
-                _shownCredits = credits;
-                _creditPanelText = credits + " kr";
-            }
-
-            return _creditPanelText;
-        }
-
-        private string IncomeText(int income, int loss)
-        {
-            if (income != _shownIncome || loss != _shownLoss)
-            {
-                _shownIncome = income;
-                _shownLoss = loss;
-                _incomeText = loss > 0 ? "+" + income + " kr  (-" + loss + ")" : "+" + income + " kr";
-            }
-
-            return _incomeText;
         }
 
         private string NextStopText()
         {
-            int stop = _routePlan.GetStopAt(1);
-            int edges = _routePlan.EdgeCount;
-            if (stop != _shownNextStop || edges != _shownEdgeCount)
+            if (_routePlan.EdgeCount == 0)
             {
-                _shownNextStop = stop;
-                _shownEdgeCount = edges;
-                _nextStopText = $"D / W: {GetStationName(stop)} (kalan {edges} etap)";
+                return "M: rota planla";
             }
 
-            return _nextStopText;
+            int stop = _routePlan.GetStopAt(1);
+            return _hudTexts.NextStop(stop, GetStationName(stop), _routePlan.EdgeCount);
+        }
+
+        private static Texture2D[] LoadSilhouettes()
+        {
+            var silhouettes = new Texture2D[StationPrices.KindCount];
+            for (int i = 0; i < silhouettes.Length; i++)
+            {
+                silhouettes[i] = Resources.Load<Texture2D>("Hud/Silhouette_" + ((ModuleKind)i).ToString());
+            }
+
+            return silhouettes;
         }
 
         /// <summary>Durum yazısı; varışta kazanılan tutarı ilk çizimde bir kez ekler. O(1).</summary>
@@ -1316,428 +1071,6 @@ namespace Game.Runtime
 
             return _statusNotice;
         }
-
-        private string FooterText()
-        {
-            string notice = StatusNotice();
-            string repair = chainController != null ? chainController.LastRepairMessage : null;
-            if (string.IsNullOrEmpty(repair))
-            {
-                return notice;
-            }
-
-            if (!ReferenceEquals(notice, _footerNotice) || !ReferenceEquals(repair, _footerRepair))
-            {
-                _footerNotice = notice;
-                _footerRepair = repair;
-                _footerText = $"{notice}  |  {repair}";
-            }
-
-            return _footerText;
-        }
-
-        /// <summary>Sağ üstteki sabit kredi ve sefer sonu tahmini gelir paneli. O(n).</summary>
-        private void DrawCreditPanel(float screenWidth)
-        {
-            if (_creditTitleStyle == null)
-            {
-                _creditTitleStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold };
-                _creditValueStyle = new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold };
-                _incomeStyle = new GUIStyle(GUI.skin.label) { fontSize = 19, fontStyle = FontStyle.Bold };
-            }
-
-            var panel = new Rect(screenWidth - PanelWidth - 10f, 8f, PanelWidth, CreditPanelBottom - 8f);
-            Panel(panel);
-
-            Color offWhite = new Color(0.9f, 0.92f, 0.95f, 1f);
-            Color cyan = new Color(0.35f, 0.85f, 0.95f, 1f);
-            Color orange = new Color(0.95f, 0.55f, 0.3f, 1f);
-            float x = panel.x + 14f;
-            float w = panel.width - 20f;
-
-            float income = EffectivePendingReward;
-            EstimateIncome(out float full);
-            if (_reputationModel != null)
-            {
-                full = _reputationModel.CalculateReward(full);
-            }
-
-            int loss = Mathf.RoundToInt(full) - Mathf.RoundToInt(income);
-
-            GUI.color = cyan;
-            GUI.Label(new Rect(x, panel.y + 4f, w, 18f), "KREDİ", _creditTitleStyle);
-            GUI.color = offWhite;
-            GUI.Label(new Rect(x, panel.y + 18f, w, 36f), CreditPanelText(), _creditValueStyle);
-            GUI.color = cyan;
-            GUI.Label(new Rect(x, panel.y + 56f, w, 18f), "HEDEFLERDE TESLİM GELİRİ", _creditTitleStyle);
-            GUI.color = loss > 0 ? orange : offWhite;
-            GUI.Label(
-                new Rect(x, panel.y + 72f, w, 28f),
-                IncomeText(Mathf.RoundToInt(income), loss),
-                _incomeStyle);
-            GUI.color = Color.white;
-        }
-
-        private void EnsureHudStyles()
-        {
-            if (_keyStyle != null)
-            {
-                return;
-            }
-
-            _keyStyle = new GUIStyle(_mapTextStyle) { fontSize = 13, wordWrap = false, alignment = TextAnchor.MiddleLeft };
-            _hudTitleStyle = new GUIStyle(_keyStyle) { fontSize = 17, fontStyle = FontStyle.Bold };
-            _hudSmallStyle = new GUIStyle(_keyStyle) { fontSize = 11, fontStyle = FontStyle.Bold };
-            var banner = new GUIStyle(_keyStyle) { fontSize = 15, fontStyle = FontStyle.Bold };
-            var bannerNumber = new GUIStyle(banner) { alignment = TextAnchor.MiddleRight };
-            _wagonLabelStyle = new GUIStyle(_hudTitleStyle) { alignment = TextAnchor.MiddleCenter };
-            _repairCountdownStyle = new GUIStyle(_hudTitleStyle) { alignment = TextAnchor.MiddleCenter };
-            _wreckStyle = new GUIStyle(_hudTitleStyle) { alignment = TextAnchor.MiddleCenter, fontSize = 14 };
-            _telegraphBanner.SetStyles(banner, bannerNumber, _hudSmallStyle);
-            _alertBanners.SetStyles(_hudSmallStyle, banner);
-        }
-
-        private static string CachedNumber(string[] texts, int value)
-        {
-            return texts[Mathf.Clamp(value, 0, texts.Length - 1)];
-        }
-
-        /// <summary>Sol alttaki durum ve tuş paneli; T menüsündeki kart ve satır görünümü. O(n), 0 GC.</summary>
-        private void DrawKeyPanel(float screenHeight)
-        {
-            var panel = new Rect(10f, screenHeight - KeyPanelHeight - 8f, KeyPanelWidth, KeyPanelHeight);
-            Panel(panel);
-            float x = panel.x + 18f;
-            float w = panel.width - 28f;
-
-            ShipChain chain = chainController != null ? chainController.Chain : null;
-            Text(new Rect(x, panel.y + 7f, 140f, 22f), _routePlan.IsDocked ? "İSTASYONDA" : "SEFERDE", _hudTitleStyle, Turquoise);
-            // Yan şeritteki enkaz bizden kopan bir vagon değildir
-            int detached = chain != null ? chain.TotalDetachedModuleCount - (chain.FreeWreck != null ? 1 : 0) : 0;
-            if (detached > 0)
-            {
-                if (detached != _shownDetached)
-                {
-                    _shownDetached = detached;
-                    _detachedText = "Kopuk vagon: " + detached;
-                }
-
-                Text(new Rect(x + w - 110f, panel.y + 7f, 110f, 22f), _detachedText, _keyStyle, Warning);
-            }
-
-            float speed = shipController != null ? Mathf.Abs(shipController.CurrentState.Speed) : 0f;
-            float cardW = (w - 6f) * 0.5f;
-            float cardY = panel.y + 33f;
-            DrawStatCard(new Rect(x, cardY, cardW, 42f), "HIZ", CachedNumber(_tenthTexts, Mathf.RoundToInt(speed * 10f)), OffWhite);
-            int kits = chain != null ? chain.RepairKits : 0;
-            DrawStatCard(new Rect(x + cardW + 6f, cardY, cardW, 42f), "KİT",
-                CachedNumber(_kitTexts, kits), kits > 0 ? OffWhite : Muted);
-
-            for (int i = 0; i < KeyNames.Length; i++)
-            {
-                float keyX = x + ((i % 2) * 150f);
-                float keyY = panel.y + 84f + ((i / 2) * 20f);
-                Text(new Rect(keyX, keyY, 48f, 20f), KeyNames[i], _keyStyle, Turquoise);
-                Text(new Rect(keyX + 49f, keyY, 103f, 20f), KeyActions[i], _keyStyle, OffWhite);
-            }
-
-            bool rewindReady = _timeCompass.IsReady;
-            float rewindY = panel.y + 164f;
-            Text(new Rect(x, rewindY, 48f, 20f), "Z", _keyStyle, rewindReady ? Turquoise : Muted);
-            Text(new Rect(x + 49f, rewindY, w - 49f, 20f),
-                rewindReady ? "Basılı tut: 10 sn geri sar (300 kr)" : "Geri sarma kullanıldı", _keyStyle,
-                rewindReady ? OffWhite : Muted);
-        }
-
-        private void DrawStatCard(Rect rect, string title, string value, Color valueColor)
-        {
-            Fill(rect, Row);
-            Text(new Rect(rect.x + 7f, rect.y + 3f, rect.width - 8f, 15f), title, _hudSmallStyle, Muted);
-            Text(new Rect(rect.x + 7f, rect.y + 18f, rect.width - 8f, 21f), value, _hudTitleStyle, valueColor);
-        }
-
-        /// <summary>
-        /// Treni yandan siluet olarak çizer (kokpit en sağda). Ekran yüksekliğinin en fazla %8'ini kaplar,
-        /// çözünürlüğe göre ölçeklenir ve 12+ vagonda da ekran sınırlarından taşmaz. O(n), 0 GC.
-        /// </summary>
-        /// <returns>Çizilen tren panelinin alt kenarı.</returns>
-        private float DrawTelemetryBar(float screenWidth, float screenHeight)
-        {
-            if (chainController == null || chainController.Chain == null)
-            {
-                return 0f;
-            }
-
-            ShipChain chain = chainController.Chain;
-            PopulateTelemetrySlots(chain);
-            if (_telemetryCount == 0)
-            {
-                return 0f;
-            }
-
-            int detached = 0;
-            for (int i = 0; i < _telemetryCount; i++)
-            {
-                if (_telemetrySlots[i].IsDetached)
-                {
-                    detached++;
-                }
-            }
-
-            // Toplam panel yüksekliği daima ekran yüksekliğinin <= %8'i ile sınırlıdır.
-            float panelHeight = Mathf.Max(36f, Mathf.Floor(screenHeight * WagonBarMaxHeightRatio));
-            float outerPadY = Mathf.Max(2f, Mathf.Floor(panelHeight * 0.045f));
-            float cardHeight = panelHeight - (outerPadY * 2f);
-            float silHeight = Mathf.Max(12f, Mathf.Floor(cardHeight * 0.44f));
-            float trackHeight = Mathf.Max(2f, Mathf.Floor(cardHeight * 0.065f));
-            float lineHeight = Mathf.Max(9f, (cardHeight - silHeight - trackHeight - 4f) * 0.5f);
-
-            float padLeft = Mathf.Max(10f, Mathf.Floor(panelHeight * 0.16f));
-            float padRight = Mathf.Max(6f, Mathf.Floor(panelHeight * 0.10f));
-            float basePitch = panelHeight * 1.12f;
-            float baseDetachedGap = detached > 0 ? Mathf.Max(6f, basePitch * 0.16f) : 0f;
-
-            // Sağ üstteki kredi paneline çarpmadan ve sol kenardan taşmadan 12+ vagona sığdır.
-            float maxRight = screenWidth - PanelWidth - 18f;
-            float maxPanelWidth = Mathf.Max(180f, maxRight - 10f);
-            float maxContentWidth = Mathf.Max(120f, maxPanelWidth - padLeft - padRight);
-            float naturalContentWidth = (_telemetryCount * basePitch) + baseDetachedGap;
-            float fitScale = naturalContentWidth > maxContentWidth ? (maxContentWidth / naturalContentWidth) : 1f;
-
-            float pitch = basePitch * fitScale;
-            float detachedGap = baseDetachedGap * fitScale;
-            float contentWidth = naturalContentWidth * fitScale;
-            float panelWidth = contentWidth + padLeft + padRight;
-
-            float panelX = (screenWidth - panelWidth) * 0.5f;
-            if (panelX + panelWidth > maxRight)
-            {
-                panelX = maxRight - panelWidth;
-            }
-
-            if (panelX < 10f)
-            {
-                panelX = 10f;
-            }
-
-            float panelY = 8f;
-            float cardY = panelY + outerPadY;
-            float right = panelX + padLeft + contentWidth;
-
-            float silWidth = Mathf.Min(silHeight * 2f, Mathf.Max(16f, pitch - 4f));
-            float drawSilHeight = silWidth * 0.5f;
-            float silTopOffset = (silHeight - drawSilHeight) * 0.5f;
-
-            _wagonLabelStyle.fontSize = Mathf.Clamp(Mathf.RoundToInt(Mathf.Min(lineHeight * 0.78f, pitch * 0.165f)), 8, 12);
-
-            Panel(new Rect(panelX, panelY, panelWidth, panelHeight));
-
-            // Satır zeminleri önce çizilir; her kart panel içinde hizalı kalır.
-            float cardInsetX = pitch > 28f ? 1.5f : 0.5f;
-            for (int i = 0; i < _telemetryCount; i++)
-            {
-                float cardX = right - ((i + 1) * pitch) - (_telemetrySlots[i].IsDetached ? detachedGap : 0f);
-                Fill(new Rect(cardX + cardInsetX, cardY, pitch - (cardInsetX * 2f), cardHeight), Row);
-            }
-
-            // Yakıt tek depodur: gösterimde önce kokpit dolu sayılır, sonra öndeki tanklar; arkadaki tank önce boşalır.
-            float fuelLeft = shipController != null ? shipController.CurrentState.Fuel : 0f;
-            DLNode<ShipModuleState> node = chain.Hull;
-
-            float trackY = cardY + 2f + silHeight + 1f;
-            float nameY = trackY + trackHeight + 1f;
-            float infoY = nameY + lineHeight;
-
-            for (int i = 0; i < _telemetryCount; i++)
-            {
-                ref readonly WagonTelemetryEntry slot = ref _telemetrySlots[i];
-                DLNode<ShipModuleState> wagon = slot.IsDetached ? null : node;
-                node = node != null ? node.Next : null;
-
-                float x = right - ((i + 1) * pitch) - (slot.IsDetached ? detachedGap : 0f);
-                bool unknown = slot.IsDetached;
-                bool repairing = !unknown && chain.IsRepairing && slot.ModuleId == chain.RepairingModuleId;
-                float health = unknown ? 1f : Mathf.Clamp01(slot.IntegrityRatio);
-                Color color = unknown || repairing
-                    ? Muted
-                    : slot.HealthStage == ModuleHealthStage.Malfunctioning
-                        ? WagonFaulty
-                        : health > 0.6f ? Turquoise : Warning;
-
-                var rect = new Rect(x + ((pitch - silWidth) * 0.5f), cardY + 2f + silTopOffset, silWidth, drawSilHeight);
-                DrawWagonFill(rect, (int)slot.Kind, repairing ? 1f : health, color);
-                if (repairing)
-                {
-                    int countdown = Mathf.Clamp(
-                        Mathf.CeilToInt(chain.RepairRemainingSeconds),
-                        1,
-                        (int)ShipChain.RepairDurationSeconds);
-                    string countdownText = CachedNumber(_wholeTexts, countdown);
-                    _repairCountdownStyle.fontSize = Mathf.Clamp(Mathf.RoundToInt(drawSilHeight * 0.85f), 11, 20);
-                    Text(new Rect(rect.x + 1f, rect.y + 1f, rect.width, rect.height), countdownText, _repairCountdownStyle, Navy);
-                    Text(rect, countdownText, _repairCountdownStyle, OffWhite);
-                }
-
-                Text(new Rect(x, nameY, pitch, lineHeight), WagonNameText(slot.Kind, unknown, Mathf.RoundToInt(health * 100f)),
-                    _wagonLabelStyle, color);
-
-                if (unknown || wagon == null)
-                {
-                    continue;
-                }
-
-                ref readonly ShipModuleState state = ref wagon.Value;
-                float ratio = -1f;
-                WagonInfo info = WagonInfo.None;
-                int amount = 0;
-
-                if (state.Kind == ModuleKind.Hull || (state.Kind == ModuleKind.FuelCryo && state.IsOperational))
-                {
-                    float capacity = state.FuelCapacity;
-                    float share = Mathf.Min(fuelLeft, capacity);
-                    fuelLeft -= share;
-                    ratio = capacity > 0f ? share / capacity : 0f;
-                    info = WagonInfo.Fuel;
-                    amount = Mathf.RoundToInt(share);
-                }
-                else if (state.Kind == ModuleKind.Turret && state.IsOperational)
-                {
-                    ratio = state.AmmoLeft / (float)ShipModuleState.TurretAmmoCapacity;
-                    info = WagonInfo.Ammo;
-                    amount = state.AmmoLeft;
-                }
-                else if (state.HasDecayTimer && state.HasPayload)
-                {
-                    ratio = state.BaseDecaySeconds > 0f ? Mathf.Clamp01(state.RemainingDecaySeconds / state.BaseDecaySeconds) : 0f;
-                    info = state.IsSpoiled ? WagonInfo.Spoiled : WagonInfo.Seconds;
-                    amount = state.IsSpoiled ? 0 : Mathf.CeilToInt(state.RemainingDecaySeconds);
-                }
-                else if (state.Kind == ModuleKind.Passenger && state.HasPayload && state.HealthStage == ModuleHealthStage.Malfunctioning)
-                {
-                    info = state.IsCriticalLost ? WagonInfo.Lost : WagonInfo.Seconds;
-                    amount = state.IsCriticalLost ? 0 : Mathf.CeilToInt(state.RemainingCriticalSeconds);
-                }
-                else if (state.HealthStage == ModuleHealthStage.Malfunctioning)
-                {
-                    info = WagonInfo.Repair;
-                }
-                else if (state.IsUninspectedDerelict)
-                {
-                    info = WagonInfo.Sealed;
-                }
-                else if (state.CargoCapacity > 0 && state.Kind != ModuleKind.Turret)
-                {
-                    info = WagonInfo.Load;
-                    amount = state.CurrentLoad;
-                }
-
-                if (repairing)
-                {
-                    info = WagonInfo.Repair;
-                }
-
-                if (ratio >= 0f)
-                {
-                    float trackPad = Mathf.Min(4f, pitch * 0.08f);
-                    var track = new Rect(x + trackPad, trackY, Mathf.Max(4f, pitch - (trackPad * 2f)), trackHeight);
-                    Fill(track, Slate);
-                    Fill(new Rect(track.x, track.y, track.width * ratio, track.height), MenuWindow.LitWindow);
-                }
-
-                Text(new Rect(x, infoY, pitch, lineHeight), WagonInfoText(i, info, amount, state.CargoCapacity),
-                    _wagonLabelStyle, OffWhite);
-            }
-
-            return panelY + panelHeight;
-        }
-
-        private enum WagonInfo
-        {
-            None = 0,
-            Fuel = 1,
-            Ammo = 2,
-            Seconds = 3,
-            Load = 4,
-            Spoiled = 5,
-            Lost = 6,
-            Repair = 7,
-
-            /// <summary>Enkazdan geldi; içeriği istasyonda açılacak.</summary>
-            Sealed = 8,
-        }
-
-        /// <summary>Vagon adı ve canı; hazır yazılardan gelir. O(1), 0 GC.</summary>
-        private string WagonNameText(ModuleKind kind, bool unknown, int percent)
-            => unknown ? _unknownWagonTexts[(int)kind] : _wagonNameTexts[(int)kind, percent];
-
-        /// <summary>Vagonun kaynak yazısı; hazır yazılardan gelir. O(1), 0 GC.</summary>
-        private string WagonInfoText(int index, WagonInfo info, int amount, int capacity) => info switch
-        {
-            WagonInfo.None => string.Empty,
-            WagonInfo.Fuel => CachedNumber(_fuelTexts, amount),
-            WagonInfo.Ammo => CachedNumber(_ammoTexts, amount),
-            WagonInfo.Seconds => CachedNumber(_secondTexts, amount),
-            WagonInfo.Load => WagonLoadText(index, amount, capacity),
-            WagonInfo.Spoiled => "BOZUK",
-            WagonInfo.Lost => "KAYIP",
-            WagonInfo.Sealed => "Yük ?",
-            _ => "TAMİR",
-        };
-
-        /// <summary>Yük seferde değişmez; yazı yalnızca yük veya vagon sırası değişince yenilenir. O(1).</summary>
-        private string WagonLoadText(int index, int amount, int capacity)
-        {
-            int key = 1 + (amount * 1000) + capacity;
-            if (_wagonLoadKeys[index] != key)
-            {
-                _wagonLoadKeys[index] = key;
-                _wagonLoadTexts[index] = "Yük " + amount + "/" + capacity;
-            }
-
-            return _wagonLoadTexts[index];
-        }
-
-        /// <summary>Silueti soluk zemin olarak, can oranı kadarını alttan dolu renkte çizer. O(1), 0 GC.</summary>
-        private void DrawWagonFill(Rect rect, int kind, float ratio, Color color)
-        {
-            Texture2D silhouette = kind >= 0 && kind < _wagonSilhouettes.Length ? _wagonSilhouettes[kind] : null;
-            if (silhouette == null)
-            {
-                Fill(rect, Slate);
-                return;
-            }
-
-            GUI.color = new Color(0.45f, 0.48f, 0.58f, 0.4f);
-            GUI.DrawTexture(rect, silhouette, ScaleMode.StretchToFill, true);
-
-            // Doluluk, dokudaki boş kenarlara göre değil siluetin kendi yüksekliğine göre hesaplanır.
-            float bottom = SilhouetteBottom;
-            float top = bottom + ((SilhouetteTops[kind] - bottom) * ratio);
-            GUI.color = color;
-            GUI.DrawTextureWithTexCoords(
-                new Rect(rect.x, rect.y + (rect.height * (1f - top)), rect.width, rect.height * (top - bottom)),
-                silhouette,
-                new Rect(0f, bottom, 1f, top - bottom),
-                true);
-            GUI.color = Color.white;
-        }
-
-        private void PopulateTelemetrySlots(ShipChain chain)
-        {
-            _telemetryCount = chain.FillTelemetryOrder(_telemetrySlots);
-        }
-
-        private static string GetShortKindLabel(ModuleKind kind) => kind switch
-        {
-            ModuleKind.Hull => "Kokpit",
-            ModuleKind.BioCargo => "Biyo",
-            ModuleKind.Passenger => "Yolcu",
-            ModuleKind.Freight => "Yük",
-            ModuleKind.Turret => "Taret",
-            ModuleKind.FuelCryo => "Kriyo",
-            ModuleKind.Thruster => "İtici",
-            _ => "Vagon",
-        };
 
         private void UpdateRouteMap()
         {
