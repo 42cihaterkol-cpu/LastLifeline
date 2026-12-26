@@ -149,6 +149,7 @@ namespace Game.Runtime
         private string _mapFuelText = string.Empty;
         private string _mapPreviewText = string.Empty;
         private RoutePlanner _planner;
+        private RouteAdvisor _advisor;
         private WorldEvents _worldEvents;
         // Yazılar Awake içinde bir kez kurulur; olay çıkınca bellek ayrılmaz
         private string[,] _stormWarningTexts;
@@ -180,12 +181,9 @@ namespace Game.Runtime
         private readonly string[,] _alertBioTexts = new string[ShipChain.MaxChainLength, 7];
         private readonly string[,] _alertAmmoTexts = new string[ShipChain.MaxChainLength, 7];
         private readonly int[] _hopCounts = new int[RouteMapView.StationCount];
-        private int _suggestionRank;
-        private int _suggestionHash;
         private string _suggestionText = string.Empty;
         private string _suggestionButtonText = SuggestLabel;
         private const string SuggestLabel = "Önerilen Rota";
-        private float _fuelWarnUntil;
         private bool _destinationShown;
         private readonly string[] _mapInfo = { "", "", "", "" };
         private GUIStyle _mapLabelStyle;
@@ -357,6 +355,7 @@ namespace Game.Runtime
             _voyage = new Voyage(_routePlan);
             _history = new RouteEditHistory(initialCapacity: 64);
             _draft = new RouteDraft(_routePlan, _history);
+            _advisor = new RouteAdvisor(_routePlan, _draft, _history, _planner, stormRouteCostFactor);
             _screenStack = new UIScreenStack<GameScreen>(8);
             _screenStack.Push(GameScreen.FlightHud);
 
@@ -759,8 +758,15 @@ namespace Game.Runtime
         /// <summary>Uyarıdan itibaren öneriler hattan kaçınır; eski öneri geçersiz sayılır. O(1), 0 GC.</summary>
         private void HandleStormChanged()
         {
-            ApplyStormToPlanner();
-            _suggestionHash = 0;
+            if (_worldEvents.Storm == StormPhase.None)
+            {
+                _advisor.ClearStorm();
+            }
+            else
+            {
+                _advisor.SetStorm(_worldEvents.StormFromNodeId, _worldEvents.StormToNodeId);
+            }
+
             _mapDirty = true;
 
             // Geri sarılan fırtına duyurulmaz; yeniden yaşanınca duyurulur
@@ -777,18 +783,6 @@ namespace Game.Runtime
                         : _worldEvents.Storm == StormPhase.Active ? TelegraphKind.StormStarted
                         : TelegraphKind.StormEnded,
                     TelegraphCode.Line(_worldEvents.StormFromNodeId, _worldEvents.StormToNodeId));
-            }
-        }
-
-        private void ApplyStormToPlanner()
-        {
-            if (_worldEvents.Storm == StormPhase.None)
-            {
-                _planner.ClearStorm();
-            }
-            else
-            {
-                _planner.SetStorm(_worldEvents.StormFromNodeId, _worldEvents.StormToNodeId, stormRouteCostFactor);
             }
         }
 
@@ -1064,9 +1058,8 @@ namespace Game.Runtime
 
             float tank = shipController != null ? shipController.CurrentState.Fuel : 0f;
             float needed = EstimateFuel(firstLeg.Distance, out _);
-            if (needed > tank && Time.unscaledTime > _fuelWarnUntil)
+            if (_advisor.ShouldWarnFuel(needed, tank, Time.unscaledTime))
             {
-                _fuelWarnUntil = Time.unscaledTime + 4f;
                 Warn($"Yakıt yetmez (~{needed:F0}/{tank:F0})! T: yakıt al. Yine de çıkmak için tekrar gaz ver.");
                 return;
             }
@@ -1076,7 +1069,7 @@ namespace Game.Runtime
                 return;
             }
 
-            _fuelWarnUntil = 0f;
+            _advisor.ResetFuelWarning();
             _destinationShown = false;
 
             _history.Clear();
@@ -2125,7 +2118,7 @@ namespace Game.Runtime
                 _statusNotice = string.Empty;
             }
 
-            _suggestionHash = 0;
+            _advisor.Forget();
             _suggestionButtonText = SuggestLabel;
             _topWarningTimer = 0f;
 
@@ -2153,79 +2146,38 @@ namespace Game.Runtime
                 return;
             }
 
-            bool hasCargo = HasTargetedCargo(chain);
             RouteCostModel costs = BuildCostModel();
-            int count = hasCargo
-                ? _planner.FindTopRoutes(_routePlan.StartNodeId, chain, _reputationModel, in costs)
-                : _planner.FindEmptyTrainRoutes(_routePlan.StartNodeId, _reputationModel, in costs);
-            if (count == 0 && _worldEvents.Storm != StormPhase.None)
+            switch (_advisor.Suggest(chain, _reputationModel, in costs))
             {
-                // Dolaşmak zarar ettiriyorsa veya ulaşımı kesiyorsa fırtınadan geçen rota, uyarısıyla birlikte önerilir
-                _planner.ClearStorm();
-                count = hasCargo
-                    ? _planner.FindTopRoutes(_routePlan.StartNodeId, chain, _reputationModel, in costs)
-                    : _planner.FindEmptyTrainRoutes(_routePlan.StartNodeId, _reputationModel, in costs);
-                ApplyStormToPlanner();
+                case RouteAdviceResult.NoProfitableRoute:
+                    Warn("Bu yüklerle kârlı rota yok; yakıt vagonu eklemeyi dene.");
+                    return;
+                case RouteAdviceResult.TankTooSmall:
+                    Warn("Depo kapasitesi hiçbir etaba yetmiyor; yakıt vagonu eklemeyi dene.");
+                    return;
+                case RouteAdviceResult.NotApplied:
+                    return;
             }
 
-            if (count == 0)
-            {
-                Warn(hasCargo
-                    ? "Bu yüklerle kârlı rota yok; yakıt vagonu eklemeyi dene."
-                    : "Depo kapasitesi hiçbir etaba yetmiyor; yakıt vagonu eklemeyi dene.");
-                return;
-            }
-
-            bool showingSuggestion = _draft.Count == 0 && _suggestionHash != 0 && RouteHash() == _suggestionHash;
-            _suggestionRank = showingSuggestion ? (_suggestionRank + 1) % count : 0;
-            int edges = _planner.CopySuggestionEdges(_suggestionRank, _tourBuffer);
-            if (edges == 0)
-            {
-                return;
-            }
-
-            _draft.Reset();
-            if (!showingSuggestion || count > 1)
-            {
-                _history.Do(new ReplaceRouteCommand(_routePlan, _tourBuffer, edges));
-            }
-
-            RouteSuggestion suggestion = _planner.GetSuggestion(_suggestionRank);
-            _suggestionHash = RouteHash();
-            _suggestionText = hasCargo
-                ? $"Öneri {_suggestionRank + 1}/{count}: net +{suggestion.NetProfit:F0} kr "
+            RouteSuggestion suggestion = _advisor.Suggestion;
+            _suggestionText = _advisor.IsForCargo
+                ? $"Öneri {_advisor.Rank + 1}/{_advisor.Count}: net +{suggestion.NetProfit:F0} kr "
                     + $"(teslimat {suggestion.Income:F0}, yakıt -{suggestion.FuelCost:F0}), yaklaşık {suggestion.Seconds:F0} sn. "
                     + "Hasar hesaba katılmaz."
-                : $"Boş sefer önerisi {_suggestionRank + 1}/{count}: yakıt ~{suggestion.FuelCost:F0} kr, "
+                : $"Boş sefer önerisi {_advisor.Rank + 1}/{_advisor.Count}: yakıt ~{suggestion.FuelCost:F0} kr, "
                     + $"yaklaşık {suggestion.Seconds:F0} sn.";
-            _suggestionButtonText = count > 1 ? "Sonraki Öneri" : SuggestLabel;
+            _suggestionButtonText = _advisor.Count > 1 ? "Sonraki Öneri" : SuggestLabel;
             _topWarningTimer = 0f;
             _mapDirty = true;
         }
 
-        private static bool HasTargetedCargo(ShipChain chain)
-        {
-            for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
-            {
-                if (n.Value.HasPayload && n.Value.CargoDestinationId != 0)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        /// <summary>Süre tahmini mesafeyle doğrusaldır; iki örnekten birim ve kalkış payı çıkar. O(W).</summary>
+        /// <summary>Trenin şu anki dizilimiyle iki örnek mesafeden süre ve yakıt değerlerini kurar. O(W).</summary>
         private RouteCostModel BuildCostModel()
         {
-            const float Sample = 100f;
-            float fuel = EstimateFuel(Sample, out float seconds);
-            EstimateFuel(Sample * 2f, out float doubleSeconds);
-            float perUnit = (doubleSeconds - seconds) / Sample;
-            return new RouteCostModel(
-                perUnit, seconds - (perUnit * Sample), fuel / seconds, shipController.CurrentState.MaxFuel,
-                _stationScreen.Prices.FuelPricePerUnit);
+            float fuel = EstimateFuel(RouteAdvisor.SampleDistance, out float seconds);
+            EstimateFuel(RouteAdvisor.SampleDistance * 2f, out float doubleSeconds);
+            return RouteAdvisor.BuildCosts(
+                fuel, seconds, doubleSeconds, shipController.CurrentState.MaxFuel, _stationScreen.Prices.FuelPricePerUnit);
         }
 
         private void ChangeLastStation()
@@ -2308,7 +2260,8 @@ namespace Game.Runtime
 
             float tank = shipController != null ? shipController.CurrentState.Fuel : 0f;
             float capacity = shipController != null ? shipController.CurrentState.MaxFuel : 0f;
-            _routeTooLong = _routePlan.EdgeCount > 0 && longestLeg > capacity;
+            RouteFuelVerdict fuelVerdict = RouteAdvisor.CheckFuel(longestLeg, firstFuel, totalFuel, tank, capacity);
+            _routeTooLong = _routePlan.EdgeCount > 0 && fuelVerdict == RouteFuelVerdict.LegTooLong;
             if (_routeTooLong && _confirmedRouteHash != 0)
             {
                 _confirmedRouteHash = 0;
@@ -2325,13 +2278,14 @@ namespace Game.Runtime
             }
             else
             {
-                string verdict = longestLeg > capacity
-                    ? "<color=#FF6060>Bir etap depoya sığmıyor: yakıt vagonu ekle veya rotayı değiştir.</color>"
-                    : firstFuel > tank
-                        ? "<color=#FF6060>YETMEZ: T ile yakıt al.</color>"
-                        : totalFuel > tank
-                            ? "<color=#FFA050>İlk etap yeter; yolda ikmal gerekecek.</color>"
-                            : "<color=#40F0C0>Yakıt tüm rotaya yeter.</color>";
+                string verdict = fuelVerdict switch
+                {
+                    RouteFuelVerdict.LegTooLong =>
+                        "<color=#FF6060>Bir etap depoya sığmıyor: yakıt vagonu ekle veya rotayı değiştir.</color>",
+                    RouteFuelVerdict.NotEnoughForFirstLeg => "<color=#FF6060>YETMEZ: T ile yakıt al.</color>",
+                    RouteFuelVerdict.RefuelOnTheWay => "<color=#FFA050>İlk etap yeter; yolda ikmal gerekecek.</color>",
+                    _ => "<color=#40F0C0>Yakıt tüm rotaya yeter.</color>",
+                };
                 _mapFuelText = $"Depo: {tank:F0}/{capacity:F0} | İlk etap: ~{firstFuel:F0} | Tüm rota: ~{totalFuel:F0} | {verdict}";
             }
 
@@ -2353,7 +2307,7 @@ namespace Game.Runtime
                     _mapInfo[3] = $"{totalSeconds:F0}s";
                 }
 
-                bool suggested = _suggestionHash != 0 && RouteHash() == _suggestionHash;
+                bool suggested = _advisor.IsShown;
                 string stormNote = plannedStorm ? "<color=#FF7A1F>Rota fırtınalı hattan geçiyor.</color>" : string.Empty;
                 _mapPreviewText = !suggested ? stormNote : plannedStorm ? _suggestionText + " " + stormNote : _suggestionText;
                 if (!suggested)
@@ -2406,18 +2360,6 @@ namespace Game.Runtime
             }
         }
 
-        private int RouteHash()
-        {
-            int hash = (17 * 31) + _routePlan.StartNodeId;
-            hash = (hash * 31) + _routePlan.EdgeCount;
-            for (int i = 0; i < _routePlan.EdgeCount; i++)
-            {
-                hash = (hash * 31) + _routePlan.GetEdgeIdAt(i);
-            }
-
-            return hash;
-        }
-
         /// <summary>Planlı rotayı onaylar; yalnızca bilgilendirir, kalkış kurallarını etkilemez. O(n).</summary>
         private void ConfirmRoute()
         {
@@ -2434,7 +2376,7 @@ namespace Game.Runtime
             }
 
             _confirmText = _hudBuilder.ToString();
-            _confirmedRouteHash = RouteHash();
+            _confirmedRouteHash = RouteAdvisor.HashOf(_routePlan);
             _confirmCloseAt = Time.unscaledTime + ConfirmCloseDelay;
             _topWarningTimer = 0f;
         }
@@ -2447,7 +2389,7 @@ namespace Game.Runtime
                 return;
             }
 
-            if (RouteHash() != _confirmedRouteHash)
+            if (RouteAdvisor.HashOf(_routePlan) != _confirmedRouteHash)
             {
                 _confirmedRouteHash = 0;
                 _confirmCloseAt = 0f;
