@@ -1,0 +1,87 @@
+using NUnit.Framework;
+using Game.Runtime;
+using Game.Simulation;
+
+namespace Game.Tests.EditMode
+{
+    /// <summary>
+    /// Katman: <c>Game.Tests.EditMode</c>. Menü ekranlarının hazır yazıları: liderlik satırları, tanker ücreti, zafer
+    /// kazancı ve duraklatma düğmeleri.
+    /// </summary>
+    public class MenuScreenTests
+    {
+        [TestCase(0)]
+        [TestCase(5000)]
+        [TestCase(Leaderboard.MaxRivalEarnings + 1)]
+        public void Leaderboard_ShowsTopTen_AndThePlayersOwnRow(int earnings)
+        {
+            var screen = new LeaderboardScreen(new MenuWindow());
+            screen.Refresh(earnings);
+            var board = new Leaderboard();
+            board.SetPlayerEarnings(earnings);
+
+            Assert.That(screen.RowCount, Is.EqualTo(10));
+            Assert.That(screen.PlayerRank, Is.EqualTo(board.PlayerRank));
+            Assert.That(screen.StatusText, Is.EqualTo(board.Count + " kaptan"));
+            for (int i = 0; i < screen.RowCount; i++)
+            {
+                AssertRow(screen, i, board, i);
+            }
+
+            AssertRow(screen, LeaderboardScreen.PlayerSlot, board, board.PlayerRank - 1);
+            screen.GetRow(LeaderboardScreen.PlayerSlot, out _, out string captain, out string text);
+            Assert.That(captain, Is.EqualTo(Leaderboard.GetName(LeaderboardEntry.PlayerId)));
+            Assert.That(text, Is.EqualTo(earnings + " kr"));
+        }
+
+        [Test]
+        public void Leaderboard_FollowsThePlayer_WhenReopened()
+        {
+            var screen = new LeaderboardScreen(new MenuWindow());
+            screen.Refresh(0);
+            int before = screen.PlayerRank;
+            screen.Refresh(Leaderboard.MaxRivalEarnings + 1);
+
+            Assert.That(before, Is.GreaterThan(1));
+            Assert.That(screen.PlayerRank, Is.EqualTo(1));
+            screen.GetRow(0, out string rank, out string captain, out _);
+            Assert.That(rank, Is.EqualTo("1."));
+            Assert.That(captain, Is.EqualTo(Leaderboard.GetName(LeaderboardEntry.PlayerId)));
+        }
+
+        [Test]
+        public void FuelOffer_ShowsThePrice()
+        {
+            var screen = new FuelOfferScreen(new MenuWindow(), 500);
+            Assert.That(screen.PriceText, Is.EqualTo("500 kr"));
+            Assert.That(screen.AcceptText, Is.EqualTo("Evet, çağır (500 kr)"));
+        }
+
+        [Test]
+        public void Victory_ShowsTheEarnings()
+        {
+            var screen = new VictoryScreen(new MenuWindow());
+            Assert.That(screen.EarningsText, Is.Empty);
+            screen.SetEarnings(5120);
+            Assert.That(screen.EarningsText, Is.EqualTo("5120 kr"));
+        }
+
+        [Test]
+        public void Pause_LabelsFollowTheState()
+        {
+            Assert.That(PauseScreen.MapLabel(true), Is.EqualTo("Yıldız Haritası"));
+            Assert.That(PauseScreen.MapLabel(false), Is.EqualTo("Yıldız Haritası (seferde kilitli)"));
+            Assert.That(PauseScreen.AudioLabel(false), Is.EqualTo("Ses: Açık"));
+            Assert.That(PauseScreen.AudioLabel(true), Is.EqualTo("Ses: Kapalı"));
+        }
+
+        private static void AssertRow(LeaderboardScreen screen, int slot, Leaderboard board, int index)
+        {
+            LeaderboardEntry entry = board[index];
+            screen.GetRow(slot, out string rank, out string captain, out string earnings);
+            Assert.That(rank, Is.EqualTo((index + 1) + "."));
+            Assert.That(captain, Is.EqualTo(Leaderboard.GetName(entry.CaptainId)));
+            Assert.That(earnings, Is.EqualTo(entry.Earnings + " kr"));
+        }
+    }
+}

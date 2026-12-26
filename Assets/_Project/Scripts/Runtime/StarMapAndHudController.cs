@@ -119,23 +119,14 @@ namespace Game.Runtime
         private Camera _camera;
         private FuelRescue _rescue;
         private FuelTankerView _tanker;
-        private string _tankerPriceText = string.Empty;
-        private string _tankerAcceptText = string.Empty;
-        private const float FuelOfferHeight = 374f;
-        private const int LeaderboardTopRows = 10;
-        private const float LeaderboardHeight = 636f;
-        private Leaderboard _leaderboard;
+        private readonly MenuWindow _menuWindow = new MenuWindow();
+        private PauseScreen _pauseScreen;
+        private GameOverScreen _gameOverScreen;
+        private VictoryScreen _victoryScreen;
+        private LeaderboardScreen _leaderboardScreen;
+        private FuelOfferScreen _fuelOfferScreen;
         private VictoryRules _victory;
         private string _goalText = string.Empty;
-        private string _victoryEarningsText = string.Empty;
-        private const float VictoryHeight = 414f;
-        private readonly string[] _rankTexts = new string[LeaderboardTopRows + 1];
-        private readonly string[] _captainTexts = new string[LeaderboardTopRows + 1];
-        private readonly string[] _earningTexts = new string[LeaderboardTopRows + 1];
-        private int _leaderboardRows;
-        private string _leaderboardStatus = string.Empty;
-        private GUIStyle _scoreStyle;
-        private GUIStyle _scoreRightStyle;
         private float _lastCorridorDistance;
         private string _voyageText = string.Empty;
         // [hedef istasyon][kalan metre]; Awake içinde haritadaki en uzun hatta göre kurulur
@@ -203,9 +194,6 @@ namespace Game.Runtime
         private GUIStyle _mapTitleStyle;
         private GUIStyle _mapTextStyle;
         private GUIStyle _mapButtonStyle;
-        private GUIStyle _pauseTitleStyle;
-        private GUIStyle _pauseHintStyle;
-        private GUIStyle _pauseStatusStyle;
         private readonly GUIContent _mapContent = new GUIContent();
         private readonly string[] _mapStationLabels = new string[RouteMapView.StationCount];
         private readonly string[] _mapCargoLabels = new string[RouteMapView.StationCount];
@@ -223,19 +211,6 @@ namespace Game.Runtime
         private static readonly Color MapPlateEdge = new Color(0.47f, 0.67f, 0.71f, 1f);
         // Yalnızca arızalı vagon
         private static readonly Color WagonFaulty = new Color(1f, 0.85f, 0.15f, 1f);
-        // Duraklatma ve oyun sonu (Docs/gorsel-stil.md): lacivert gövde, derz ve buz beyazı pencere
-        private static readonly Color PauseDim = new Color(0.02f, 0.03f, 0.06f, 0.62f);
-        private static readonly Color PauseSeam = new Color(0.045f, 0.055f, 0.09f, 1f);
-        private static readonly Color PauseWindow = new Color(0.80f, 0.93f, 1f, 1f);
-        private const float MenuWidth = 480f;
-        private const float MenuHeight = 290f;
-        private const float PauseMenuHeight = 418f;
-        private const float GameOverMenuHeight = 354f;
-        private const string LabelAudioOn = "Ses: Açık";
-        private const string LabelAudioOff = "Ses: Kapalı";
-        // Bit 1 olan pencere yanar
-        private const int PauseWindowPattern = 0x1B66D;
-        private const int PauseWindowCount = 20;
         private readonly WagonTelemetryEntry[] _telemetrySlots = new WagonTelemetryEntry[16];
         private readonly int[] _wagonLoadKeys = new int[16];
         private readonly string[] _wagonLoadTexts = new string[16];
@@ -371,8 +346,11 @@ namespace Game.Runtime
             _wrecks = new WreckSchedule((uint)System.Environment.TickCount * 0x85EBCA6Bu);
             _camera = Camera.main;
             _rescue = new FuelRescue(tankerPrice, tankerFillRatio);
-            _tankerPriceText = tankerPrice + " kr";
-            _tankerAcceptText = "Evet, çağır (" + tankerPrice + " kr)";
+            _pauseScreen = new PauseScreen(_menuWindow);
+            _gameOverScreen = new GameOverScreen(_menuWindow);
+            _victoryScreen = new VictoryScreen(_menuWindow);
+            _leaderboardScreen = new LeaderboardScreen(_menuWindow);
+            _fuelOfferScreen = new FuelOfferScreen(_menuWindow, tankerPrice);
             _tanker = new GameObject("FuelTanker").AddComponent<FuelTankerView>();
             _isGameOver = false;
             _wasDocked = true;
@@ -1013,19 +991,20 @@ namespace Game.Runtime
 
             EnsureMapStyles();
             EnsureHudStyles();
+            _menuWindow.EnsureStyles(_mapTitleStyle, _mapTextStyle, _mapButtonStyle);
             GameScreen current = _screenStack.TryPeek(out GameScreen top) ? top : GameScreen.FlightHud;
 
             DrawTopFlightHud(current);
 
             if (current == GameScreen.Leaderboard)
             {
-                DrawLeaderboardWindow();
+                HandleMenuAction(_leaderboardScreen.Draw());
                 return;
             }
 
             if (_isGameOver)
             {
-                DrawGameOverOverlay();
+                HandleMenuAction(_gameOverScreen.Draw());
                 return;
             }
 
@@ -1035,15 +1014,15 @@ namespace Game.Runtime
             }
             else if (current == GameScreen.PauseMenu)
             {
-                DrawPauseMenuWindow();
+                HandleMenuAction(_pauseScreen.Draw(_routePlan.IsDocked, _audio != null && _audio.IsMuted));
             }
             else if (current == GameScreen.Victory)
             {
-                DrawVictoryWindow();
+                HandleMenuAction(_victoryScreen.Draw());
             }
             else if (current == GameScreen.FuelRescue)
             {
-                DrawFuelOfferWindow();
+                HandleMenuAction(_fuelOfferScreen.Draw(_wallet.CanAfford(_rescue.Price)));
             }
         }
 
@@ -1929,7 +1908,7 @@ namespace Game.Runtime
                     float trackPad = Mathf.Min(4f, pitch * 0.08f);
                     var track = new Rect(x + trackPad, trackY, Mathf.Max(4f, pitch - (trackPad * 2f)), trackHeight);
                     Fill(track, Slate);
-                    Fill(new Rect(track.x, track.y, track.width * ratio, track.height), PauseWindow);
+                    Fill(new Rect(track.x, track.y, track.width * ratio, track.height), MenuWindow.LitWindow);
                 }
 
                 Text(new Rect(x, infoY, pitch, lineHeight), WagonInfoText(i, info, amount, state.CargoCapacity),
@@ -2802,20 +2781,6 @@ namespace Game.Runtime
             }
         }
 
-        private void EnsureMenuStyles()
-        {
-            if (_pauseTitleStyle != null)
-            {
-                return;
-            }
-
-            _pauseTitleStyle = new GUIStyle(_mapTitleStyle) { fontSize = 30, alignment = TextAnchor.MiddleLeft };
-            _pauseHintStyle = new GUIStyle(_pauseTitleStyle) { fontSize = 18 };
-            _pauseStatusStyle = new GUIStyle(_pauseHintStyle) { alignment = TextAnchor.MiddleRight };
-            _scoreStyle = new GUIStyle(_pauseHintStyle) { fontSize = 19 };
-            _scoreRightStyle = new GUIStyle(_scoreStyle) { alignment = TextAnchor.MiddleRight };
-        }
-
         private bool IsFuelOfferOpen() => !_isGameOver && _rescue.Phase == FuelRescuePhase.Offer;
 
         /// <summary>Tanker modelini sahne başında bir kez kurar; yakıt vagonu modeli istasyonda satılan vagondan gelir.</summary>
@@ -2910,40 +2875,6 @@ namespace Game.Runtime
             _ => "TANKER AYRILIYOR",
         };
 
-        /// <summary>Yakıt bitince çıkan soru; duraklatma menüsüyle aynı panel. O(1), 0 GC.</summary>
-        private void DrawFuelOfferWindow()
-        {
-            bool affordable = _wallet.CanAfford(_rescue.Price);
-            Matrix4x4 oldMatrix = GUI.matrix;
-            Rect panel = BeginMenuPanel("YAKIT BİTTİ", string.Empty, Muted, FuelOfferHeight);
-            float x = panel.x + 28f;
-            float width = panel.width - 48f;
-
-            Text(new Rect(x, panel.y + 98f, width, 28f), "Acil yakıt tankeri çağrılsın mı?", _pauseHintStyle, OffWhite);
-            var row = new Rect(x, panel.y + 136f, width, 42f);
-            Fill(row, Row);
-            Text(new Rect(row.x + 14f, row.y, 160f, row.height), "Ücret", _pauseHintStyle, Muted);
-            Text(new Rect(row.x, row.y, row.width - 14f, row.height), _tankerPriceText, _pauseStatusStyle,
-                affordable ? Turquoise : Warning);
-
-            if (MapButton(new Rect(x, panel.y + 194f, width, 52f), _tankerAcceptText, affordable, Turquoise))
-            {
-                AcceptFuelOffer();
-            }
-
-            if (MapButton(new Rect(x, panel.y + 256f, width, 52f), "Hayır, seferi bitir", true, Slate))
-            {
-                DeclineFuelOffer();
-            }
-
-            if (!affordable)
-            {
-                Text(new Rect(x, panel.yMax - 42f, width, 28f), "Yetersiz kredi", _pauseHintStyle, Warning);
-            }
-
-            GUI.matrix = oldMatrix;
-        }
-
         private bool IsVictoryOpen() => _screenStack.TryPeek(out GameScreen top) && top == GameScreen.Victory;
 
         /// <summary>Teslimatı kazanma hedefine işler; hedef o an dolduysa zafer ekranını bir kez açar. O(1).</summary>
@@ -2953,7 +2884,7 @@ namespace Game.Runtime
             RefreshGoalText();
             if (won)
             {
-                _victoryEarningsText = _victory.Earnings + " kr";
+                _victoryScreen.SetEarnings(_victory.Earnings);
                 _screenStack.Push(GameScreen.Victory);
             }
         }
@@ -2964,43 +2895,10 @@ namespace Game.Runtime
                 + " · " + _victory.Earnings + "/" + _victory.RequiredEarnings + " kr";
         }
 
-        /// <summary>Hedef dolunca çıkan ekran; duraklatma menüsüyle aynı panel. O(1), 0 GC.</summary>
-        private void DrawVictoryWindow()
-        {
-            Matrix4x4 oldMatrix = GUI.matrix;
-            Rect panel = BeginMenuPanel("HAT YENİDEN KURULDU", string.Empty, Muted, VictoryHeight);
-            float x = panel.x + 28f;
-            float width = panel.width - 48f;
-
-            var row = new Rect(x, panel.y + 102f, width, 46f);
-            Fill(row, Row);
-            Text(new Rect(row.x + 14f, row.y, 220f, row.height), "Teslimat kazancı", _pauseHintStyle, OffWhite);
-            Text(new Rect(row.x, row.y, row.width - 14f, row.height), _victoryEarningsText, _pauseStatusStyle, Turquoise);
-
-            if (MapButton(new Rect(x, panel.y + 164f, width, 52f), "Liderlik Tablosu", true, Slate))
-            {
-                OpenLeaderboard();
-            }
-
-            if (MapButton(new Rect(x, panel.y + 228f, width, 52f), "Devam Et", true, Turquoise))
-            {
-                _screenStack.TryPop(out _);
-            }
-
-            if (MapButton(new Rect(x, panel.y + 292f, width, 52f), "Yeniden Başla", true, Slate))
-            {
-                RestartScene();
-            }
-
-            Text(new Rect(x, panel.yMax - 42f, width, 28f), "ESC: oyuna dön", _pauseHintStyle, Muted);
-            GUI.matrix = oldMatrix;
-        }
-
         private bool IsLeaderboardOpen() => _screenStack.TryPeek(out GameScreen top) && top == GameScreen.Leaderboard;
 
         /// <summary>
-        /// Liderlik tablosunu oyuncunun şu anki kazancıyla açar. İlk açılışta 10.000 rakip üretilir; sonrakilerde
-        /// yalnızca yeniden sıralanır. Ortalama O(n log n); yazılar burada bir kez kurulur, çizim 0 GC.
+        /// Liderlik tablosunu oyuncunun şu anki kazancıyla açar. Ortalama O(n log n); çizim 0 GC.
         /// </summary>
         public void OpenLeaderboard()
         {
@@ -3009,144 +2907,54 @@ namespace Game.Runtime
                 return;
             }
 
-            _leaderboard ??= new Leaderboard();
-            _leaderboard.SetPlayerEarnings(_wallet.CargoEarnings);
-
-            _leaderboardRows = Mathf.Min(LeaderboardTopRows, _leaderboard.Count);
-            for (int i = 0; i < _leaderboardRows; i++)
-            {
-                SetLeaderboardRow(i, i);
-            }
-
-            // Son yuva oyuncunun kendi satırıdır
-            SetLeaderboardRow(LeaderboardTopRows, _leaderboard.PlayerRank - 1);
-            _leaderboardStatus = _leaderboard.Count + " kaptan";
+            _leaderboardScreen.Refresh(_wallet.CargoEarnings);
             _screenStack.Push(GameScreen.Leaderboard);
         }
 
-        private void SetLeaderboardRow(int slot, int index)
+        /// <summary>Menü pencerelerindeki düğmelerin işini yapar. O(1).</summary>
+        private void HandleMenuAction(MenuAction action)
         {
-            LeaderboardEntry entry = _leaderboard[index];
-            _rankTexts[slot] = (index + 1) + ".";
-            _captainTexts[slot] = Leaderboard.GetName(entry.CaptainId);
-            _earningTexts[slot] = entry.Earnings + " kr";
+            switch (action)
+            {
+                case MenuAction.Close:
+                    _screenStack.TryPop(out _);
+                    break;
+                case MenuAction.OpenMap:
+                    _screenStack.Push(GameScreen.StarMapEditor);
+                    break;
+                case MenuAction.OpenLeaderboard:
+                    OpenLeaderboard();
+                    break;
+                case MenuAction.ToggleAudio:
+                    ToggleAudio();
+                    break;
+                case MenuAction.Restart:
+                    RestartScene();
+                    break;
+                case MenuAction.Quit:
+                    QuitGame();
+                    break;
+                case MenuAction.AcceptFuel:
+                    AcceptFuelOffer();
+                    break;
+                case MenuAction.DeclineFuel:
+                    DeclineFuelOffer();
+                    break;
+            }
         }
 
-        /// <summary>İlk 10 kaptan ve altta oyuncunun sırası; oyuncu ilk 10'daysa satırı da turkuazdır. O(1), 0 GC.</summary>
-        private void DrawLeaderboardWindow()
+        private void ToggleAudio()
         {
-            Matrix4x4 oldMatrix = GUI.matrix;
-            Rect panel = BeginMenuPanel("LİDERLİK TABLOSU", _leaderboardStatus, Muted, LeaderboardHeight);
-            float x = panel.x + 28f;
-            float width = panel.width - 48f;
-            float y = panel.y + 98f;
-
-            Text(new Rect(x + 12f, y, 60f, 24f), "Sıra", _pauseHintStyle, Muted);
-            Text(new Rect(x + 86f, y, 200f, 24f), "Kaptan", _pauseHintStyle, Muted);
-            Text(new Rect(x, y, width - 12f, 24f), "Yük kazancı", _pauseStatusStyle, Muted);
-            y += 28f;
-
-            for (int i = 0; i < _leaderboardRows; i++)
+            if (_audio == null)
             {
-                DrawLeaderboardRow(new Rect(x, y, width, 30f), i, _leaderboard.PlayerRank == i + 1);
-                y += 33f;
+                return;
             }
 
-            y += 6f;
-            Text(new Rect(x, y, width, 24f), "Senin sıran", _pauseHintStyle, Turquoise);
-            y += 27f;
-            DrawLeaderboardRow(new Rect(x, y, width, 36f), LeaderboardTopRows, true);
-
-            if (MapButton(new Rect(x, panel.yMax - 47f, width, 40f), "Geri (ESC)", true, Slate))
+            _audio.ToggleMuted();
+            if (!_audio.IsMuted)
             {
-                _screenStack.TryPop(out _);
+                _audio.Play(SfxKind.Click);
             }
-
-            GUI.matrix = oldMatrix;
-        }
-
-        private void DrawLeaderboardRow(Rect rect, int slot, bool isPlayer)
-        {
-            Color text = isPlayer ? Navy : OffWhite;
-            Fill(rect, isPlayer ? Turquoise : Row);
-            Text(new Rect(rect.x + 12f, rect.y, 74f, rect.height), _rankTexts[slot], _scoreStyle, text);
-            Text(new Rect(rect.x + 86f, rect.y, rect.width - 206f, rect.height), _captainTexts[slot], _scoreStyle, text);
-            Text(new Rect(rect.xMax - 132f, rect.y, 120f, rect.height), _earningTexts[slot], _scoreRightStyle, text);
-        }
-
-        /// <summary>Duraklatma menüsü: arkası karartılmış, T menüsü görünümünde ortalanmış panel. O(1), doku yok.</summary>
-        private void DrawPauseMenuWindow()
-        {
-            bool docked = _routePlan.IsDocked;
-            Matrix4x4 oldMatrix = GUI.matrix;
-            Rect panel = BeginMenuPanel("DURAKLATILDI", docked ? "İstasyonda" : "Seferde", Muted, PauseMenuHeight);
-            float x = panel.x + 28f;
-            float width = panel.width - 48f;
-
-            if (MapButton(new Rect(x, panel.y + 104f, width, 52f), "Devam Et", true, Turquoise))
-            {
-                _screenStack.TryPop(out _);
-            }
-
-            if (MapButton(new Rect(x, panel.y + 168f, width, 52f),
-                docked ? "Yıldız Haritası" : "Yıldız Haritası (seferde kilitli)", docked, Slate))
-            {
-                _screenStack.Push(GameScreen.StarMapEditor);
-            }
-
-            bool muted = _audio != null && _audio.IsMuted;
-            if (MapButton(new Rect(x, panel.y + 232f, width, 52f), muted ? LabelAudioOff : LabelAudioOn, true, Slate))
-            {
-                if (_audio != null)
-                {
-                    _audio.ToggleMuted();
-                    if (!_audio.IsMuted)
-                    {
-                        _audio.Play(SfxKind.Click);
-                    }
-                }
-            }
-
-            if (MapButton(new Rect(x, panel.y + 296f, width, 52f), "Çıkış", true, Slate))
-            {
-                QuitGame();
-            }
-
-            Text(new Rect(x, panel.yMax - 42f, width, 28f), "ESC: oyuna dön", _pauseHintStyle, Muted);
-            GUI.matrix = oldMatrix;
-        }
-
-        /// <summary>
-        /// Arkayı karartır, ölçeği kurar ve başlıklı menü panelini çizer. <c>GUI.matrix</c> değerini çağıran geri yükler. O(1).
-        /// </summary>
-        private Rect BeginMenuPanel(string title, string status, Color statusColor, float height = MenuHeight)
-        {
-            EnsureMenuStyles();
-            Fill(new Rect(0f, 0f, Screen.width, Screen.height), PauseDim);
-
-            float scale = Mathf.Max(0.6f, Mathf.Min(Screen.height / 900f, Screen.width / 1000f));
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
-            var panel = new Rect(
-                ((Screen.width / scale) - MenuWidth) * 0.5f, ((Screen.height / scale) - height) * 0.5f,
-                MenuWidth, height);
-            Panel(panel);
-
-            // Üst şeritte istasyondaki gibi bir pencere sırası, altında panel derzleri
-            float x = panel.x + 28f;
-            float width = panel.width - 48f;
-            float step = width / PauseWindowCount;
-            for (int i = 0; i < PauseWindowCount; i++)
-            {
-                bool lit = ((PauseWindowPattern >> i) & 1) != 0;
-                Fill(new Rect(x + (i * step) + ((step - 11f) * 0.5f), panel.y + 15f, 11f, 6f), lit ? PauseWindow : Slate);
-            }
-
-            Fill(new Rect(panel.x + 6f, panel.y + 34f, panel.width - 6f, 2f), PauseSeam);
-            Fill(new Rect(panel.x + 6f, panel.yMax - 54f, panel.width - 6f, 2f), PauseSeam);
-
-            Text(new Rect(x, panel.y + 48f, width, 40f), title, _pauseTitleStyle, Turquoise);
-            Text(new Rect(x, panel.y + 48f, width, 40f), status, _pauseStatusStyle, statusColor);
-            return panel;
         }
 
         private void TriggerGameOver()
@@ -3173,29 +2981,6 @@ namespace Game.Runtime
         private static void RestartScene()
         {
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
-        }
-
-        /// <summary>Oyun sonu ekranı: duraklatma menüsüyle aynı panel, tekrar oyna ve liderlik tablosu düğmeleri. O(1), 0 GC.</summary>
-        private void DrawGameOverOverlay()
-        {
-            Matrix4x4 oldMatrix = GUI.matrix;
-            Rect panel = BeginMenuPanel("OYUN BİTTİ", "Yakıt tükendi", Warning, GameOverMenuHeight);
-            float x = panel.x + 28f;
-            float width = panel.width - 48f;
-
-            Text(new Rect(x, panel.y + 108f, width, 30f), "Mekik uzayda yakıtsız kaldı.", _mapTextStyle, OffWhite);
-            if (MapButton(new Rect(x, panel.y + 168f, width, 52f), "Tekrar Oyna", true, Turquoise))
-            {
-                RestartScene();
-            }
-
-            if (MapButton(new Rect(x, panel.y + 232f, width, 52f), "Liderlik Tablosu", true, Slate))
-            {
-                OpenLeaderboard();
-            }
-
-            Text(new Rect(x, panel.yMax - 42f, width, 28f), "Enter: tekrar oyna", _pauseHintStyle, Muted);
-            GUI.matrix = oldMatrix;
         }
     }
 }
