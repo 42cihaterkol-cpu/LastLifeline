@@ -1,7 +1,17 @@
 namespace Game.Simulation
 {
+    /// <summary>Oyunun neden bittiği. Katman: <c>Game.Simulation</c> (saf C#).</summary>
+    public enum GameOverCause
+    {
+        /// <summary>Yakıt bitti, tanker çağrılmadı.</summary>
+        FuelEmpty = 0,
+
+        /// <summary>Kokpit parçalandı, yardım gemisi çağrılmadı.</summary>
+        HullLost = 1,
+    }
+
     /// <summary>
-    /// Uzayda yakıt tükenmesine bağlı Game Over kuralını tanımlayan saf C# yardımcı.
+    /// Uzayda yakıtın veya kokpit canının bitmesine bağlı Game Over kurallarını tanımlayan saf C# yardımcı.
     /// Katman: <c>Game.Simulation</c> (saf C#).
     /// <para>
     /// Karmaşıklık: O(1) zaman, O(1) alan, 0 GC.
@@ -16,5 +26,11 @@ namespace Game.Simulation
         /// O(1), 0 GC.
         /// </summary>
         public static bool IsStranded(bool isDocked, float fuel) => !isDocked && fuel <= 0f;
+
+        /// <summary>
+        /// Kokpitin canı seferde bittiyse <c>true</c>; o zaman <see cref="HullRescue"/> teklif edilir. İstasyonda kokpit
+        /// onarılabildiği için <c>false</c> döner. O(1), 0 GC.
+        /// </summary>
+        public static bool IsHullLost(bool isDocked, float hullIntegrity) => !isDocked && hullIntegrity <= 0f;
     }
 }

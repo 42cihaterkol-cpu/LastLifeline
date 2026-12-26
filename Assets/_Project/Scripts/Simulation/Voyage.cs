@@ -3,7 +3,7 @@ using System;
 namespace Game.Simulation
 {
     /// <summary>
-    /// İstasyonlar arası seferin ilerlemesini tutar: ayrılış ve varışta otomatik kenetlenme.
+    /// İstasyonlar arası seferin ilerlemesini tutar: ayrılış, varışta veya geri dönünce otomatik kenetlenme.
     /// Katman: <c>Game.Simulation</c> (saf C#).
     /// <para>Tüm işlemler O(1) alan ve 0 GC; varış O(L), hat arama O(E).</para>
     /// </summary>
@@ -40,6 +40,13 @@ namespace Game.Simulation
 
         /// <summary>Hedefe kalan yol. O(1).</summary>
         public float Remaining => _legLength - _progress;
+
+        /// <summary>
+        /// Trenin <paramref name="range"/> yakınındaki istasyon: önce hedef, sonra kalkış istasyonu; ikisi de uzaktaysa veya
+        /// sefer yoksa 0. O(1), 0 GC.
+        /// </summary>
+        public int NearbyStation(float range)
+            => !_isActive ? 0 : Remaining <= range ? _destinationNodeId : _progress <= range ? _originNodeId : 0;
 
         /// <summary>
         /// İstasyondan rotanın ilk etabına ayrılır. Kenetli değilse veya rotada etap yoksa <c>false</c>. O(E), 0 GC.
@@ -80,6 +87,24 @@ namespace Game.Simulation
 
             _isActive = false;
             _plan.ArriveAtNextStop();
+            return true;
+        }
+
+        /// <summary>
+        /// Geri giden tren kalkış noktasına ulaştıysa aynı istasyona yeniden kenetler ve <c>true</c> döner. Rota değişmez;
+        /// oyuncu yeniden kalkabilir. Diğer durumlarda hiçbir şey değişmez. O(1), 0 GC.
+        /// </summary>
+        /// <param name="distanceDelta">Kare içinde alınan yol; geri giderken negatiftir.</param>
+        public bool TryReturn(float distanceDelta)
+        {
+            if (!_isActive || distanceDelta >= 0f || _progress + distanceDelta > 0f)
+            {
+                return false;
+            }
+
+            _progress = 0f;
+            _isActive = false;
+            _plan.SetDocked(true);
             return true;
         }
 

@@ -46,15 +46,25 @@ namespace Game.Runtime
             _ => "Cephane için kredi yetersiz.",
         };
 
+        /// <param name="status">Onarımın sonucu.</param>
+        /// <param name="repaired">Onarılan vagon sayısı, kokpit dahil.</param>
+        /// <param name="spent">Ödenen kredi.</param>
+        /// <param name="malfunctionPercent">Vagonun arızalı sayıldığı can yüzdesi.</param>
+        /// <param name="hullRepaired">Onarılanlardan biri kokpit mi.</param>
         public static string Repair(
-            StationServiceStatus status, int repaired, int spent, int malfunctionPercent = 30) => status switch
+            StationServiceStatus status, int repaired, int spent, int malfunctionPercent = 30, bool hullRepaired = false) => status switch
         {
+            StationServiceStatus.Success when hullRepaired => HullAnd(repaired) + " onarıldı (-" + spent + " kr).",
             StationServiceStatus.Success => repaired + " arızalı vagon onarıldı (-" + spent + " kr).",
+            StationServiceStatus.Partial when hullRepaired =>
+                "Kısmi onarım: " + HullAnd(repaired) + " onarıldı (-" + spent + " kr).",
             StationServiceStatus.Partial => "Kısmi onarım: " + repaired + " vagon onarıldı (-" + spent + " kr).",
             StationServiceStatus.NothingToDo => "Arızalı (<= %" + malfunctionPercent + ") vagon bulunmuyor.",
             StationServiceStatus.InsufficientCredits => "Onarım için yetersiz kredi.",
             _ => "Onarım yalnızca istasyonda yapılabilir.",
         };
+
+        private static string HullAnd(int repaired) => repaired > 1 ? "Kokpit ve " + (repaired - 1) + " vagon" : "Kokpit";
 
         public static string Trade(StationServiceStatus status, ModuleTradeResult result, bool isScrap, int earned)
         {

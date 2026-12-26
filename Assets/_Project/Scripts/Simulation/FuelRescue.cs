@@ -20,6 +20,7 @@ namespace Game.Simulation
 
     /// <summary>
     /// Seferde yakıt bitince çağrılan ücretli yakıt tankerinin kuralı: teklif, ödeme, yaklaşma, dolum ve ayrılma.
+    /// Geliş ve gidişi <see cref="RescueVisit"/> yürütür; burası ücreti ve yakıtı bilir.
     /// Katman: <c>Game.Simulation</c> (saf C#). Tüm işlemler O(1) zaman ve alan, 0 GC.
     /// </summary>
     public sealed class FuelRescue
@@ -33,8 +34,7 @@ namespace Game.Simulation
         public const float StartDistance = 42f;
         public const float ExitDistance = 55f;
 
-        private readonly TankerTuning _tuning;
-        private float _elapsed;
+        private readonly RescueVisit _visit;
 
         /// <summary>Varsayılan süre ve mesafelerle kurar. O(1).</summary>
         /// <exception cref="ArgumentOutOfRangeException">Ücret negatifse veya dolum oranı 0-1 dışındaysa.</exception>
@@ -49,12 +49,6 @@ namespace Game.Simulation
         /// <exception cref="ArgumentOutOfRangeException">Ücret negatifse, oran 0-1 dışındaysa veya süre/mesafe pozitif değilse.</exception>
         public FuelRescue(int price, float fillRatio, in TankerTuning tuning)
         {
-            if (!(tuning.ApproachSeconds > 0f && tuning.RefuelSeconds > 0f && tuning.LeaveSeconds > 0f
-                && tuning.StartDistance > 0f && tuning.ExitDistance > 0f))
-            {
-                throw new ArgumentOutOfRangeException(nameof(tuning), "Tankerin süreleri ve mesafeleri pozitif olmalıdır.");
-            }
-
             if (price < 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(price), price, "Tanker ücreti negatif olamaz.");
@@ -67,7 +61,8 @@ namespace Game.Simulation
 
             Price = price;
             FillRatio = fillRatio;
-            _tuning = tuning;
+            _visit = new RescueVisit(
+                tuning.ApproachSeconds, tuning.RefuelSeconds, tuning.LeaveSeconds, tuning.StartDistance, tuning.ExitDistance);
         }
 
         public int Price { get; }
@@ -76,73 +71,28 @@ namespace Game.Simulation
         public float FillRatio { get; }
 
         /// <summary>Tankerin yakınlığı (0..1): yanımızdayken 1, kaybolduğu uzaklıkta 0. Motor sesi buna göre kısılır.</summary>
-        public float Proximity => 1f - Math.Clamp(Math.Abs(TankerOffset) / _tuning.ExitDistance, 0f, 1f);
+        public float Proximity => _visit.Proximity;
 
-        public FuelRescuePhase Phase { get; private set; }
+        /// <summary>Aşama; değerleri <see cref="RescuePhase"/> ile aynıdır.</summary>
+        public FuelRescuePhase Phase => (FuelRescuePhase)_visit.Phase;
 
-        public bool IsActive => Phase != FuelRescuePhase.None;
+        public bool IsActive => _visit.IsActive;
 
         /// <summary>Tanker sorulurken, yaklaşırken ve doldururken tren yerinde bekler.</summary>
-        public bool HoldsShip => Phase != FuelRescuePhase.None && Phase != FuelRescuePhase.Leaving;
+        public bool HoldsShip => _visit.HoldsShip;
 
         /// <summary>Tankerin trene göre ileri (+) veya geri (-) uzaklığı (m); yavaşlayarak gelir, hızlanarak gider.</summary>
-        public float TankerOffset
-        {
-            get
-            {
-                switch (Phase)
-                {
-                    case FuelRescuePhase.Approaching:
-                        float left = 1f - (_elapsed / _tuning.ApproachSeconds);
-                        return -_tuning.StartDistance * left * left;
-                    case FuelRescuePhase.Leaving:
-                        float gone = _elapsed / _tuning.LeaveSeconds;
-                        return _tuning.ExitDistance * gone * gone;
-                    default:
-                        return 0f;
-                }
-            }
-        }
+        public float TankerOffset => _visit.Offset;
 
         /// <summary>Yakıt bittiyse ve süren bir tanker yoksa teklifi açar; yalnızca açtığı çağrıda <c>true</c> döner.</summary>
-        public bool TryOffer(bool isStranded)
-        {
-            if (!isStranded || IsActive)
-            {
-                return false;
-            }
-
-            Phase = FuelRescuePhase.Offer;
-            return true;
-        }
+        public bool TryOffer(bool isStranded) => _visit.TryOffer(isStranded);
 
         /// <summary>Ücreti düşer ve tankeri yola çıkarır. Teklif açık değilse veya kredi yetmezse hiçbir şey değişmez.</summary>
         /// <exception cref="ArgumentNullException"><paramref name="wallet"/> null ise.</exception>
-        public bool TryAccept(CreditWallet wallet)
-        {
-            if (wallet == null)
-            {
-                throw new ArgumentNullException(nameof(wallet));
-            }
-
-            if (Phase != FuelRescuePhase.Offer || !wallet.TrySpend(Price))
-            {
-                return false;
-            }
-
-            Phase = FuelRescuePhase.Approaching;
-            _elapsed = 0f;
-            return true;
-        }
+        public bool TryAccept(CreditWallet wallet) => _visit.TryAccept(wallet, Price);
 
         /// <summary>Teklifi geri çevirir; açık teklif yoksa etkisizdir.</summary>
-        public void Decline()
-        {
-            if (Phase == FuelRescuePhase.Offer)
-            {
-                Phase = FuelRescuePhase.None;
-            }
-        }
+        public void Decline() => _visit.Decline();
 
         /// <summary>
         /// Tankeri ilerletir ve bu adımda depoya eklenecek yakıtı döndürür. Büyük adımda bile yakıt eksik kalmaz.
@@ -150,49 +100,12 @@ namespace Game.Simulation
         /// <exception cref="ArgumentOutOfRangeException">Parametrelerden biri negatifse.</exception>
         public float Step(float deltaTime, float maxFuel)
         {
-            if (deltaTime < 0f || maxFuel < 0f)
+            if (maxFuel < 0f)
             {
-                throw new ArgumentOutOfRangeException(nameof(deltaTime), "Süre ve azami yakıt negatif olamaz.");
+                throw new ArgumentOutOfRangeException(nameof(maxFuel), maxFuel, "Azami yakıt negatif olamaz.");
             }
 
-            if (Phase == FuelRescuePhase.None || Phase == FuelRescuePhase.Offer)
-            {
-                return 0f;
-            }
-
-            _elapsed += deltaTime;
-            if (Phase == FuelRescuePhase.Approaching)
-            {
-                if (_elapsed < _tuning.ApproachSeconds)
-                {
-                    return 0f;
-                }
-
-                deltaTime = _elapsed -= _tuning.ApproachSeconds;
-                Phase = FuelRescuePhase.Refueling;
-            }
-
-            float fuel = 0f;
-            if (Phase == FuelRescuePhase.Refueling)
-            {
-                float before = _elapsed - deltaTime;
-                fuel = (Math.Min(_elapsed, _tuning.RefuelSeconds) - before) / _tuning.RefuelSeconds * FillRatio * maxFuel;
-                if (_elapsed < _tuning.RefuelSeconds)
-                {
-                    return fuel;
-                }
-
-                _elapsed -= _tuning.RefuelSeconds;
-                Phase = FuelRescuePhase.Leaving;
-            }
-
-            if (_elapsed >= _tuning.LeaveSeconds)
-            {
-                Phase = FuelRescuePhase.None;
-                _elapsed = 0f;
-            }
-
-            return fuel;
+            return _visit.Step(deltaTime) * FillRatio * maxFuel;
         }
     }
 }

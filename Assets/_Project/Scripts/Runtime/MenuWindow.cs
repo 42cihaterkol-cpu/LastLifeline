@@ -13,8 +13,10 @@ namespace Game.Runtime
         ToggleAudio,
         Restart,
         Quit,
-        AcceptFuel,
-        DeclineFuel,
+
+        /// <summary>Sorulan yardım gemisi (yakıt veya kokpit) çağrılsın.</summary>
+        AcceptRescue,
+        DeclineRescue,
     }
 
     /// <summary>

@@ -169,6 +169,8 @@ namespace Game.Tests.EditMode
             Assert.That(Values(rules.Alerts), Is.EqualTo(new[] { 25f, 30f, 20f, 20f, 5f, 6f }));
             Assert.That(new[] { rules.RepairSeconds, rules.RewindHoldSeconds, rules.RewindSpeed }, Is.EqualTo(new[] { 5f, 0.25f, 3f }));
 
+            Assert.That(Values(rules.HullRescue), Is.EqualTo(new[] { 2f, 4f, 4f, 3f, 42f, 55f }));
+            Assert.That(rules.HullRescue, Is.EqualTo(HullRescueTuning.Default));
             Assert.That(rules.Tanker, Is.EqualTo(TankerTuning.Default));
             Assert.That(rules.Wreck, Is.EqualTo(WreckTuning.Default));
             Assert.That(rules.Salvage, Is.EqualTo(SalvageTuning.Default));
@@ -397,6 +399,28 @@ namespace Game.Tests.EditMode
 
         [Test]
         public void EveryTankerNumber_ChangesTheRescue() => AssertEveryFieldMatters(TankerTuning.Default, CallTanker, 0.5f);
+
+        private static long CallRepairShip(HullRescueTuning tuning)
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            chain.ApplyDamage(chain.Hull, 100000f);
+            var rescue = new HullRescue(in tuning);
+            rescue.SetRepairPrice(40);
+            rescue.TryOffer(chain, isDocked: false);
+            rescue.TryAccept(new CreditWallet(1000));
+            long hash = rescue.Price;
+            for (int i = 0; i < 800; i++)
+            {
+                rescue.Step(Dt, chain);
+                hash = Mix(Mix(Mix(hash, rescue.Offset), rescue.Proximity), chain.Hull.Value.Integrity);
+            }
+
+            return hash;
+        }
+
+        [Test]
+        public void EveryRepairShipNumber_ChangesTheRescue()
+            => AssertEveryFieldMatters(HullRescueTuning.Default, CallRepairShip, 0.5f);
 
         [Test]
         public void TankerProximity_FollowsTheExitDistance()

@@ -227,13 +227,14 @@ namespace Game.Runtime
         private void Update()
         {
             bool isDocked = hudController != null && hudController.Plan != null && hudController.Plan.IsDocked;
-            if (isDocked && !_wasDockedForMarket)
+            if (isDocked != _wasDockedForMarket)
             {
-                RefreshMarketForDock();
-            }
-            else if (!isDocked && _wasDockedForMarket)
-            {
-                ClearPlatform();
+                // Seferde peron bekler: aynı istasyona dönen oyuncu pazarı bıraktığı gibi bulur
+                SetPlatformRunning(isDocked);
+                if (isDocked)
+                {
+                    RefreshMarketForDock();
+                }
             }
 
             _wasDockedForMarket = isDocked;
@@ -760,6 +761,7 @@ namespace Game.Runtime
                 return;
             }
 
+            bool hullDamaged = chain.NeedsStationRepair(chain.Hull);
             StationServiceStatus status = StationServices.RepairAllMalfunctioning(
                 hudController.Plan.IsDocked,
                 wallet,
@@ -770,7 +772,8 @@ namespace Game.Runtime
                 Prices);
 
             _statusMessage = WagonMessages.Repair(
-                status, repaired, spent, hudController.Rules.Wagons.MalfunctionPercent);
+                status, repaired, spent, hudController.Rules.Wagons.MalfunctionPercent,
+                hullDamaged && !chain.NeedsStationRepair(chain.Hull));
             _cacheDirty = true;
         }
 
@@ -827,6 +830,15 @@ namespace Game.Runtime
             _cacheDirty = true;
         }
 
+        /// <summary>Yolcuların sabrı yalnızca istasyondayken işler. O(1), 0 GC.</summary>
+        private void SetPlatformRunning(bool running)
+        {
+            if (dockController != null)
+            {
+                dockController.enabled = running;
+            }
+        }
+
         private void ClearPlatform()
         {
             _market.ClearTickets();
@@ -840,6 +852,12 @@ namespace Game.Runtime
         {
             _cacheDirty = true; // fiyatlar istasyona göre değişebilir
             int station = hudController.Plan.StartNodeId;
+            if (station == _market.StationNodeId)
+            {
+                _marketDirty = true;
+                return;
+            }
+
             _market.Open(station);
             ClearPlatform();
             int count = Mathf.Min(_contractBook.GetCount(station), StationMarket.VipOfferId - 1);
@@ -967,7 +985,7 @@ namespace Game.Runtime
 
             unchecked
             {
-                int hash = 17;
+                int hash = (17 * 31) + Mathf.RoundToInt(chain.Hull.Value.Integrity);
                 for (DLNode<ShipModuleState> n = chain.Attached.Head.Next; n != null; n = n.Next)
                 {
                     hash = (hash * 31) + n.Value.ModuleId;

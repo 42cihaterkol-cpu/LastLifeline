@@ -215,7 +215,7 @@ namespace Game.Tests.EditMode
         [Test]
         public void RefuelShip_SupportsFullPartialAndInsufficientCredits()
         {
-            var rep = new ReputationModel(100f); // unitCost = 2
+            var rep = new ReputationModel(100f); // unitCost = 1
             var flight = new ShipFlightSimulation(
                 ShipFlightSpec.Default,
                 new ShipFlightState(FlightVector2.Zero, FlightVector2.Zero, 0f, 0f, fuel: 50f, maxFuel: 100f));
@@ -229,25 +229,25 @@ namespace Game.Tests.EditMode
             Assert.That(spent0, Is.EqualTo(0));
             Assert.That(flight.State.Fuel, Is.EqualTo(50f));
 
-            // 40 kredi -> 20 birim kısmi ikmal (Partial)
-            var partialWallet = new CreditWallet(40);
+            // 20 kredi -> 20 birim kısmi ikmal (Partial)
+            var partialWallet = new CreditWallet(20);
             Assert.That(
                 StationServices.RefuelShip(true, partialWallet, flight, rep, out float addedPartial, out int spentPartial),
                 Is.EqualTo(StationServiceStatus.Partial));
             Assert.That(addedPartial, Is.EqualTo(20f).Within(0.001f));
-            Assert.That(spentPartial, Is.EqualTo(40));
+            Assert.That(spentPartial, Is.EqualTo(20));
             Assert.That(partialWallet.Balance, Is.EqualTo(0));
             Assert.That(flight.State.Fuel, Is.EqualTo(70f).Within(0.001f));
 
-            // Kalan 30 birim (itibar etkisiz -> unitCost = 2 -> 60 kredi) -> tam dolum (Success)
+            // Kalan 30 birim (itibar etkisiz -> unitCost = 1 -> 30 kredi) -> tam dolum (Success)
             var lowRep = new ReputationModel(0f);
             var fullWallet = new CreditWallet(200);
             Assert.That(
                 StationServices.RefuelShip(true, fullWallet, flight, lowRep, out float addedFull, out int spentFull),
                 Is.EqualTo(StationServiceStatus.Success));
             Assert.That(addedFull, Is.EqualTo(30f).Within(0.001f));
-            Assert.That(spentFull, Is.EqualTo(60));
-            Assert.That(fullWallet.Balance, Is.EqualTo(140));
+            Assert.That(spentFull, Is.EqualTo(30));
+            Assert.That(fullWallet.Balance, Is.EqualTo(170));
             Assert.That(flight.State.Fuel, Is.EqualTo(100f).Within(0.001f));
 
             // Dolu depo -> NothingToDo
@@ -520,11 +520,11 @@ namespace Game.Tests.EditMode
             Assert.That(quote.Cost, Is.EqualTo(cost), "bedel");
         }
 
-        // 50 eksik yakıt × 2 kr = 100 kr
-        [TestCase(0, false, false, 100)]
+        // 50 eksik yakıt × 1 kr = 50 kr
+        [TestCase(0, false, false, 50)]
         [TestCase(1, true, true, 1)]
-        [TestCase(99, true, true, 99)]
-        [TestCase(100, true, false, 100)]
+        [TestCase(49, true, true, 49)]
+        [TestCase(50, true, false, 50)]
         public void QuoteRefuel_ShowsWhatPressingTheButtonPays(int credits, bool canBuy, bool partial, int cost)
         {
             var rep = new ReputationModel(80f);
@@ -707,6 +707,50 @@ namespace Game.Tests.EditMode
                 StationServices.RepairAllMalfunctioning(true, wallet, chain, rep, out _, out _);
                 wallet.Earn(500);
             }, Is.Not.AllocatingGCMemory());
+        }
+
+        // ------------------------------------------------------------------ Kokpit onarımı
+
+        [TestCase(1f)]
+        [TestCase(100000f)]
+        public void Station_RepairsAnyHullDamage_AtTheNormalPrice(float damage)
+        {
+            var rep = new ReputationModel(80f);
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> wagon = chain.AddModuleLast(MakeSpec(ModuleKind.Freight));
+            chain.ApplyDamage(wagon, 40f); // %60: vagon kuralı değişmedi, onarılmaz
+            chain.ApplyDamage(chain.Hull, damage);
+            Assert.That(chain.NeedsStationRepair(chain.Hull), Is.True);
+            Assert.That(chain.NeedsStationRepair(wagon), Is.False);
+
+            ServiceQuote quote = StationServices.QuoteRepair(chain, 500, rep, out int broken, out _);
+            Assert.That(broken, Is.EqualTo(1));
+            Assert.That(quote.Cost, Is.EqualTo(40));
+
+            var wallet = new CreditWallet(500);
+            Assert.That(StationServices.RepairAllMalfunctioning(true, wallet, chain, rep, out int repaired, out int spent),
+                Is.EqualTo(StationServiceStatus.Success));
+            Assert.That(repaired, Is.EqualTo(1));
+            Assert.That(spent, Is.EqualTo(40));
+            Assert.That(chain.Hull.Value.Integrity, Is.EqualTo(chain.Hull.Value.MaxIntegrity));
+            Assert.That(wagon.Value.Integrity, Is.EqualTo(60f).Within(0.01f));
+            Assert.That(chain.NeedsStationRepair(chain.Hull), Is.False);
+            Assert.That(chain.NeedsStationRepair(null), Is.False);
+        }
+
+        [Test]
+        public void Station_RepairsTheHullFirst_WhenCreditsAreShort()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> wagon = chain.AddModuleLast(MakeSpec(ModuleKind.Freight));
+            chain.ApplyDamage(wagon, 80f);
+            chain.ApplyDamage(chain.Hull, 100000f);
+            Assert.That(StationServices.RepairAllMalfunctioning(
+                true, new CreditWallet(50), chain, new ReputationModel(80f), out int repaired, out _),
+                Is.EqualTo(StationServiceStatus.Partial));
+            Assert.That(repaired, Is.EqualTo(1));
+            Assert.That(chain.NeedsStationRepair(chain.Hull), Is.False);
+            Assert.That(chain.NeedsStationRepair(wagon), Is.True);
         }
     }
 }

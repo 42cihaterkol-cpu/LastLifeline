@@ -17,7 +17,7 @@ MonoBehaviour:
   mapPosition: {x: 2.5, y: -2}
   hasDerelictSignal: 1
   startsLocked: 1
-  fuelPricePerUnit: 2
+  fuelPricePerUnit: 1
   repairPricePerModule: 40
   contracts:
   - cargo: {fileID: 11400000, guid: c3000008c8a34d6e9a1f5c2b8e0d4c08, type: 2}

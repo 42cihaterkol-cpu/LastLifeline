@@ -64,5 +64,63 @@ namespace Game.Tests.EditMode
 
             Assert.That(() => { voyage.Advance(0.5f); }, Is.Not.AllocatingGCMemory());
         }
+
+        [Test]
+        public void Return_DocksAtTheOrigin_KeepsTheRoute_AndCanDepartAgain()
+        {
+            RoutePlan plan = TwoLegPlan();
+            var voyage = new Voyage(plan);
+            Assert.That(voyage.TryReturn(-5f), Is.False, "Sefer yokken dönülmez.");
+            voyage.TryDepart();
+            Assert.That(voyage.TryReturn(0f), Is.False, "Kalkış anında duran tren geri kenetlenmez.");
+            voyage.Advance(10f);
+            Assert.That(voyage.TryReturn(-9f), Is.False);
+            Assert.That(voyage.Progress, Is.EqualTo(10f), "Dönülmediyse yol değişmez.");
+            Assert.That(voyage.TryReturn(3f), Is.False);
+            Assert.That(plan.IsDocked, Is.False);
+
+            Assert.That(voyage.TryReturn(-10f), Is.True);
+            Assert.That(voyage.IsActive, Is.False);
+            Assert.That(plan.IsDocked, Is.True);
+            Assert.That(plan.StartNodeId, Is.EqualTo(1));
+            Assert.That(plan.EdgeCount, Is.EqualTo(2));
+            Assert.That(voyage.TryReturn(-10f), Is.False, "Yalnızca bir kez bildirilir.");
+
+            Assert.That(voyage.TryDepart(), Is.True);
+            Assert.That(voyage.DestinationNodeId, Is.EqualTo(2));
+            Assert.That(voyage.Progress, Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void NearbyStation_ShowsTheOriginAgain_WhenComingBack()
+        {
+            var voyage = new Voyage(TwoLegPlan()); // 100 m
+            Assert.That(voyage.NearbyStation(30f), Is.EqualTo(0));
+            voyage.TryDepart();
+            Assert.That(voyage.NearbyStation(30f), Is.EqualTo(1));
+            voyage.Advance(50f);
+            Assert.That(voyage.NearbyStation(30f), Is.EqualTo(0));
+            voyage.Advance(20f);
+            Assert.That(voyage.NearbyStation(30f), Is.EqualTo(2));
+            voyage.Advance(-40f);
+            Assert.That(voyage.NearbyStation(30f), Is.EqualTo(1));
+            Assert.That(voyage.NearbyStation(80f), Is.EqualTo(2), "İkisi de yakınsa hedef görünür.");
+        }
+
+        [Test]
+        public void ReturnAndDepart_DoNotAllocate()
+        {
+            var voyage = new Voyage(TwoLegPlan());
+            TestDelegate trip = () =>
+            {
+                voyage.TryDepart();
+                voyage.Advance(5f);
+                voyage.NearbyStation(60f);
+                voyage.TryReturn(-5f);
+            };
+
+            trip();
+            Assert.That(trip, Is.Not.AllocatingGCMemory());
+        }
     }
 }

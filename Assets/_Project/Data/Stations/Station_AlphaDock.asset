@@ -16,7 +16,7 @@ MonoBehaviour:
   stationName: Alpha Dock
   mapPosition: {x: -8, y: 0.5}
   hasDerelictSignal: 0
-  fuelPricePerUnit: 2
+  fuelPricePerUnit: 1
   repairPricePerModule: 40
   contracts:
   - cargo: {fileID: 11400000, guid: c3000006c8a34d6e9a1f5c2b8e0d4c06, type: 2}

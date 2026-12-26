@@ -82,7 +82,7 @@ namespace Game.Tests.EditMode
             node.Value.CargoDestinationId = destination;
         }
 
-        // 100 birimlik etap: 10 sn, 10 yakıt, 20 kr
+        // 100 birimlik etap: 10 sn, 10 yakıt, 10 kr
         private static readonly RouteCostModel Costs = new RouteCostModel(0.1f, 0f, 1f, 100f);
 
         // Ödül çarpanı 1.25, fiyat çarpanı 1.0
@@ -283,8 +283,8 @@ namespace Game.Tests.EditMode
             var planner = new RoutePlanner(map);
             planner.FindTopRoutes(1, Train((3, 500f)), FullReputation(), in Costs);
             RouteSuggestion best = planner.GetSuggestion(0);
-            Assert.That(best.FuelCost, Is.EqualTo(40f).Within(0.01f));
-            Assert.That(best.NetProfit, Is.EqualTo(460f).Within(0.01f));
+            Assert.That(best.FuelCost, Is.EqualTo(20f).Within(0.01f));
+            Assert.That(best.NetProfit, Is.EqualTo(480f).Within(0.01f));
 
             var buffer = new int[16];
             int count = planner.CopySuggestionEdges(0, buffer);
@@ -313,7 +313,7 @@ namespace Game.Tests.EditMode
         {
             var planner = new RoutePlanner(Ring());
             Assert.That(planner.FindTopRoutes(1, Train(), FullReputation(), in Costs), Is.EqualTo(0));
-            Assert.That(planner.FindTopRoutes(1, Train((2, 10f)), FullReputation(), in Costs), Is.EqualTo(0));
+            Assert.That(planner.FindTopRoutes(1, Train((2, 5f)), FullReputation(), in Costs), Is.EqualTo(0));
         }
 
         [Test]

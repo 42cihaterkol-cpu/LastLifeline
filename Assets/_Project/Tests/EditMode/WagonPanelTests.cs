@@ -239,5 +239,27 @@ namespace Game.Tests.EditMode
             Assert.That(WagonMessages.TacticalOrder(0), Is.EqualTo("Vagonlar dizildi: hepsi taret menzilinde."));
             Assert.That(WagonMessages.TacticalOrder(2), Is.EqualTo("Vagonlar dizildi: 2 vagon taret menzili dışında."));
         }
+
+        [Test]
+        public void RepairButton_NamesTheHull()
+        {
+            var texts = new WagonPanelTexts();
+            ShipChain chain = BuildTrain(ModuleKind.Freight);
+            chain.ApplyDamage(chain.Hull, 5f);
+            texts.RefreshServices(chain, null, 1000, new ReputationModel(80f), StationPrices.Default);
+            Assert.That(texts.RepairLabel, Is.EqualTo("Kokpiti Onar  40 kr"));
+            Assert.That(texts.CanRepair, Is.True);
+
+            chain.Attached.Tail.Value.Integrity = chain.Attached.Tail.Value.MaxIntegrity * 0.2f;
+            texts.RefreshServices(chain, null, 1000, new ReputationModel(80f), StationPrices.Default);
+            Assert.That(texts.RepairLabel, Is.EqualTo("Tümünü Onar  80 kr"));
+
+            Assert.That(WagonMessages.Repair(StationServiceStatus.Success, 1, 40, 30, true), Is.EqualTo("Kokpit onarıldı (-40 kr)."));
+            Assert.That(WagonMessages.Repair(StationServiceStatus.Success, 3, 120, 30, true),
+                Is.EqualTo("Kokpit ve 2 vagon onarıldı (-120 kr)."));
+            Assert.That(WagonMessages.Repair(StationServiceStatus.Partial, 1, 40, 30, true),
+                Is.EqualTo("Kısmi onarım: Kokpit onarıldı (-40 kr)."));
+            Assert.That(WagonMessages.Repair(StationServiceStatus.Success, 2, 80), Is.EqualTo("2 arızalı vagon onarıldı (-80 kr)."));
+        }
     }
 }

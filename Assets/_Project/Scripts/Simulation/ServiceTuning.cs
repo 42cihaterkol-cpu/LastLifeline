@@ -129,6 +129,38 @@ namespace Game.Simulation
     }
 
     /// <summary>
+    /// Kokpiti onaran acil yardım gemisinin ücreti, süreleri ve mesafeleri; <c>GameRules</c> asset'inden gelir.
+    /// Katman: <c>Game.Simulation</c> (saf C#).
+    /// </summary>
+    [Serializable]
+    public struct HullRescueTuning
+    {
+        /// <summary>Ücret, istasyondaki normal onarım ücretinin bu katıdır.</summary>
+        public int PriceFactor;
+
+        public float ApproachSeconds;
+        public float RepairSeconds;
+        public float LeaveSeconds;
+
+        /// <summary>Geminin geride belirdiği uzaklık (m).</summary>
+        public float StartDistance;
+
+        /// <summary>Geminin önde kaybolduğu uzaklık (m).</summary>
+        public float ExitDistance;
+
+        /// <summary>Oyunun değerleri. O(1).</summary>
+        public static HullRescueTuning Default => new HullRescueTuning
+        {
+            PriceFactor = 2,
+            ApproachSeconds = 4f,
+            RepairSeconds = 4f,
+            LeaveSeconds = 3f,
+            StartDistance = 42f,
+            ExitDistance = 55f,
+        };
+    }
+
+    /// <summary>
     /// Kırmızı sistem uyarılarının eşikleri ve süreleri; uyarı yazıları da bu sayılardan kurulur. <c>GameRules</c>
     /// asset'inden gelir. Katman: <c>Game.Simulation</c> (saf C#).
     /// </summary>

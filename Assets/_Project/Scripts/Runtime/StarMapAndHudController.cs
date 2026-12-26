@@ -51,6 +51,7 @@ namespace Game.Runtime
         private ReputationModel _reputationModel;
         private CreditWallet _wallet;
         private bool _isGameOver;
+        private GameOverCause _gameOverCause;
         private bool _isPaused;
         private string _statusNotice = string.Empty;
         // Varış yazıları baştan kurulur: [istasyon, açılan enkaz sayısı]
@@ -69,14 +70,12 @@ namespace Game.Runtime
         private WreckSchedule _wrecks;
         private StationScreenController _stationScreen;
         private Camera _camera;
-        private FuelRescue _rescue;
-        private FuelTankerView _tanker;
+        private RescueShips _rescues;
         private readonly MenuWindow _menuWindow = new MenuWindow();
         private PauseScreen _pauseScreen;
         private GameOverScreen _gameOverScreen;
         private VictoryScreen _victoryScreen;
         private LeaderboardScreen _leaderboardScreen;
-        private FuelOfferScreen _fuelOfferScreen;
         private VictoryRules _victory;
         private string _goalText = string.Empty;
         private float _lastCorridorDistance;
@@ -99,7 +98,7 @@ namespace Game.Runtime
         private HudTexts _hudTexts;
         private FlightHudScreen _flightHud;
         private SystemAlerts _systemAlerts;
-        private bool _destinationShown;
+        private int _shownStation;
         private const int StartStation = StationContracts.AlphaDock;
         private const string ExpeditionHint = "Rota keşfedilmemiş istasyonda bitiyor; önce oraya var, sonra devam et.";
         private const string DepartHint = "D / W ile yola çık.";
@@ -156,11 +155,11 @@ namespace Game.Runtime
         public float VoyageProgress => _voyage.Progress;
 
         /// <summary>Seferde, oyun sürerken ve üstte başka ekran yokken <c>true</c>. O(1), 0 GC.</summary>
-        public bool CanUseTimeCompass => !_isGameOver && _voyage.IsActive && !_rescue.IsActive
+        public bool CanUseTimeCompass => !_isGameOver && _voyage.IsActive && !_rescues.IsActive
             && _screenStack.TryPeek(out GameScreen top) && top == GameScreen.FlightHud;
 
-        /// <summary>Tanker sorulurken, yaklaşırken veya doldururken <c>true</c>; o sürede geri sarma kaydı tutulmaz. O(1).</summary>
-        public bool IsWaitingForTanker => _rescue.HoldsShip;
+        /// <summary>Yardım gemisi (yakıt veya kokpit) sorulurken, yaklaşırken veya çalışırken <c>true</c>; o sürede geri sarma kaydı tutulmaz. O(1).</summary>
+        public bool IsWaitingForTanker => _rescues.HoldsShip;
 
         /// <summary>Üst HUD'da 3 saniyelik uyarı gösterir. O(1), 0 GC.</summary>
         public void ShowWarning(string message) => Warn(message);
@@ -218,13 +217,11 @@ namespace Game.Runtime
             RefreshGoalText();
             _wrecks = new WreckSchedule((uint)System.Environment.TickCount * 0x85EBCA6Bu, rules.Wreck);
             _camera = Camera.main;
-            _rescue = new FuelRescue(rules.TankerPrice, rules.TankerFillRatio, rules.Tanker);
+            _rescues = new RescueShips(rules, _menuWindow, _wallet, shipController, chainController, defenseController);
             _pauseScreen = new PauseScreen(_menuWindow);
             _gameOverScreen = new GameOverScreen(_menuWindow);
             _victoryScreen = new VictoryScreen(_menuWindow);
             _leaderboardScreen = new LeaderboardScreen(_menuWindow);
-            _fuelOfferScreen = new FuelOfferScreen(_menuWindow, rules.TankerPrice);
-            _tanker = new GameObject("FuelTanker").AddComponent<FuelTankerView>();
             _isGameOver = false;
             _wasDocked = true;
             _station = new GameObject("StationBackdrop").AddComponent<StationBackdrop>();
@@ -297,7 +294,7 @@ namespace Game.Runtime
             }
 
             SetStationPresence(true);
-            BuildTanker();
+            _rescues.Build(_stationScreen);
         }
 
         private void OnDisable()
@@ -504,7 +501,7 @@ namespace Game.Runtime
 
         private void LateUpdate()
         {
-            ApplyPause(IsPauseMenuOpen() || IsFuelOfferOpen());
+            ApplyPause(IsPauseMenuOpen() || IsRescueOfferOpen());
             UpdateRouteMap();
         }
 
@@ -548,7 +545,7 @@ namespace Game.Runtime
                 return;
             }
 
-            bool inFlight = !_isGameOver && !_routePlan.IsDocked && !_timeCompass.IsRewinding && !IsFuelOfferOpen();
+            bool inFlight = !_isGameOver && !_routePlan.IsDocked && !_timeCompass.IsRewinding && !IsRescueOfferOpen();
             float speed = shipController != null ? shipController.CurrentState.Speed : 0f;
             float maxSpeed = shipController != null && shipController.Simulation != null
                 ? Mathf.Max(1f, shipController.EstimateCruiseSpeed() * 1.25f)
@@ -556,7 +553,8 @@ namespace Game.Runtime
             _audio.UpdateEngine(inFlight, speed, maxSpeed, _isPaused);
 
             ShipChain chain = chainController != null ? chainController.Chain : null;
-            bool repairing = !_isGameOver && !_timeCompass.IsRewinding && chain != null && chain.IsRepairing;
+            bool repairing = !_isGameOver && !_timeCompass.IsRewinding && chain != null
+                && (chain.IsRepairing || _rescues.IsRepairing);
             _audio.UpdateRepairLoop(repairing, _isPaused);
 
             bool towing = inFlight && chain != null
@@ -573,12 +571,8 @@ namespace Game.Runtime
                 : 0f;
             _audio.UpdateRaiderEngineLoop(inFlight, raiderVolume, _isPaused);
 
-            bool tankerMoving = !_isGameOver && !_routePlan.IsDocked && !_timeCompass.IsRewinding
-                && (_rescue.Phase == FuelRescuePhase.Approaching || _rescue.Phase == FuelRescuePhase.Leaving);
-            float tankerProximity = tankerMoving
-                ? _rescue.Proximity
-                : 0f;
-            _audio.UpdateTankerEngineLoop(tankerMoving, tankerProximity, _isPaused);
+            float rescueVolume = !_isGameOver && !_routePlan.IsDocked && !_timeCompass.IsRewinding ? _rescues.EngineVolume : 0f;
+            _audio.UpdateTankerEngineLoop(rescueVolume > 0f, rescueVolume, _isPaused);
         }
 
         private void Update()
@@ -593,7 +587,7 @@ namespace Game.Runtime
             }
 
             AdvanceVoyage();
-            TickFuelRescue();
+            TickRescues();
             TickSystemAlerts();
 
             if (_isGameOver)
@@ -640,8 +634,8 @@ namespace Game.Runtime
                 return;
             }
 
-            // Yakıt sorusuna yalnızca düğmelerle cevap verilir
-            if (IsFuelOfferOpen())
+            // Yardım sorusuna yalnızca düğmelerle cevap verilir
+            if (IsRescueOfferOpen())
             {
                 return;
             }
@@ -716,7 +710,7 @@ namespace Game.Runtime
 
             if (_isGameOver)
             {
-                HandleMenuAction(_gameOverScreen.Draw());
+                HandleMenuAction(_gameOverScreen.Draw(_gameOverCause));
                 return;
             }
 
@@ -734,7 +728,7 @@ namespace Game.Runtime
             }
             else if (current == GameScreen.FuelRescue)
             {
-                HandleMenuAction(_fuelOfferScreen.Draw(_wallet.CanAfford(_rescue.Price)));
+                HandleMenuAction(_rescues.Draw());
             }
         }
 
@@ -766,7 +760,7 @@ namespace Game.Runtime
             }
 
             _advisor.ResetFuelWarning();
-            _destinationShown = false;
+            _rescues.BeginLeg(StationServices.RepairPrice(_reputationModel, _stationScreen != null ? _stationScreen.Prices : null));
 
             _history.Clear();
             CloseStarMapIfOpen();
@@ -779,7 +773,7 @@ namespace Game.Runtime
 
             _wrecks.BeginLeg(rules.WreckChance(firstLeg.Kind == RouteEdgeKind.Shortcut), firstLeg.Distance);
             _wasDocked = false;
-            _statusNotice = "Sefer başladı.";
+            _statusNotice = "Sefer başladı. Vazgeçersen A ile istasyona geri dön.";
         }
 
         private void AdvanceVoyage()
@@ -793,28 +787,16 @@ namespace Game.Runtime
             float delta = distance - _lastCorridorDistance;
             _lastCorridorDistance = distance;
 
+            if (_voyage.TryReturn(delta))
+            {
+                DockAt(_voyage.OriginNodeId, opened: false);
+                return;
+            }
+
             if (_voyage.Advance(delta))
             {
-                _history.Clear();
                 // İstasyon, yük teslim edilmeden önce açılır
-                bool opened = _tracks.Arrive(_voyage.DestinationNodeId);
-                SetStationPresence(true);
-                int inspected = RevealWrecks();
-                _statusNotice = (opened ? _openedTexts : _arrivalTexts)[_voyage.DestinationNodeId, Mathf.Clamp(inspected, 0, ShipChain.MaxChainLength)];
-                if (chainController != null && chainController.Chain != null)
-                {
-                    int pay = TripEconomy.Deliver(
-                        chainController.Chain, _wallet, _reputationModel, _voyage.DestinationNodeId, Economy);
-                    if (pay > 0)
-                    {
-                        _audio?.Play(SfxKind.Money);
-                        _deliveryNotice = _statusNotice;
-                        _deliveryNoticePay = pay;
-                        Telegraph(SignalPriority.Trade, TelegraphKind.Delivery, pay, _voyage.DestinationNodeId);
-                        RecordDelivery(_voyage.DestinationNodeId, pay);
-                    }
-                }
-
+                DockAt(_voyage.DestinationNodeId, _tracks.Arrive(_voyage.DestinationNodeId));
                 return;
             }
 
@@ -827,6 +809,30 @@ namespace Game.Runtime
             SpawnWreckIfDue();
 
             _voyageText = HudTexts.Pick(_voyageTexts[_voyage.DestinationNodeId], Mathf.CeilToInt(_voyage.Remaining));
+        }
+
+        /// <summary>İstasyona yanaşır: enkazları açar, buraya gelen yükü teslim eder. Varışta ve geri dönüşte aynıdır. O(n).</summary>
+        /// <param name="station">Yanaşılan istasyon.</param>
+        /// <param name="opened">İstasyon bu varışla ilk kez mi açıldı.</param>
+        private void DockAt(int station, bool opened)
+        {
+            _history.Clear();
+            SetStationPresence(true);
+            int inspected = RevealWrecks();
+            _statusNotice = (opened ? _openedTexts : _arrivalTexts)[station, Mathf.Clamp(inspected, 0, ShipChain.MaxChainLength)];
+            if (chainController != null && chainController.Chain != null)
+            {
+                int pay = TripEconomy.Deliver(
+                    chainController.Chain, _wallet, _reputationModel, station, Economy);
+                if (pay > 0)
+                {
+                    _audio?.Play(SfxKind.Money);
+                    _deliveryNotice = _statusNotice;
+                    _deliveryNoticePay = pay;
+                    Telegraph(SignalPriority.Trade, TelegraphKind.Delivery, pay, station);
+                    RecordDelivery(station, pay);
+                }
+            }
         }
 
         /// <summary>Etabın enkazını, yaklaşınca yan şeride bırakır ve telgrafla haber verir. Bırakma anı dışında O(1), 0 GC.</summary>
@@ -887,22 +893,23 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>Kalkış istasyonunu geride bırakır, varışı uzaktan gösterir, bekleyen yağmuru başlatır.</summary>
+        /// <summary>Yakındaki istasyonu (hedef veya geri dönülen kalkış) gösterir, bekleyen yağmuru ve baskını başlatır.</summary>
         private void UpdateLegScenery()
         {
             const float ViewRange = 60f;
 
-            if (!_destinationShown)
+            int nearby = _voyage.NearbyStation(ViewRange);
+            if (nearby != _shownStation)
             {
-                if (_voyage.Remaining <= ViewRange && shipController != null)
-                {
-                    Vector3 ahead = shipController.transform.position + (Vector3.right * _voyage.Remaining);
-                    _station.Show(ahead, _voyage.DestinationNodeId);
-                    _destinationShown = true;
-                }
-                else if (_voyage.Progress > ViewRange)
+                _shownStation = nearby;
+                if (nearby == 0)
                 {
                     _station.Hide();
+                }
+                else if (shipController != null)
+                {
+                    float ahead = nearby == _voyage.DestinationNodeId ? _voyage.Remaining : -_voyage.Progress;
+                    _station.Show(shipController.transform.position + (Vector3.right * ahead), nearby);
                 }
             }
 
@@ -929,7 +936,8 @@ namespace Game.Runtime
             {
                 _timeCompass.RenewAtStation();
                 Vector3 shipPosition = shipController != null ? shipController.transform.position : Vector3.zero;
-                _station.Show(shipPosition, _routePlan.StartNodeId);
+                _shownStation = _routePlan.StartNodeId;
+                _station.Show(shipPosition, _shownStation);
             }
             else
             {
@@ -1061,7 +1069,7 @@ namespace Game.Runtime
                 Alerts = _systemAlerts,
                 Warning = _topWarningTimer > 0f ? _topWarningMessage : null,
                 Voyage = _voyageText,
-                Tanker = _rescue.IsActive && _rescue.Phase != FuelRescuePhase.Offer ? TankerPhaseText(_rescue.Phase) : null,
+                Tanker = _rescues.PhaseText,
                 Footer = _hudTexts.Footer(StatusNotice(), chainController != null ? chainController.LastRepairMessage : null),
                 Camera = shipController != null ? _camera : null,
                 FlightPlaneY = shipController != null ? shipController.FlightPlaneY : 0f,
@@ -1445,99 +1453,41 @@ namespace Game.Runtime
             return result;
         }
 
-        private bool IsFuelOfferOpen() => !_isGameOver && _rescue.Phase == FuelRescuePhase.Offer;
+        private bool IsRescueOfferOpen() => !_isGameOver && _rescues.IsOfferOpen;
 
-        /// <summary>Tanker modelini sahne başında bir kez kurar; yakıt vagonu modeli istasyonda satılan vagondan gelir.</summary>
-        private void BuildTanker()
+        /// <summary>Yakıt veya kokpit canı bitince soruyu açar; çağrılan gemi işini bitirince haber verir. O(1), 0 GC.</summary>
+        private void TickRescues()
         {
-            ModuleDefinition wagon = _stationScreen != null ? _stationScreen.FindPurchasable(ModuleKind.FuelCryo) : null;
-            if (wagon == null || wagon.Prefab == null)
-            {
-                Debug.LogWarning("[StarMapAndHudController] Tanker için yakıt vagonu modeli bulunamadı.", this);
-            }
-
-            _tanker.Build(
-                shipController != null ? shipController.transform : null,
-                wagon != null ? wagon.Prefab : null,
-                wagon != null ? wagon.ToSpec(0).Spacing : 0f);
-        }
-
-        /// <summary>Yakıt bitince teklifi açar; çağrılan tankeri ilerletir, depoyu doldurur ve bitince uğurlar. O(1), 0 GC.</summary>
-        private void TickFuelRescue()
-        {
-            if (_isGameOver || shipController == null || shipController.Simulation == null)
+            if (_isGameOver)
             {
                 return;
             }
 
-            if (_rescue.TryOffer(GameOverRules.IsStranded(_routePlan.IsDocked, shipController.CurrentState.Fuel)))
+            switch (_rescues.Tick(Time.deltaTime, _routePlan.IsDocked))
             {
-                CloseStarMapIfOpen();
-                _screenStack.Push(GameScreen.FuelRescue);
-                return;
-            }
-
-            if (!_rescue.IsActive || _rescue.Phase == FuelRescuePhase.Offer)
-            {
-                return;
-            }
-
-            bool wasHeld = _rescue.HoldsShip;
-            float fuel = _rescue.Step(Time.deltaTime, shipController.CurrentState.MaxFuel);
-            if (fuel > 0f)
-            {
-                shipController.Simulation.Refuel(fuel);
-            }
-
-            _tanker.SetOffset(_rescue.TankerOffset);
-            if (wasHeld && !_rescue.HoldsShip)
-            {
-                shipController.SetHeld(false);
-                _statusNotice = "Depo doldu, sefer devam ediyor.";
-            }
-
-            if (!_rescue.IsActive)
-            {
-                _tanker.Hide();
-                if (defenseController != null)
-                {
-                    defenseController.SetSheltered(false);
-                }
+                case RescueEvent.Offered:
+                    CloseStarMapIfOpen();
+                    _screenStack.Push(GameScreen.FuelRescue);
+                    break;
+                case RescueEvent.FuelDone:
+                    _statusNotice = "Depo doldu, sefer devam ediyor.";
+                    break;
+                case RescueEvent.HullDone:
+                    _statusNotice = "Kokpit onarıldı, sefer devam ediyor.";
+                    break;
             }
         }
 
-        /// <summary>Ücreti öder ve tankeri çağırır; kredi yetmezse panel açık kalır. O(n), 0 GC.</summary>
-        private void AcceptFuelOffer()
+        /// <summary>Yardım gemisini çağırır; geri sarma, parası ödenmiş yardımın öncesine dönemez. O(n), 0 GC.</summary>
+        private void AcceptRescue()
         {
-            if (!_rescue.TryAccept(_wallet))
+            if (_rescues.TryAccept(out string notice))
             {
-                return;
+                _screenStack.TryPop(out _);
+                _timeCompass.ForgetRecords();
+                _statusNotice = notice;
             }
-
-            _screenStack.TryPop(out _);
-            shipController.SetHeld(true);
-            _timeCompass.ForgetRecords();
-            if (defenseController != null)
-            {
-                defenseController.SetSheltered(true);
-            }
-
-            _tanker.Show(shipController.transform.position, shipController.transform.rotation, _rescue.TankerOffset);
-            _statusNotice = "Acil yakıt tankeri yolda.";
         }
-
-        private void DeclineFuelOffer()
-        {
-            _rescue.Decline();
-            TriggerGameOver();
-        }
-
-        private static string TankerPhaseText(FuelRescuePhase phase) => phase switch
-        {
-            FuelRescuePhase.Approaching => "YAKIT TANKERİ YOLDA",
-            FuelRescuePhase.Refueling => "DEPO DOLDURULUYOR",
-            _ => "TANKER AYRILIYOR",
-        };
 
         private bool IsVictoryOpen() => _screenStack.TryPeek(out GameScreen top) && top == GameScreen.Victory;
 
@@ -1598,11 +1548,11 @@ namespace Game.Runtime
                 case MenuAction.Quit:
                     QuitGame();
                     break;
-                case MenuAction.AcceptFuel:
-                    AcceptFuelOffer();
+                case MenuAction.AcceptRescue:
+                    AcceptRescue();
                     break;
-                case MenuAction.DeclineFuel:
-                    DeclineFuelOffer();
+                case MenuAction.DeclineRescue:
+                    TriggerGameOver(_rescues.Decline());
                     break;
             }
         }
@@ -1621,9 +1571,10 @@ namespace Game.Runtime
             }
         }
 
-        private void TriggerGameOver()
+        private void TriggerGameOver(GameOverCause cause)
         {
             _isGameOver = true;
+            _gameOverCause = cause;
             CloseStarMapIfOpen();
             if (shipController != null)
             {

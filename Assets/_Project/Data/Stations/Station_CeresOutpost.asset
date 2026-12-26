@@ -16,7 +16,7 @@ MonoBehaviour:
   stationName: Ceres Outpost
   mapPosition: {x: -5.5, y: 6}
   hasDerelictSignal: 0
-  fuelPricePerUnit: 2
+  fuelPricePerUnit: 1
   repairPricePerModule: 40
   contracts:
   - cargo: {fileID: 11400000, guid: c3000004c8a34d6e9a1f5c2b8e0d4c04, type: 2}

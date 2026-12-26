@@ -29,10 +29,14 @@ namespace Game.Runtime
 
         [Header("Acil Yakıt Tankeri")]
         [Tooltip("Seferde yakıt bitince çağrılan tankerin ücreti (kr).")]
-        [SerializeField, Min(0)] private int tankerPrice = 500;
+        [SerializeField, Min(0)] private int tankerPrice = 250;
         [Tooltip("Tankerin doldurduğu depo oranı; 1 = tam depo.")]
         [SerializeField, Range(0.05f, 1f)] private float tankerFillRatio = 1f;
         [SerializeField] private TankerTuning tanker = TankerTuning.Default;
+
+        [Header("Acil Yardım Gemisi (kokpit canı bitince)")]
+        [Tooltip("Ücret, kalkılan istasyondaki onarım ücretinin Price Factor katıdır.")]
+        [SerializeField] private HullRescueTuning hullRescue = HullRescueTuning.Default;
 
         [Header("Vagonlar ve Tamir")]
         [Tooltip("En fazla vagon (kokpit dahil) 12'yi aşamaz: ekranlar 12 vagona göre kuruludur.")]
@@ -93,6 +97,7 @@ namespace Game.Runtime
         public float StormRouteCostFactor => stormRouteCostFactor;
         public float VipRewardFactor => vipRewardFactor;
         public TankerTuning Tanker => tanker;
+        public HullRescueTuning HullRescue => hullRescue;
         public WagonTuning Wagons => wagons;
         public float RepairSeconds => repairSeconds;
         public WreckTuning Wreck => wreck;

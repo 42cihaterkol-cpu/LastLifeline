@@ -113,7 +113,7 @@ namespace Game.Runtime
             CanRepair = repair.CanBuy;
             RepairLabel = !repair.IsNeeded ? "Onarım Gerekmiyor"
                 : repair.IsPartial ? "Onar " + affordable + "/" + broken + "  " + repair.Cost + " kr"
-                : "Tümünü Onar  " + repair.Cost + " kr";
+                : (broken == 1 && chain.NeedsStationRepair(chain.Hull) ? "Kokpiti Onar  " : "Tümünü Onar  ") + repair.Cost + " kr";
         }
 
         /// <param name="chain">Tren; yoksa liste boşalır.</param>

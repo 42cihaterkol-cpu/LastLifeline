@@ -1,5 +1,7 @@
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine.TestTools.Constraints; // AllocatingGCMemory() extension metodu için
+using Game.Runtime;
 using Game.Simulation;
 using Is = NUnit.Framework.Is; // Unity'nin Constraints.Is sınıfıyla isim çakışmasını önler
 
@@ -13,7 +15,7 @@ namespace Game.Tests.EditMode
     {
         private const float StormFactor = 8f;
 
-        // 100 birimlik etap: 10 sn, 10 yakıt, 20 kr
+        // 100 birimlik etap: 10 sn, 10 yakıt, 10 kr
         private static readonly RouteCostModel Costs = new RouteCostModel(0.1f, 0f, 1f, 100f);
 
         private RoutePlan _plan;
@@ -86,7 +88,7 @@ namespace Game.Tests.EditMode
             Assert.That(_advisor.IsShown, Is.True);
             Assert.That(_advisor.Rank, Is.EqualTo(0));
             Assert.That(_advisor.Suggestion.Income, Is.GreaterThan(0f));
-            Assert.That(_advisor.Suggestion.FuelCost, Is.EqualTo(20f).Within(0.01f));
+            Assert.That(_advisor.Suggestion.FuelCost, Is.EqualTo(10f).Within(0.01f));
         }
 
         [Test]
@@ -237,8 +239,8 @@ namespace Game.Tests.EditMode
         [Test]
         public void Storm_WhenGoingAroundLosesMoney_SuggestsTheStormyLine_AndStormStays()
         {
-            // 1 -> 2 doğrudan 20 kr yakıt; dolaşmak en az 50 kr
-            AddLoad(destination: 2, value: 30f);
+            // 1 -> 2 doğrudan 10 kr yakıt; dolaşmak en az 25 kr
+            AddLoad(destination: 2, value: 15f);
             _advisor.SetStorm(1, 2);
 
             Assert.That(Suggest(), Is.EqualTo(RouteAdviceResult.Shown));
@@ -280,6 +282,32 @@ namespace Game.Tests.EditMode
         public void CheckFuel_NamesTheWorstProblem(float longest, float first, float total, RouteFuelVerdict expected)
         {
             Assert.That(RouteAdvisor.CheckFuel(longest, first, total, tank: 60f, capacity: 100f), Is.EqualTo(expected));
+        }
+
+        [TestCase("AlphaDock")]
+        [TestCase("CeresOutpost")]
+        [TestCase("HeliosBioLab")]
+        [TestCase("KeplerRefinery")]
+        [TestCase("VegaColony")]
+        [TestCase("TitanRelay")]
+        public void SuggestionFuelCost_EqualsTheStationsPumpPrice(string station)
+        {
+            StationDefinition asset = AssetDatabase.LoadAssetAtPath<StationDefinition>(
+                "Assets/_Project/Data/Stations/Station_" + station + ".asset");
+            Assert.That(asset != null, Is.True, station + " bulunamadı");
+            Assert.That(asset.FuelPricePerUnit, Is.EqualTo(1));
+
+            // Öneri 100 birimlik tek etap: 10 yakıt
+            AddLoad(destination: 2, value: 500f);
+            RouteCostModel costs = RouteAdvisor.BuildCosts(10f, 10f, 20f, 100f, asset.FuelPricePerUnit);
+            Assert.That(_advisor.Suggest(_chain, _reputation, in costs), Is.EqualTo(RouteAdviceResult.Shown));
+
+            // Aynı 10 yakıtın istasyondaki bedeli
+            var flight = new ShipFlightSimulation(
+                ShipFlightSpec.Default, new ShipFlightState(FlightVector2.Zero, FlightVector2.Zero, 0f, 0f, fuel: 90f, maxFuel: 100f));
+            var prices = new StationPrices(new int[StationPrices.KindCount], asset.FuelPricePerUnit, 40);
+            Assert.That(_advisor.Suggestion.FuelCost,
+                Is.EqualTo((float)StationServices.GetRefuelCost(flight, _reputation, prices)).Within(0.01f));
         }
 
         [Test]

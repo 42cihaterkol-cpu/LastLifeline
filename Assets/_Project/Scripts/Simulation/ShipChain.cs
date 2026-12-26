@@ -1727,12 +1727,21 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// İstasyonda tek bir bağlı arızalı (<see cref="ModuleHealthStage.Malfunctioning"/>) vagonu
+        /// İstasyonda onarım gerekiyor mu: vagon arızalıysa, kokpit ise en ufak hasarda bile. Kokpit canı bitse de
+        /// onarılabilir. O(1), 0 GC.
+        /// </summary>
+        public bool NeedsStationRepair(DLNode<ShipModuleState> node)
+            => node != null && (ReferenceEquals(node, _attached.Head)
+                ? node.Value.Integrity < node.Value.MaxIntegrity - 0.0001f
+                : node.Value.HealthStage == ModuleHealthStage.Malfunctioning);
+
+        /// <summary>
+        /// Onarım gereken (<see cref="NeedsStationRepair"/>) tek bir bağlı vagonu veya kokpiti
         /// yedek parça harcamadan tam bütünlüğüne (<c>MaxIntegrity</c>) onarır. O(n), 0 GC.
         /// </summary>
         public bool RepairModuleFull(DLNode<ShipModuleState> node)
         {
-            if (node == null || node.Value.HealthStage != ModuleHealthStage.Malfunctioning)
+            if (!NeedsStationRepair(node))
             {
                 return false;
             }

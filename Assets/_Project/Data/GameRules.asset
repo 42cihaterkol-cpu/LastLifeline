@@ -18,11 +18,18 @@ MonoBehaviour:
   goalEarnings: 5000
   unitsPerMapUnit: 22
   shortcutHazard: 2.3
-  tankerPrice: 500
+  tankerPrice: 250
   tankerFillRatio: 1
   tanker:
     ApproachSeconds: 4
     RefuelSeconds: 2
+    LeaveSeconds: 3
+    StartDistance: 42
+    ExitDistance: 55
+  hullRescue:
+    PriceFactor: 2
+    ApproachSeconds: 4
+    RepairSeconds: 4
     LeaveSeconds: 3
     StartDistance: 42
     ExitDistance: 55

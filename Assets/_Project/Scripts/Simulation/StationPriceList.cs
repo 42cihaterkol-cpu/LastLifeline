@@ -19,7 +19,7 @@ namespace Game.Simulation
         public const int FuelCryoBaseValue = 300;
         public const int ThrusterBaseValue = 400;
 
-        public const int BaseFuelPricePerUnit = 2;
+        public const int BaseFuelPricePerUnit = 1;
         public const int BaseRepairPricePerModule = 40;
 
         /// <summary>Yukarı yuvarlamada <c>float</c> çarpan hatasını (ör. 1.2f) yutan pay.</summary>

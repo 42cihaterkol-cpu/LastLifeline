@@ -1,4 +1,5 @@
 using UnityEngine;
+using Game.Simulation;
 using static Game.Runtime.UiPainter;
 
 namespace Game.Runtime
@@ -17,12 +18,13 @@ namespace Game.Runtime
             _window = window;
         }
 
-        public MenuAction Draw()
+        /// <param name="cause">Oyunun neden bittiği.</param>
+        public MenuAction Draw(GameOverCause cause)
         {
             MenuAction action = MenuAction.None;
-            Rect content = _window.Begin("OYUN BİTTİ", "Yakıt tükendi", Warning, Height);
+            Rect content = _window.Begin("OYUN BİTTİ", StatusOf(cause), Warning, Height);
 
-            Text(new Rect(content.x, content.y + 108f, content.width, 30f), "Mekik uzayda yakıtsız kaldı.", _window.BodyStyle, OffWhite);
+            Text(new Rect(content.x, content.y + 108f, content.width, 30f), DetailOf(cause), _window.BodyStyle, OffWhite);
             if (_window.Button(content, 168f, "Tekrar Oyna", true, Turquoise))
             {
                 action = MenuAction.Restart;
@@ -37,5 +39,12 @@ namespace Game.Runtime
             _window.End();
             return action;
         }
+
+        /// <summary>Başlığın yanındaki kısa neden.</summary>
+        public static string StatusOf(GameOverCause cause) => cause == GameOverCause.HullLost ? "Kokpit parçalandı" : "Yakıt tükendi";
+
+        /// <summary>Nedeni anlatan cümle.</summary>
+        public static string DetailOf(GameOverCause cause)
+            => cause == GameOverCause.HullLost ? "Mekik uzayda patladı." : "Mekik uzayda yakıtsız kaldı.";
     }
 }

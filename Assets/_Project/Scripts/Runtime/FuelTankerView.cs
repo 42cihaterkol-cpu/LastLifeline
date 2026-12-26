@@ -3,17 +3,20 @@ using UnityEngine;
 namespace Game.Runtime
 {
     /// <summary>
-    /// Acil yakıt tankerinin görüntüsü: oyuncunun lokomotif modeli ve arkasında tek yakıt vagonu. Yalnızca görseldir;
-    /// zamanı ve yakıtı <c>Game.Simulation.FuelRescue</c> yönetir. Katman: <c>Game.Runtime</c>.
+    /// Yardım gemisinin görüntüsü: oyuncunun lokomotif modeli ve arkasında tek vagon (yakıt tankerinde yakıt, acil yardım
+    /// gemisinde yük vagonu). Yalnızca görseldir; <see cref="RescueShips"/> taşır. Katman: <c>Game.Runtime</c>.
     /// <para>Model sahne başında bir kez kurulur (O(parça)); gösterme, taşıma ve gizleme O(1), 0 GC.</para>
     /// </summary>
     public sealed class FuelTankerView : MonoBehaviour
     {
         // Yan şerit: korsanların yanaştığı mesafeyle aynı
-        private const float LaneOffset = 4.5f;
+        public const float LaneOffset = 4.5f;
 
         private Transform _cachedTransform;
         private Vector3 _anchor;
+
+        /// <summary>Vagonun en üst noktası (yerel Y); vagon yoksa 0.</summary>
+        public float WagonTop { get; private set; }
 
         /// <summary>
         /// Modelleri betiksiz kopyalar (mesh ve malzemeler paylaşılır) ve gizler. <paramref name="wagon"/> boşsa yalnızca
@@ -30,6 +33,7 @@ namespace Game.Runtime
             if (wagon != null)
             {
                 CopyVisual(wagon.transform, _cachedTransform, new Vector3(0f, 0f, -spacing), Quaternion.identity);
+                WagonTop = MeasureTop(_cachedTransform.GetChild(_cachedTransform.childCount - 1));
             }
 
             gameObject.SetActive(false);
@@ -51,6 +55,24 @@ namespace Game.Runtime
         }
 
         public void Hide() => gameObject.SetActive(false);
+
+        /// <summary>Kopyalanan parçaların en üst noktası; kapalı nesnede de doğru olsun diye mesh'ten ölçülür. O(parça).</summary>
+        private float MeasureTop(Transform wagon)
+        {
+            float top = 0f;
+            foreach (MeshFilter filter in wagon.GetComponentsInChildren<MeshFilter>(true))
+            {
+                Bounds bounds = filter.sharedMesh.bounds;
+                for (int corner = 0; corner < 8; corner++)
+                {
+                    var sign = new Vector3((corner & 1) == 0 ? -1f : 1f, (corner & 2) == 0 ? -1f : 1f, (corner & 4) == 0 ? -1f : 1f);
+                    Vector3 point = filter.transform.TransformPoint(bounds.center + Vector3.Scale(bounds.extents, sign));
+                    top = Mathf.Max(top, _cachedTransform.InverseTransformPoint(point).y);
+                }
+            }
+
+            return top;
+        }
 
         private static void CopyVisual(Transform source, Transform parent, Vector3 position, Quaternion rotation)
         {

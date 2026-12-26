@@ -938,6 +938,15 @@ namespace Game.Runtime
             }
         }
 
+        /// <summary>Verilen noktada havuzdan bir patlama kıvılcımı çıkarır. O(1), 0 GC.</summary>
+        public void SpawnExplosion(Vector3 center)
+        {
+            if (poolManager != null)
+            {
+                SpawnPooledShatterBurst(center);
+            }
+        }
+
         private void SpawnPooledShatterBurst(Vector3 center)
         {
             const float sparkSpeed = 11f;

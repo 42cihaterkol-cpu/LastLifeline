@@ -284,8 +284,12 @@ namespace Game.Simulation
             return affordable < missing ? StationServiceStatus.Partial : StationServiceStatus.Success;
         }
 
+        /// <summary>İstasyonda bir vagonu veya kokpiti onarmanın ücreti (kr). O(1), 0 GC.</summary>
+        public static int RepairPrice(ReputationModel reputation, StationPrices prices = null)
+            => StationPriceList.ScalePrice((prices ?? StationPrices.Default).RepairPricePerModule, reputation.PriceMultiplier);
+
         /// <summary>
-        /// İstasyonda sarı arızalı (<see cref="ModuleHealthStage.Malfunctioning"/>) bağlı vagonları
+        /// İstasyonda hasarlı kokpiti ve sarı arızalı (<see cref="ModuleHealthStage.Malfunctioning"/>) bağlı vagonları
         /// baştan sona (<c>Head → Tail</c>) sırayla, her biri <c>ceil(onarım fiyatı * PriceMultiplier)</c> bedelle
         /// bakiye yettiği kadar onarır. O(n), 0 GC.
         /// </summary>
@@ -321,14 +325,12 @@ namespace Game.Simulation
                 return StationServiceStatus.NotDocked;
             }
 
-            int costPerModule = StationPriceList.ScalePrice(
-                (prices ?? StationPrices.Default).RepairPricePerModule,
-                reputation.PriceMultiplier);
+            int costPerModule = RepairPrice(reputation, prices);
 
             int totalMalfunctioning = 0;
             for (DLNode<ShipModuleState> node = chain.Attached.Head; node != null; node = node.Next)
             {
-                if (node.Value.HealthStage != ModuleHealthStage.Malfunctioning)
+                if (!chain.NeedsStationRepair(node))
                 {
                     continue;
                 }
@@ -594,21 +596,21 @@ namespace Game.Simulation
         }
 
         /// <summary>Onarım düğmesi: vagonlar tek tek onarılır, kredi kaçına yetiyorsa o kadarı ödenir. O(n), 0 GC.</summary>
-        /// <param name="broken">Arızalı vagon sayısı.</param>
-        /// <param name="affordable">Kredinin yettiği arızalı vagon sayısı.</param>
+        /// <param name="broken">Onarım gereken vagon sayısı, kokpit dahil.</param>
+        /// <param name="affordable">Bunlardan kredinin yettiği.</param>
         public static ServiceQuote QuoteRepair(
             ShipChain chain, int credits, ReputationModel reputation, out int broken, out int affordable, StationPrices prices = null)
         {
             broken = 0;
             for (DLNode<ShipModuleState> node = chain.Attached.Head; node != null; node = node.Next)
             {
-                if (node.Value.HealthStage == ModuleHealthStage.Malfunctioning)
+                if (chain.NeedsStationRepair(node))
                 {
                     broken++;
                 }
             }
 
-            int each = StationPriceList.ScalePrice((prices ?? StationPrices.Default).RepairPricePerModule, reputation.PriceMultiplier);
+            int each = RepairPrice(reputation, prices);
             affordable = each > 0 ? Math.Min(broken, credits / each) : broken;
             bool partial = affordable > 0 && affordable < broken;
             return new ServiceQuote(broken > 0, affordable > 0, partial, (partial ? affordable : broken) * each);
