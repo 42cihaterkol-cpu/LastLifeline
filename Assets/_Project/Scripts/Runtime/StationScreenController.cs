@@ -17,33 +17,18 @@ namespace Game.Runtime
     /// </summary>
     public sealed class StationScreenController : MonoBehaviour
     {
-        private const int MaxPurchasableSlots = 8;
-        private const int BuyCardColumns = 3;
-        private const float BuyCardHeight = 100f;
-        private const float BuyCardGap = 8f;
         private const int MaxMarketOffers = StationMarket.MaxOffers;
         private const int VipOfferId = StationMarket.VipOfferId;
         private const string VipName = "VIP Vali";
         private const string VipCargoKey = "Cargo_PassengerDiplomats";
 
-        private const string LabelTacticalSort = "Taktiksel Diz";
-        private const string LabelReverse = "Ters Çevir";
         private const string LabelAutoLoad = "Otomatik Yükle";
         private const string LabelClose = "Kapat (T / ESC)";
-        private const string LabelBuyHeader = "VAGON SATIN AL";
-        private const string LabelNoWagons = "Kokpit dışında bağlı vagon yok.";
         private const string LabelNoOffers = "Pazarda teklif bulunmuyor.";
         private const string IdleMessage = "İşlem seçin.";
         private const string PromptSell = "Satmak için aynı düğmeye tekrar tıkla.";
         private const string PromptDrop = "Yükü burada bırakmak için aynı düğmeye tekrar tıkla.";
         private const string PromptScrap = "Hurdaya ayırmak için aynı düğmeye tekrar tıkla.";
-        private const float WagonRowHeight = 54f;
-        private const float AskWidth = 720f;
-        private const float AskHeight = 260f;
-        private const string LabelAskSell = "YİNE DE SAT";
-        private const string LabelAskScrap = "YİNE DE AYIR";
-        private const string LabelAskCancel = "VAZGEÇ";
-        private const float ConfirmSeconds = 4f;
         private const int ColumnCount = 8;
         private const float BuyColumnWidth = 0.10f;
         private const int MaxHeldCargo = 96;
@@ -67,9 +52,6 @@ namespace Game.Runtime
         private const string LabelRepairKitFull = "Dolu";
         private const string LabelRepairKitNoCredit = "Kredi yok";
 
-        // Satışı onaylatan düğme
-        private static readonly Color Danger = new Color(0.55f, 0.2f, 0.2f, 1f);
-
         private static readonly string[] ColumnTitles = { "Ad", "Teslim ücreti", "Hedef", "Kütle", "Oran", "Kriz", "Nadirlik", "Vagon" };
         private static readonly float[] ColumnWidths = { 0.2f, 0.12f, 0.13f, 0.055f, 0.055f, 0.12f, 0.095f, 0.125f };
 
@@ -84,32 +66,6 @@ namespace Game.Runtime
         [Tooltip("İş listeleri bu asset'lerden okunur (Data/Stations).")]
         [SerializeField] private StationDefinition[] stations;
 
-        private readonly DLNode<ShipModuleState>[] _wagonNodes = new DLNode<ShipModuleState>[ShipChain.MaxChainLength];
-        private readonly string[] _wagonNames = new string[ShipChain.MaxChainLength];
-        private readonly string[] _wagonHealth = new string[ShipChain.MaxChainLength];
-        private readonly string[] _wagonLoads = new string[ShipChain.MaxChainLength];
-        private readonly string[] _sellLabels = new string[ShipChain.MaxChainLength];
-        private readonly string[] _scrapLabels = new string[ShipChain.MaxChainLength];
-        private readonly string[] _sellConfirmLabels = new string[ShipChain.MaxChainLength];
-        private readonly string[] _scrapConfirmLabels = new string[ShipChain.MaxChainLength];
-        private readonly string[] _wagonTargets = new string[ShipChain.MaxChainLength];
-        private readonly string[] _dropLabels = new string[ShipChain.MaxChainLength];
-        private readonly string[] _dropConfirmLabels = new string[ShipChain.MaxChainLength];
-        private readonly bool[] _canSell = new bool[ShipChain.MaxChainLength];
-        private readonly bool[] _wagonDamaged = new bool[ShipChain.MaxChainLength];
-
-        private int _confirmModuleId = -1;
-        private bool _confirmScrap;
-        private bool _confirmDrop;
-        private float _confirmUntil;
-
-        // Yüklü vagonun satış / hurda sorusu; -1 = kapalı
-        private int _askModuleId = -1;
-        private bool _askScrap;
-        private string _askTitle = string.Empty;
-        private string _askText = string.Empty;
-        private GUIStyle _askStyle;
-
         private string _creditText = string.Empty;
         private string _fuelText = string.Empty;
         private string _capacityText = string.Empty;
@@ -120,12 +76,6 @@ namespace Game.Runtime
         private Texture2D _repairKitIcon;
         private readonly string[] _repairKitCardTexts = new string[ShipChain.MaxRepairKits + 1];
         private readonly string[] _repairKitStockTexts = new string[ShipChain.MaxRepairKits + 1];
-        private string _refuelLabel = string.Empty;
-        private string _ammoLabel = string.Empty;
-        private string _repairLabel = string.Empty;
-        private bool _canRefuel;
-        private bool _canRefillAmmo;
-        private bool _canRepair;
 
         private GUIStyle _titleStyle;
         private GUIStyle _cardValueStyle;
@@ -134,15 +84,6 @@ namespace Game.Runtime
         private GUIStyle _smallStyleCentered;
         private GUIStyle _buttonStyle;
         private GUIStyle _cardNoteStyle;
-        private int _wagonRowCount;
-
-        private readonly string[] _buyNames = new string[MaxPurchasableSlots];
-        private readonly string[] _buyPrices = new string[MaxPurchasableSlots];
-        private readonly string[] _buyCapacities = new string[MaxPurchasableSlots];
-        private readonly string[] _buyDescriptions = new string[MaxPurchasableSlots];
-        private readonly bool[] _canBuy = new bool[MaxPurchasableSlots];
-        private readonly ModuleDefinition[] _buyButtonDefs = new ModuleDefinition[MaxPurchasableSlots];
-        private int _buyButtonCount;
 
         private StationContractBook _contractBook;
         private StationMarket _market;
@@ -184,12 +125,15 @@ namespace Game.Runtime
         private StationTab _activeTab;
         private readonly DockMenuScreen _dockMenu = new DockMenuScreen();
         private readonly StationRail _rail = new StationRail();
+        private readonly WagonPanelTexts _wagonTexts = new WagonPanelTexts();
+        private readonly ConfirmTimer _confirm = new ConfirmTimer();
+        private readonly SellAskWindow _sellAsk = new SellAskWindow();
+        private WagonPanel _wagonPanel;
 
         private readonly StringBuilder _sb = new StringBuilder(160);
         private string _statusMessage = IdleMessage;
 
         private bool _cacheDirty = true;
-        private Vector2 _wagonScrollPos;
         private Vector2 _marketScrollPos;
         private int _lastCredits = -1;
         private int _lastRepInt = -1;
@@ -198,13 +142,6 @@ namespace Game.Runtime
         private int _lastAttachedCount = -1;
         private int _lastRepairKits = -1;
         private int _lastWagonStateHash;
-
-        /// <summary>Yük kaleminin ekrandaki adı ve ikonu.</summary>
-        private struct CargoLabel
-        {
-            public string Name;
-            public Texture2D Icon;
-        }
 
         /// <summary>Haritanın istasyonlarını bağlı asset'lerden kurar. HUD, <c>Awake</c> içinde bir kez çağırır. O(istasyon).</summary>
         public StarNode[] BuildMapNodes() => StationDefinition.BuildNodes(stations);
@@ -268,6 +205,8 @@ namespace Game.Runtime
             {
                 _silhouettes[i] = Resources.Load<Texture2D>("Hud/Silhouette_" + (ModuleKind)i);
             }
+
+            _wagonPanel = new WagonPanel(_wagonTexts, _confirm, _silhouettes);
 
             for (int i = 0; i < _repairKitCardTexts.Length; i++)
             {
@@ -374,7 +313,7 @@ namespace Game.Runtime
             if (!IsStationScreenVisible())
             {
                 ClearConfirm();
-                _askModuleId = -1;
+                _sellAsk.Close();
                 if (IsDockMenuVisible())
                 {
                     EnsureStyles();
@@ -389,7 +328,7 @@ namespace Game.Runtime
             RefreshCachedLabelsIfNeeded();
             RefreshMarketLabelsIfNeeded();
 
-            if (_confirmModuleId >= 0 && Time.unscaledTime > _confirmUntil)
+            if (_confirm.HasExpired(Time.unscaledTime))
             {
                 ClearConfirm();
             }
@@ -407,7 +346,7 @@ namespace Game.Runtime
             var panel = new Rect(StationRail.PanelLeft(screenWidth), (screenHeight - h) * 0.5f, w, h);
 
             // Satış / hurda sorusu açıkken alttaki hiçbir düğme tıklanamaz
-            bool asking = _askModuleId >= 0;
+            bool asking = _sellAsk.IsOpen;
             GUI.enabled = !asking;
 
             Panel(panel);
@@ -442,7 +381,7 @@ namespace Game.Runtime
             float footerY = panel.yMax - 62f;
             if (_activeTab == StationTab.Wagons)
             {
-                DrawMaintenancePanel(x, y, contentW, footerY - 8f);
+                HandleWagonAction(_wagonPanel.Draw(x, y, contentW, footerY - 8f, out int index), index);
             }
             else
             {
@@ -463,112 +402,92 @@ namespace Game.Runtime
             GUI.enabled = true;
             if (asking)
             {
-                DrawSellAsk(screenWidth, screenHeight, panel);
+                HandleSellAnswer(_sellAsk.Draw(screenWidth, screenHeight, panel));
             }
 
             GUI.matrix = oldMatrix;
             GUI.depth = oldDepth;
         }
 
-        /// <summary>Yüklü vagon satılmadan veya hurdaya ayrılmadan önceki soru; arkası karartılır. O(1), 0 GC.</summary>
-        private void DrawSellAsk(float screenWidth, float screenHeight, Rect panel)
+        /// <summary>Vagon panelinde basılan düğmenin işini yapar; panel çizildikten hemen sonra çağrılır.</summary>
+        /// <param name="action">Basılan düğme.</param>
+        /// <param name="index">Vagon satırı veya satın alma kartı.</param>
+        private void HandleWagonAction(WagonAction action, int index)
         {
-            Fill(new Rect(0f, 0f, screenWidth, screenHeight), new Color(0f, 0f, 0f, 0.6f));
-            var box = new Rect(panel.center.x - (AskWidth * 0.5f), panel.center.y - (AskHeight * 0.5f), AskWidth, AskHeight);
-            Fill(new Rect(box.x - 2f, box.y - 2f, box.width + 4f, box.height + 4f), Turquoise);
-            Fill(box, Navy);
-
-            float x = box.x + 28f;
-            float width = box.width - 56f;
-            Text(new Rect(x, box.y + 18f, width, 40f), _askTitle, _titleStyle, Turquoise);
-            Text(new Rect(x, box.y + 66f, width, 96f), _askText, _askStyle, OffWhite);
-
-            float buttonWidth = (width - 14f) * 0.5f;
-            float buttonY = box.yMax - 76f;
-            if (Button(new Rect(x, buttonY, buttonWidth, 52f), _askScrap ? LabelAskScrap : LabelAskSell, true, Danger))
+            switch (action)
             {
-                ShipChain chain = chainController != null ? chainController.Chain : null;
-                DLNode<ShipModuleState> node = chain != null ? FindWagon(chain, _askModuleId) : null;
-                _askModuleId = -1;
-                if (_askScrap)
-                {
-                    ExecuteScrap(node);
-                }
-                else
-                {
-                    ExecuteSell(node);
-                }
-            }
-            else if (Button(new Rect(x + buttonWidth + 14f, buttonY, buttonWidth, 52f), LabelAskCancel, true, Slate))
-            {
-                _askModuleId = -1;
+                case WagonAction.TacticalSort:
+                    ExecuteTacticalSort();
+                    break;
+                case WagonAction.Reverse:
+                    ExecuteReverse();
+                    break;
+                case WagonAction.Refuel:
+                    ExecuteRefuel();
+                    break;
+                case WagonAction.RefillAmmo:
+                    ExecuteRefillAmmo();
+                    break;
+                case WagonAction.RepairAll:
+                    ExecuteRepairAll();
+                    break;
+                case WagonAction.MoveForward:
+                case WagonAction.MoveBack:
+                    ExecuteMove(_wagonTexts.GetRow(index).Node, action == WagonAction.MoveForward);
+                    break;
+                case WagonAction.Sell:
+                case WagonAction.Scrap:
+                    PressTrade(in _wagonTexts.GetRow(index), action == WagonAction.Scrap);
+                    break;
+                case WagonAction.Buy:
+                    _confirm.Clear();
+                    ExecuteBuy(_wagonTexts.GetCard(index).Definition, index + 1);
+                    break;
             }
         }
 
-        /// <summary>Yükün adını yazıp satış veya hurda sorusunu açar. Yalnızca tıklamada çağrılır; O(k²), k = vagondaki yük kalemi.</summary>
-        private void OpenSellAsk(int row, DLNode<ShipModuleState> node, bool scrap)
+        /// <summary>Boş vagonda ikinci tıklamayı bekler, yüklü vagonda soru penceresini açar.</summary>
+        private void PressTrade(in WagonRow row, bool scrap)
         {
-            ClearConfirm();
-            _askScrap = scrap;
-            _askModuleId = node.Value.ModuleId;
-            _askTitle = _wagonNames[row];
-            _sb.Clear();
-            _sb.Append("Bu vagonda ");
-            AppendCargoNames(in node.Value);
-            _sb.Append(scrap ? " var. Hurdaya ayırırsan yük de gider." : " var. Satarsan yük de gider.");
-            _askText = _sb.ToString();
-        }
-
-        /// <summary>Vagondaki farklı yüklerin adını ekler; ikiden fazlaysa kalanını sayıyla yazar.</summary>
-        private void AppendCargoNames(in ShipModuleState state)
-        {
-            const int MaxNames = 2;
-            int names = 0;
-            int restUnits = state.CurrentLoad;
-            for (int i = 0; i < _manifest.Count; i++)
+            ref readonly ShipModuleState wagon = ref row.Node.Value;
+            switch (_confirm.PressTrade(
+                wagon.ModuleId, scrap ? ConfirmKind.Scrap : ConfirmKind.Sell, wagon.HasPayload, Time.unscaledTime))
             {
-                if (_manifest[i].ModuleId != state.ModuleId)
-                {
-                    continue;
-                }
-
-                restUnits -= _manifest[i].Volume;
-                bool repeated = false;
-                for (int j = 0; j < i && !repeated; j++)
-                {
-                    repeated = _manifest[j].ModuleId == state.ModuleId && _manifest[j].Label.Name == _manifest[i].Label.Name;
-                }
-
-                if (!repeated && ++names <= MaxNames)
-                {
-                    _sb.Append(names > 1 ? ", " : string.Empty).Append(_manifest[i].Label.Name);
-                }
-            }
-
-            if (restUnits > 0 && ++names <= MaxNames)
-            {
-                _sb.Append(names > 1 ? ", " : string.Empty).Append(GetGenericCargoName(state.Kind));
-            }
-
-            if (names > MaxNames)
-            {
-                _sb.Append(" ve ").Append(names - MaxNames).Append(" yük daha");
+                case ConfirmStep.Ask:
+                    ClearConfirm();
+                    _sellAsk.Open(row.Name, in wagon, _manifest, scrap);
+                    break;
+                case ConfirmStep.Execute:
+                    ExecuteTrade(row.Node, scrap);
+                    break;
+                case ConfirmStep.Wait:
+                    _statusMessage = scrap ? PromptScrap : PromptSell;
+                    break;
             }
         }
 
-        private static string GetGenericCargoName(ModuleKind kind) =>
-            kind == ModuleKind.Passenger ? "yolcular" : kind == ModuleKind.BioCargo ? "biyo yük" : "karışık yük";
+        private void HandleSellAnswer(SellAskAnswer answer)
+        {
+            if (answer == SellAskAnswer.None)
+            {
+                return;
+            }
+
+            ShipChain chain = chainController != null ? chainController.Chain : null;
+            DLNode<ShipModuleState> wagon = chain != null ? FindWagon(chain, _sellAsk.ModuleId) : null;
+            _sellAsk.Close();
+            if (answer == SellAskAnswer.Confirm)
+            {
+                ExecuteTrade(wagon, _sellAsk.IsScrap);
+            }
+        }
 
         /// <summary><c>ESC</c> için: açık satış / hurda sorusunu kapatır. Soru yoksa <c>false</c>. O(1), 0 GC.</summary>
         public bool TryCancelSellAsk()
         {
-            if (_askModuleId < 0)
-            {
-                return false;
-            }
-
-            _askModuleId = -1;
-            return true;
+            bool wasOpen = _sellAsk.IsOpen;
+            _sellAsk.Close();
+            return wasOpen;
         }
 
         /// <summary>ROTA ekranı açıkken aynı yan düğmeleri aynı yere çizer. O(1), 0 GC.</summary>
@@ -646,211 +565,6 @@ namespace Game.Runtime
             _dockMenu.Release();
         }
 
-        private void DrawMaintenancePanel(float x, float y, float contentW, float bottom)
-        {
-            // Üst işlem düğmeleri
-            const float gap = 10f;
-            float smallW = (contentW - (gap * 4f)) * 0.14f;
-            float bigW = (contentW - (gap * 4f) - (smallW * 2f)) / 3f;
-            float bx = x;
-
-            if (Button(new Rect(bx, y, smallW, 50f), LabelTacticalSort, true, Slate))
-            {
-                ExecuteTacticalSort();
-            }
-
-            bx += smallW + gap;
-            if (Button(new Rect(bx, y, smallW, 50f), LabelReverse, true, Slate))
-            {
-                ExecuteReverse();
-            }
-
-            bx += smallW + gap;
-            if (Button(new Rect(bx, y, bigW, 50f), _refuelLabel, _canRefuel, Slate))
-            {
-                ExecuteRefuel();
-            }
-
-            bx += bigW + gap;
-            if (Button(new Rect(bx, y, bigW, 50f), _ammoLabel, _canRefillAmmo, Slate))
-            {
-                ExecuteRefillAmmo();
-            }
-
-            bx += bigW + gap;
-            if (Button(new Rect(bx, y, bigW, 50f), _repairLabel, _canRepair, Slate))
-            {
-                ExecuteRepairAll();
-            }
-
-            y += 62f;
-
-            int buyRows = (_buyButtonCount + BuyCardColumns - 1) / BuyCardColumns;
-            float buyStartY = bottom - 34f - (buyRows * (BuyCardHeight + BuyCardGap));
-
-            // Sütun başlıkları
-            float nameW = contentW * 0.27f;
-            float healthW = contentW * 0.2f;
-            float sellW = contentW * 0.17f;
-            const float arrowW = 44f;
-            Text(new Rect(x + 14f, y, nameW, 28f), "VAGON", _smallStyle, Muted);
-            Text(new Rect(x + 14f + nameW, y, healthW, 28f), "CAN", _smallStyle, Muted);
-            y += 30f;
-
-            float listHeight = Mathf.Max(54f, buyStartY - y - 10f);
-            float innerWidth = contentW - 22f;
-            float contentHeight = Mathf.Max(listHeight, _wagonRowCount * WagonRowHeight);
-
-            _wagonScrollPos = GUI.BeginScrollView(
-                new Rect(x, y, contentW, listHeight),
-                _wagonScrollPos,
-                new Rect(0f, 0f, innerWidth, contentHeight));
-
-            if (_wagonRowCount == 0)
-            {
-                Text(new Rect(14f, 8f, innerWidth - 28f, 36f), LabelNoWagons, _textStyle, Muted);
-            }
-
-            for (int i = 0; i < _wagonRowCount; i++)
-            {
-                float rowY = i * WagonRowHeight;
-                DLNode<ShipModuleState> node = _wagonNodes[i];
-                Fill(new Rect(0f, rowY, innerWidth, WagonRowHeight - 4f), Row);
-                Text(new Rect(14f, rowY + 7f, nameW, 36f), _wagonNames[i], _textStyle, OffWhite);
-                Text(new Rect(14f + nameW, rowY + 7f, healthW, 36f), _wagonHealth[i], _textStyle,
-                    _wagonDamaged[i] ? Warning : OffWhite);
-
-                var downRect = new Rect(innerWidth - (sellW * 2f) - 28f - arrowW, rowY + 4f, arrowW, 42f);
-                var upRect = new Rect(downRect.x - arrowW - 6f, rowY + 4f, arrowW, 42f);
-                if (Button(upRect, "▲", i > 0, Slate))
-                {
-                    ExecuteMove(node, towardFront: true);
-                    break;
-                }
-
-                if (Button(downRect, "▼", i < _wagonRowCount - 1, Slate))
-                {
-                    ExecuteMove(node, towardFront: false);
-                    break;
-                }
-
-                bool armed = node.Value.ModuleId == _confirmModuleId;
-                var sellRect = new Rect(innerWidth - (sellW * 2f) - 16f, rowY + 4f, sellW, 42f);
-                var scrapRect = new Rect(innerWidth - sellW - 8f, rowY + 4f, sellW, 42f);
-                bool sellArmed = armed && !_confirmScrap && !_confirmDrop;
-                bool scrapArmed = armed && _confirmScrap;
-
-                if (Button(sellRect, sellArmed ? _sellConfirmLabels[i] : _sellLabels[i], _canSell[i], sellArmed ? Danger : Slate))
-                {
-                    if (node.Value.HasPayload)
-                    {
-                        OpenSellAsk(i, node, scrap: false);
-                    }
-                    else if (sellArmed)
-                    {
-                        _confirmModuleId = -1;
-                        ExecuteSell(node);
-                        break;
-                    }
-                    else
-                    {
-                        ArmConfirm(node.Value.ModuleId, scrap: false);
-                    }
-                }
-
-                if (Button(scrapRect, scrapArmed ? _scrapConfirmLabels[i] : _scrapLabels[i], true, scrapArmed ? Danger : Slate))
-                {
-                    if (node.Value.HasPayload)
-                    {
-                        OpenSellAsk(i, node, scrap: true);
-                    }
-                    else if (scrapArmed)
-                    {
-                        _confirmModuleId = -1;
-                        ExecuteScrap(node);
-                        break;
-                    }
-                    else
-                    {
-                        ArmConfirm(node.Value.ModuleId, scrap: true);
-                    }
-                }
-            }
-
-            GUI.EndScrollView();
-
-            // Vagon satın alma kartları
-            Text(new Rect(x, buyStartY, contentW, 30f), LabelBuyHeader, _smallStyle, Turquoise);
-            float buyY = buyStartY + 34f;
-            float cardW = (contentW - (BuyCardGap * (BuyCardColumns - 1))) / BuyCardColumns;
-
-            for (int i = 0; i < _buyButtonCount; i++)
-            {
-                int col = i % BuyCardColumns;
-                int row = i / BuyCardColumns;
-                var rect = new Rect(x + (col * (cardW + BuyCardGap)), buyY + (row * (BuyCardHeight + BuyCardGap)), cardW, BuyCardHeight);
-                if (DrawBuyCard(rect, i))
-                {
-                    _confirmModuleId = -1;
-                    ExecuteBuy(_buyButtonDefs[i], i + 1);
-                    break;
-                }
-            }
-        }
-
-        /// <summary>Tek vagon kartı; alınamıyorsa soluk çizilir ve tıklanamaz. O(1), 0 GC.</summary>
-        private bool DrawBuyCard(Rect rect, int index)
-        {
-            bool enabled = _canBuy[index];
-            bool hover = enabled && GUI.enabled && rect.Contains(Event.current.mousePosition);
-            float fade = enabled ? 0f : 0.6f;
-
-            Fill(rect, hover ? Turquoise : Row);
-            Fill(new Rect(rect.x + 3f, rect.y + 3f, rect.width - 6f, rect.height - 6f), hover ? Slate : Row);
-
-            int kind = (int)_buyButtonDefs[index].Kind;
-            Icon(new Rect(rect.x + 10f, rect.y + 20f, 112f, 56f),
-                kind >= 0 && kind < _silhouettes.Length ? _silhouettes[kind] : null,
-                Color.Lerp(OffWhite, Row, fade));
-
-            float textX = rect.x + 132f;
-            float textW = rect.width - 140f;
-            Text(new Rect(textX, rect.y + 8f, textW, 28f), _buyNames[index], _textStyle, Color.Lerp(OffWhite, Row, fade));
-            Text(new Rect(textX, rect.y + 38f, textW, 24f), _buyPrices[index], _smallStyle, Color.Lerp(Turquoise, Row, fade));
-            Text(new Rect(textX, rect.y + 62f, textW, 22f), _buyCapacities[index], _cardNoteStyle, Color.Lerp(OffWhite, Row, fade));
-            Text(new Rect(rect.x + 10f, rect.y + 79f, rect.width - 14f, 20f), _buyDescriptions[index], _cardNoteStyle, Color.Lerp(Muted, Row, fade));
-
-            if (enabled && GUI.Button(rect, GUIContent.none, GUIStyle.none))
-            {
-                AudioFeedback.Current?.Play(SfxKind.Click);
-                return true;
-            }
-
-            return false;
-        }
-
-        private static string GetCapacityText(ModuleDefinition def) => def.Kind switch
-        {
-            ModuleKind.BioCargo => "Kapasite: " + def.CargoCapacity + " birim",
-            ModuleKind.Passenger => "Kapasite: " + def.CargoCapacity + " yolcu",
-            ModuleKind.Freight => "Kapasite: " + def.CargoCapacity + " birim",
-            ModuleKind.Turret => "Kapasite: " + ShipModuleState.TurretAmmoCapacity + " mermi",
-            ModuleKind.FuelCryo => "Kapasite: " + Mathf.RoundToInt(def.FuelCapacity) + " yakıt",
-            ModuleKind.Thruster => "Hız bonusu: +" + Mathf.RoundToInt(def.MaxSpeedBonus),
-            _ => string.Empty,
-        };
-
-        private static string GetDescription(ModuleKind kind) => kind switch
-        {
-            ModuleKind.BioCargo => "Biyo yük taşır; yük zamanla bozulur.",
-            ModuleKind.Passenger => "İstasyonlar arasında yolcu taşır.",
-            ModuleKind.Freight => "Ağır yük ve malzeme taşır.",
-            ModuleKind.Turret => "Tehditlere kendiliğinden ateş eder.",
-            ModuleKind.FuelCryo => "Depoyu büyütür, komşu biyoyu korur.",
-            ModuleKind.Thruster => "Hızı artırır, daha çok yakıt harcar.",
-            _ => string.Empty,
-        };
-
         private void DrawMarketPanel(float x, float y, float contentW, float bottom)
         {
             DrawWagonStrip(x, y, contentW);
@@ -909,7 +623,7 @@ namespace Game.Runtime
             if (_marketRowCount == 0)
             {
                 string empty = wagon < 0 ? LabelNoOffers
-                    : CarriesCargo(_wagonNodes[wagon].Value.Kind) ? LabelNoOffersForWagon : LabelNoCargoWagon;
+                    : CarriesCargo(_wagonTexts.GetRow(wagon).Node.Value.Kind) ? LabelNoOffersForWagon : LabelNoCargoWagon;
                 Text(new Rect(14f, rowY + 4f, innerWidth - 28f, 36f), empty, _textStyle, Muted);
             }
 
@@ -1042,25 +756,26 @@ namespace Game.Runtime
             Text(new Rect(allRect.x, allRect.y + 22f, cellW, 32f), LabelAll, _buttonStyle, OffWhite);
             Text(new Rect(allRect.x, allRect.y + 58f, cellW, 26f), _stripAllText, _smallStyleCentered, Muted);
 
-            for (int i = 0; i < _wagonRowCount; i++)
+            for (int i = 0; i < _wagonTexts.RowCount; i++)
             {
+                ref readonly WagonRow row = ref _wagonTexts.GetRow(i);
                 var rect = new Rect(x + ((i + 1) * (cellW + StripGap)), y, cellW, StripHeight);
                 if (StripCell(rect, i == _selectedRow))
                 {
-                    SelectWagon(_wagonNodes[i].Value.ModuleId);
+                    SelectWagon(row.Node.Value.ModuleId);
                 }
 
-                Color health = _wagonDamaged[i] ? Warning : Turquoise;
+                Color health = row.IsDamaged ? Warning : Turquoise;
                 float imageW = cellW - 14f;
-                int kind = (int)_wagonNodes[i].Value.Kind;
+                int kind = (int)row.Node.Value.Kind;
                 Icon(new Rect(rect.x + 7f, rect.y + 18f, imageW, imageW * 0.5f),
                     kind >= 0 && kind < _silhouettes.Length ? _silhouettes[kind] : null,
-                    _wagonDamaged[i] ? Warning : OffWhite);
+                    row.IsDamaged ? Warning : OffWhite);
                 Text(new Rect(rect.x + 8f, rect.y + 5f, 30f, 20f), _stripNumbers[i], _smallStyle, Muted);
 
                 var track = new Rect(rect.x + 8f, rect.y + 70f, cellW - 16f, 7f);
                 Fill(track, Navy);
-                Fill(new Rect(track.x, track.y, track.width * Mathf.Clamp01(_wagonNodes[i].Value.IntegrityRatio), track.height), health);
+                Fill(new Rect(track.x, track.y, track.width * Mathf.Clamp01(row.Node.Value.IntegrityRatio), track.height), health);
                 Text(new Rect(rect.x, rect.y + 78f, cellW, 24f), _stripLoads[i], _smallStyleCentered, OffWhite);
             }
         }
@@ -1087,28 +802,27 @@ namespace Game.Runtime
             Text(new Rect(14f, rowY, innerWidth - 28f, 28f), LabelInWagon, _smallStyle, Turquoise);
             rowY += 32f;
 
-            DLNode<ShipModuleState> node = _wagonNodes[wagon];
-            bool hasCargo = _wagonTargets[wagon] != null;
+            ref readonly WagonRow row = ref _wagonTexts.GetRow(wagon);
+            bool hasCargo = row.Target != null;
             Fill(new Rect(0f, rowY, innerWidth, 48f), Slate);
-            Text(new Rect(14f, rowY + 6f, 170f, 36f), _wagonNames[wagon], _textStyle, OffWhite);
-            Text(new Rect(190f, rowY + 6f, 210f, 36f), _wagonLoads[wagon], _textStyle, _wagonDamaged[wagon] ? Warning : OffWhite);
+            Text(new Rect(14f, rowY + 6f, 170f, 36f), row.Name, _textStyle, OffWhite);
+            Text(new Rect(190f, rowY + 6f, 210f, 36f), row.Load, _textStyle, row.IsDamaged ? Warning : OffWhite);
             Text(new Rect(410f, rowY + 6f, innerWidth - 410f - 356f, 36f),
-                hasCargo ? _wagonTargets[wagon] : LabelWagonEmpty, _textStyle, hasCargo ? Turquoise : Muted);
+                hasCargo ? row.Target : LabelWagonEmpty, _textStyle, hasCargo ? Turquoise : Muted);
 
             if (hasCargo)
             {
-                bool armed = _confirmDrop && node.Value.ModuleId == _confirmModuleId;
+                bool armed = _confirm.IsArmed(row.Node.Value.ModuleId, ConfirmKind.Drop);
                 var dropRect = new Rect(innerWidth - 346f, rowY + 5f, 340f, 38f);
-                if (Button(dropRect, armed ? _dropConfirmLabels[wagon] : _dropLabels[wagon], true, armed ? Danger : Row))
+                if (Button(dropRect, armed ? row.DropConfirmLabel : row.DropLabel, true, armed ? WagonPanel.Danger : Row))
                 {
-                    if (armed)
+                    if (_confirm.Press(row.Node.Value.ModuleId, ConfirmKind.Drop, Time.unscaledTime) == ConfirmStep.Execute)
                     {
-                        _confirmModuleId = -1;
-                        ExecuteDrop(node);
+                        ExecuteDrop(row.Node);
                     }
                     else
                     {
-                        ArmConfirm(node.Value.ModuleId, scrap: false, drop: true);
+                        _statusMessage = PromptDrop;
                     }
                 }
             }
@@ -1156,19 +870,10 @@ namespace Game.Runtime
             _ => MarketSortColumn.Rarity,
         };
 
-        private void ArmConfirm(int moduleId, bool scrap, bool drop = false)
-        {
-            _confirmModuleId = moduleId;
-            _confirmScrap = scrap;
-            _confirmDrop = drop;
-            _confirmUntil = Time.unscaledTime + ConfirmSeconds;
-            _statusMessage = drop ? PromptDrop : scrap ? PromptScrap : PromptSell;
-        }
-
         /// <summary>Bekleyen satış onayını iptal eder; yalnızca "tekrar tıkla" mesajını siler, diğer mesajlara dokunmaz. O(1).</summary>
         private void ClearConfirm()
         {
-            _confirmModuleId = -1;
+            _confirm.Clear();
             if (ReferenceEquals(_statusMessage, PromptSell) || ReferenceEquals(_statusMessage, PromptScrap)
                 || ReferenceEquals(_statusMessage, PromptDrop))
             {
@@ -1193,7 +898,6 @@ namespace Game.Runtime
             _textStyle.normal.textColor = Color.white;
             _textStyle.hover.textColor = Color.white;
             _textStyle.active.textColor = Color.white;
-            _askStyle = new GUIStyle(_textStyle) { wordWrap = true };
             _titleStyle = new GUIStyle(_textStyle) { fontSize = 30, fontStyle = FontStyle.Bold };
             var titleCentered = new GUIStyle(_titleStyle) { alignment = TextAnchor.MiddleCenter };
             _cardValueStyle = new GUIStyle(_textStyle) { fontSize = 34, fontStyle = FontStyle.Bold };
@@ -1203,6 +907,8 @@ namespace Game.Runtime
             _buttonStyle = new GUIStyle(_textStyle) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             _dockMenu.SetStyles(titleCentered, _smallStyleCentered, _buttonStyle);
             _rail.SetStyles(_buttonStyle);
+            _wagonPanel.SetStyles(_textStyle, _smallStyle, _cardNoteStyle, _buttonStyle);
+            _sellAsk.SetStyles(_titleStyle, new GUIStyle(_textStyle) { wordWrap = true }, _buttonStyle);
         }
 
         private bool Button(Rect rect, string label, bool enabled, Color background)
@@ -1249,9 +955,7 @@ namespace Game.Runtime
             }
 
             int unprotected = chain.ApplyTacticalOrder(defenseController.Combat.TurretRange);
-            _statusMessage = unprotected == 0
-                ? "Vagonlar dizildi: hepsi taret menzilinde."
-                : "Vagonlar dizildi: " + unprotected + " vagon taret menzili dışında.";
+            _statusMessage = WagonMessages.TacticalOrder(unprotected);
             _cacheDirty = true;
         }
 
@@ -1265,7 +969,7 @@ namespace Game.Runtime
             if (chain.TryMoveModule(node, towardFront, hudController.Plan.IsDocked))
             {
                 ClearConfirm();
-                _statusMessage = towardFront ? "Vagon bir sıra öne alındı." : "Vagon bir sıra arkaya alındı.";
+                _statusMessage = WagonMessages.Move(towardFront);
                 _cacheDirty = true;
             }
         }
@@ -1304,7 +1008,7 @@ namespace Game.Runtime
                 out int spent,
                 Prices);
 
-            _statusMessage = FormatRefuelStatus(status, added, spent);
+            _statusMessage = WagonMessages.Refuel(status, added, spent);
             _cacheDirty = true;
         }
 
@@ -1318,9 +1022,7 @@ namespace Game.Runtime
             StationServiceStatus status = StationServices.RefillAmmo(
                 hudController.Plan.IsDocked, wallet, chain, rep, out int rounds, out int spent);
 
-            _statusMessage = status == StationServiceStatus.Success || status == StationServiceStatus.Partial
-                ? "Cephane: +" + rounds + " mermi, -" + spent + " kr"
-                : status == StationServiceStatus.NothingToDo ? "Cephane zaten dolu." : "Cephane için kredi yetersiz.";
+            _statusMessage = WagonMessages.Ammo(status, rounds, spent);
             _cacheDirty = true;
         }
 
@@ -1340,7 +1042,7 @@ namespace Game.Runtime
                 out int spent,
                 Prices);
 
-            _statusMessage = FormatRepairStatus(status, repaired, spent);
+            _statusMessage = WagonMessages.Repair(status, repaired, spent);
             _cacheDirty = true;
         }
 
@@ -1367,57 +1069,31 @@ namespace Game.Runtime
                 chainController.RegisterPurchasedModule(addedNode, definition);
             }
 
-            _statusMessage = FormatBuyStatus(status, GetKindLabel(definition.Kind), spent);
+            _statusMessage = WagonMessages.Buy(status, WagonPanelTexts.KindLabel(definition.Kind), spent);
             _cacheDirty = true;
         }
 
-        private void ExecuteSell(DLNode<ShipModuleState> node)
+        /// <summary>Onaylanmış satışı veya hurdayı yapar. O(n).</summary>
+        private void ExecuteTrade(DLNode<ShipModuleState> node, bool scrap)
         {
             if (node == null || !CanExecuteStationAction(out ShipChain chain, out CreditWallet wallet, out _))
             {
                 return;
             }
 
-            StationServiceStatus status = StationServices.SellConfirmed(
-                hudController.Plan.IsDocked,
-                wallet,
-                chain,
-                node,
-                out int earned,
-                out ModuleTradeResult tradeResult,
-                Prices);
+            bool isDocked = hudController.Plan.IsDocked;
+            int earned;
+            ModuleTradeResult result;
+            StationServiceStatus status = scrap
+                ? StationServices.ScrapConfirmed(isDocked, wallet, chain, node, out earned, out result, Prices)
+                : StationServices.SellConfirmed(isDocked, wallet, chain, node, out earned, out result, Prices);
 
             if (status == StationServiceStatus.Success && earned > 0)
             {
                 AudioFeedback.Current?.Play(SfxKind.Money);
             }
 
-            _statusMessage = FormatTradeStatus(status, tradeResult, isScrap: false, earned);
-            _cacheDirty = true;
-        }
-
-        private void ExecuteScrap(DLNode<ShipModuleState> node)
-        {
-            if (node == null || !CanExecuteStationAction(out ShipChain chain, out CreditWallet wallet, out _))
-            {
-                return;
-            }
-
-            StationServiceStatus status = StationServices.ScrapConfirmed(
-                hudController.Plan.IsDocked,
-                wallet,
-                chain,
-                node,
-                out int earned,
-                out ModuleTradeResult tradeResult,
-                Prices);
-
-            if (status == StationServiceStatus.Success && earned > 0)
-            {
-                AudioFeedback.Current?.Play(SfxKind.Money);
-            }
-
-            _statusMessage = FormatTradeStatus(status, tradeResult, isScrap: true, earned);
+            _statusMessage = WagonMessages.Trade(status, result, scrap, earned);
             _cacheDirty = true;
         }
 
@@ -1635,7 +1311,7 @@ namespace Game.Runtime
             for (int row = 0; row < _market.Board.Count; row++)
             {
                 CargoOffer offer = _market.GetRow(row);
-                if (filtered && offer.RequiredModuleKind != _wagonNodes[_selectedRow].Value.Kind)
+                if (filtered && offer.RequiredModuleKind != _wagonTexts.GetRow(_selectedRow).Node.Value.Kind)
                 {
                     continue;
                 }
@@ -1650,10 +1326,10 @@ namespace Game.Runtime
                 _marketCells[i, 4] = offer.ValuePerMass.ToString("F0");
                 _marketCells[i, 5] = offer.OfferId == VipOfferId ? string.Empty : GetCrisisLabel(offer.CrisisTag);
                 _marketCells[i, 6] = GetRarityLabel(offer.Rarity);
-                _marketCells[i, 7] = GetKindLabel(offer.RequiredModuleKind) + " x" + offer.Volume;
+                _marketCells[i, 7] = WagonPanelTexts.KindLabel(offer.RequiredModuleKind) + " x" + offer.Volume;
 
                 CargoFit fit = !GreedyCargoLoader.IsAtFront(in offer, Platform) ? CargoFit.Waiting
-                    : filtered ? GreedyCargoLoader.CheckWagonFit(in _wagonNodes[_selectedRow].Value, in offer)
+                    : filtered ? GreedyCargoLoader.CheckWagonFit(in _wagonTexts.GetRow(_selectedRow).Node.Value, in offer)
                     : chain != null ? GreedyCargoLoader.CheckFit(chain, in offer)
                     : CargoFit.NoWagon;
                 _marketOfferIds[i] = offer.OfferId;
@@ -1666,9 +1342,9 @@ namespace Game.Runtime
         private void RefreshStrip(ShipChain chain)
         {
             _selectedRow = -1;
-            for (int i = 0; i < _wagonRowCount; i++)
+            for (int i = 0; i < _wagonTexts.RowCount; i++)
             {
-                ref readonly ShipModuleState state = ref _wagonNodes[i].Value;
+                ref readonly ShipModuleState state = ref _wagonTexts.GetRow(i).Node.Value;
                 _stripNumbers[i] = (i + 1).ToString();
                 _stripLoads[i] = CarriesCargo(state.Kind) ? state.CurrentLoad + "/" + state.CargoCapacity
                     : state.Kind == ModuleKind.Turret ? "Taret"
@@ -1698,7 +1374,7 @@ namespace Game.Runtime
                 return;
             }
 
-            ref readonly ShipModuleState state = ref _wagonNodes[_selectedRow].Value;
+            ref readonly ShipModuleState state = ref _wagonTexts.GetRow(_selectedRow).Node.Value;
             ReputationModel rep = hudController.ReputationModel;
             if (!state.HasPayload || rep == null)
             {
@@ -1854,134 +1530,10 @@ namespace Game.Runtime
                 : kit == StationServiceStatus.InsufficientCredits ? LabelRepairKitNoCredit
                 : LabelRepairKitBuy;
 
-            RefreshServiceLabels(chain, rep, credits);
-            RefreshWagonRows(chain, rep);
-
-            _buyButtonCount = 0;
-            if (purchasableModules != null)
-            {
-                int limit = Mathf.Min(purchasableModules.Length, MaxPurchasableSlots);
-                for (int i = 0; i < limit; i++)
-                {
-                    ModuleDefinition def = purchasableModules[i];
-                    if (def == null)
-                    {
-                        continue;
-                    }
-
-                    StationServiceStatus buy = StationServices.CheckBuyModule(chain, credits, rep, def.Kind, out int price, Prices);
-                    if (buy == StationServiceStatus.InvalidModule)
-                    {
-                        continue;
-                    }
-
-                    _buyButtonDefs[_buyButtonCount] = def;
-                    _canBuy[_buyButtonCount] = buy == StationServiceStatus.Success;
-                    _buyNames[_buyButtonCount] = GetKindLabel(def.Kind);
-                    _buyPrices[_buyButtonCount] = buy == StationServiceStatus.ChainFull ? price + " kr  (tren dolu)" : price + " kr";
-                    _buyCapacities[_buyButtonCount] = GetCapacityText(def);
-                    _buyDescriptions[_buyButtonCount] = GetDescription(def.Kind);
-                    _buyButtonCount++;
-                }
-            }
-        }
-
-        /// <summary>Yakıt, cephane ve onarım düğmeleri. Bakiye kısmi alıma yetiyorsa düğme ödenecek tutarı yazar. O(n).</summary>
-        private void RefreshServiceLabels(ShipChain chain, ReputationModel rep, int credits)
-        {
-            _canRefuel = false;
-            _canRefillAmmo = false;
-            _canRepair = false;
-            if (chain == null || rep == null)
-            {
-                return;
-            }
-
-            ServiceQuote fuel = StationServices.QuoteRefuel(
-                shipController != null ? shipController.Simulation : null, credits, rep, Prices);
-            _canRefuel = fuel.CanBuy;
-            _refuelLabel = !fuel.IsNeeded ? "Yakıt Dolu"
-                : (fuel.IsPartial ? "Kısmi Yakıt  " : "Yakıt Doldur  ") + fuel.Cost + " kr";
-
-            ServiceQuote ammo = StationServices.QuoteAmmo(chain, credits, rep);
-            _canRefillAmmo = ammo.CanBuy;
-            _ammoLabel = !ammo.IsNeeded ? "Cephane Dolu"
-                : (ammo.IsPartial ? "Kısmi Cephane  " : "Cephane Doldur  ") + ammo.Cost + " kr";
-
-            ServiceQuote repair = StationServices.QuoteRepair(chain, credits, rep, out int broken, out int affordable, Prices);
-            _canRepair = repair.CanBuy;
-            _repairLabel = !repair.IsNeeded ? "Onarım Gerekmiyor"
-                : repair.IsPartial ? "Onar " + affordable + "/" + broken + "  " + repair.Cost + " kr"
-                : "Tümünü Onar  " + repair.Cost + " kr";
-        }
-
-        private void RefreshWagonRows(ShipChain chain, ReputationModel rep)
-        {
-            _wagonRowCount = 0;
-            if (chain == null || chain.Attached.Head == null)
-            {
-                return;
-            }
-
-            for (DLNode<ShipModuleState> n = chain.Attached.Head.Next; n != null && _wagonRowCount < _wagonNodes.Length; n = n.Next)
-            {
-                int i = _wagonRowCount;
-                ShipModuleState state = n.Value;
-                int sellValue = StationServices.GetSellValue(state.Kind, Prices);
-                int scrapValue = StationServices.GetScrapValue(state.Kind, Prices);
-
-                bool passengersAboard = state.Kind == ModuleKind.Passenger && state.HasPayload && !state.IsCriticalLost;
-                bool intact = StationServices.IsIntact(in state);
-
-                _wagonNodes[i] = n;
-                _wagonNames[i] = (i + 1) + ". " + GetKindLabel(state.Kind);
-                _wagonHealth[i] = "%" + Mathf.RoundToInt(state.IntegrityRatio * 100f)
-                    + (state.HealthStage == ModuleHealthStage.Malfunctioning ? "  (arızalı)" : string.Empty);
-                _wagonDamaged[i] = !intact;
-
-                string load = state.CargoCapacity > 0 ? state.CurrentLoad + " / " + state.CargoCapacity : "-";
-                if (passengersAboard)
-                {
-                    load += "  (yolcu var)";
-                }
-                else if (state.IsSpoiled)
-                {
-                    load += "  (bozuk)";
-                }
-                else if (state.HealthStage == ModuleHealthStage.Malfunctioning)
-                {
-                    load += "  (arızalı)";
-                }
-
-                _wagonLoads[i] = load;
-                RefreshCargoTarget(i, in state, rep);
-                _canSell[i] = intact;
-                _sellLabels[i] = "Sat  +" + sellValue + " kr";
-                _scrapLabels[i] = "Hurda  +" + scrapValue + " kr";
-                _sellConfirmLabels[i] = "Onayla  +" + sellValue + " kr";
-                _scrapConfirmLabels[i] = "Onayla  +" + scrapValue + " kr";
-                _wagonRowCount++;
-            }
-        }
-
-        /// <summary>Yüklü vagonun hedef satırı ve "burada bırak" düğmesi; yüksüzse satır gizlenir. O(1).</summary>
-        private void RefreshCargoTarget(int i, in ShipModuleState state, ReputationModel rep)
-        {
-            _wagonTargets[i] = null;
-            if (!state.HasPayload || state.IsUninspectedDerelict || rep == null)
-            {
-                return;
-            }
-
-            int station = hudController.Plan.StartNodeId;
-            int pay = TripEconomy.GetDropPay(in state, station, rep);
-            TripEconomy.EstimateWagon(in state, out float reward, out _);
-            string target = state.CargoDestinationId == 0 ? "her istasyon" : hudController.GetStationName(state.CargoDestinationId);
-            _wagonTargets[i] = "Hedef: " + target + "   Ücret: " + Mathf.RoundToInt(rep.CalculateReward(reward)) + " kr";
-            _dropLabels[i] = pay > 0
-                ? "Burada bırak (%40)  +" + pay + " kr"
-                : "Burada bırak  0 kr";
-            _dropConfirmLabels[i] = "Onayla  +" + pay + " kr";
+            ShipFlightSimulation flight = shipController != null ? shipController.Simulation : null;
+            _wagonTexts.RefreshServices(chain, flight, credits, rep, Prices);
+            _wagonTexts.RefreshRows(chain, rep, Prices, hudController.Map, hudController.Plan.StartNodeId);
+            _wagonTexts.RefreshCards(purchasableModules, chain, credits, rep, Prices);
         }
 
         private static int ComputeWagonStateHash(ShipChain chain)
@@ -2010,104 +1562,5 @@ namespace Game.Runtime
                 return hash;
             }
         }
-
-        private string FormatBuyStatus(StationServiceStatus status, string name, int spent)
-        {
-            switch (status)
-            {
-                case StationServiceStatus.Success:
-                    _sb.Clear();
-                    _sb.Append(name).Append(" satın alındı (-").Append(spent).Append(" kr).");
-                    return _sb.ToString();
-                case StationServiceStatus.ChainFull:
-                    return "Tren dolu (en fazla 12 vagon): yeni vagon alınamadı.";
-                case StationServiceStatus.InsufficientCredits:
-                    return "Yetersiz kredi: vagon satın alınamadı.";
-                case StationServiceStatus.NotDocked:
-                    return "Vagon alımı yalnızca istasyonda yapılabilir.";
-                default:
-                    return "Geçersiz vagon seçimi.";
-            }
-        }
-
-        private string FormatRefuelStatus(StationServiceStatus status, float added, int spent)
-        {
-            switch (status)
-            {
-                case StationServiceStatus.Success:
-                    _sb.Clear();
-                    _sb.Append("Depo tamamen dolduruldu (+").Append(Mathf.RoundToInt(added)).Append(" yakıt, -").Append(spent).Append(" kr).");
-                    return _sb.ToString();
-                case StationServiceStatus.Partial:
-                    _sb.Clear();
-                    _sb.Append("Kısmi yakıt ikmali (+").Append(Mathf.RoundToInt(added)).Append(" yakıt, -").Append(spent).Append(" kr).");
-                    return _sb.ToString();
-                case StationServiceStatus.NothingToDo:
-                    return "Yakıt deposu zaten dolu.";
-                case StationServiceStatus.InsufficientCredits:
-                    return "Yakıt ikmali için yetersiz kredi.";
-                default:
-                    return "Yakıt ikmali yalnızca istasyonda yapılabilir.";
-            }
-        }
-
-        private string FormatRepairStatus(StationServiceStatus status, int repaired, int spent)
-        {
-            switch (status)
-            {
-                case StationServiceStatus.Success:
-                    _sb.Clear();
-                    _sb.Append(repaired).Append(" arızalı vagon onarıldı (-").Append(spent).Append(" kr).");
-                    return _sb.ToString();
-                case StationServiceStatus.Partial:
-                    _sb.Clear();
-                    _sb.Append("Kısmi onarım: ").Append(repaired).Append(" vagon onarıldı (-").Append(spent).Append(" kr).");
-                    return _sb.ToString();
-                case StationServiceStatus.NothingToDo:
-                    return "Arızalı (<= %30) vagon bulunmuyor.";
-                case StationServiceStatus.InsufficientCredits:
-                    return "Onarım için yetersiz kredi.";
-                default:
-                    return "Onarım yalnızca istasyonda yapılabilir.";
-            }
-        }
-
-        private string FormatTradeStatus(StationServiceStatus status, ModuleTradeResult tradeResult, bool isScrap, int earned)
-        {
-            if (status == StationServiceStatus.Success)
-            {
-                _sb.Clear();
-                _sb.Append(isScrap ? "Vagon hurdaya ayrıldı (+" : "Vagon satıldı (+").Append(earned).Append(" kr).");
-                return _sb.ToString();
-            }
-
-            if (status == StationServiceStatus.NotDocked)
-            {
-                return "Sat/Hurda yalnızca istasyonda yapılabilir.";
-            }
-
-            switch (tradeResult)
-            {
-                case ModuleTradeResult.NotIntact:
-                    return "Hasarlı/bozuk vagon satılamaz; Hurda kullanın.";
-                case ModuleTradeResult.PassengersAboard:
-                    return "İçinde yolcu bulunan vagon çıkarılamaz.";
-                case ModuleTradeResult.HullNotTradable:
-                    return "Kokpit satılamaz veya hurdaya ayrılamaz.";
-                default:
-                    return "Vagon işleme alınamadı.";
-            }
-        }
-
-        private static string GetKindLabel(ModuleKind kind) => kind switch
-        {
-            ModuleKind.BioCargo => "Biyo Kargo",
-            ModuleKind.Passenger => "Yolcu",
-            ModuleKind.Freight => "Yük",
-            ModuleKind.Turret => "Taret",
-            ModuleKind.FuelCryo => "Yakıt / Kriyo",
-            ModuleKind.Thruster => "İtici",
-            _ => "Kokpit",
-        };
     }
 }
