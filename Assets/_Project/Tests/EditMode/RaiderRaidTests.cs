@@ -136,7 +136,7 @@ namespace Game.Tests.EditMode
             Assert.That(combat.SetFocusTarget(id), Is.True);
             Run(combat, chain, ref x, Cruise, 12f);
 
-            Assert.That(hits, Is.EqualTo(2));
+            Assert.That(hits, Is.EqualTo(3));
             Assert.That(last.TargetThreatId, Is.EqualTo(id));
             Assert.That(last.TargetDestroyed, Is.True);
             Assert.That(last.TargetPosition.Z, Is.GreaterThan(1f));

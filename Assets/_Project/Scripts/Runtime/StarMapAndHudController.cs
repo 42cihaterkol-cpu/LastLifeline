@@ -281,6 +281,11 @@ namespace Game.Runtime
                 chainController.WagonDestroyed += HandleWagonDestroyed;
                 chainController.SalvageEnded += HandleSalvageEnded;
             }
+
+            if (defenseController != null)
+            {
+                defenseController.MassRaidStarted += HandleMassRaidStarted;
+            }
         }
 
         private void Start()
@@ -308,6 +313,11 @@ namespace Game.Runtime
             {
                 chainController.WagonDestroyed -= HandleWagonDestroyed;
                 chainController.SalvageEnded -= HandleSalvageEnded;
+            }
+
+            if (defenseController != null)
+            {
+                defenseController.MassRaidStarted -= HandleMassRaidStarted;
             }
         }
 
@@ -375,6 +385,8 @@ namespace Game.Runtime
 
         private void HandleWagonDestroyed(int moduleId, ModuleKind kind)
             => _systemAlerts.NotifyWagonDestroyed(moduleId, kind);
+
+        private void HandleMassRaidStarted() => _systemAlerts.NotifyMassRaid();
 
         private void TickSystemAlerts()
         {

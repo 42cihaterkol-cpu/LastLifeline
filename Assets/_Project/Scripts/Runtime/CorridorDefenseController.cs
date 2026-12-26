@@ -56,8 +56,13 @@ namespace Game.Runtime
         private ShowerSchedule _showers;
         private RaidSchedule _raids;
         private float _legSeconds;
+        private bool _legIsShortcut;
+        private bool _legStorm;
         private bool _clickRequested;
         private Vector2 _pendingClickScreenPos;
+
+        /// <summary>TOPLU BASKIN başlayınca, ilk gemi görünmeden önce tetiklenir.</summary>
+        public event System.Action MassRaidStarted;
 
         /// <summary>Arka plandaki saf C# yan tehdit ve taret savunma simülasyonu. O(1).</summary>
         public CorridorCombatSimulation Combat => _combat;
@@ -80,6 +85,7 @@ namespace Game.Runtime
         /// </summary>
         public void SetLegStorm(bool active)
         {
+            _legStorm = active;
             _showers.SetStorm(active, isRaining: _combat == null || _combat.IsAsteroidShowerActive, CurrentShowers);
         }
 
@@ -89,6 +95,7 @@ namespace Game.Runtime
         /// </summary>
         public void RestoreLegStorm(bool active)
         {
+            _legStorm = active;
             _showers.RestoreStorm(active);
         }
 
@@ -114,6 +121,8 @@ namespace Game.Runtime
             StationMargin = raiderWaves.StationMargin,
             WarningSeconds = raiderWaves.WarningSeconds,
             ShipStaggerSeconds = raiderWaves.ShipStaggerSeconds,
+            MassChance = raiderWaves.MassRaidChance,
+            MassShips = raiderWaves.MassRaidShips,
         };
 
         private void Awake()
@@ -286,6 +295,7 @@ namespace Game.Runtime
         public void BeginLeg(bool shortcut)
         {
             _legSeconds = 0f;
+            _legIsShortcut = shortcut;
             _showers.BeginLeg(shortcut, CurrentShowers);
             _raids.BeginLeg(shortcut, CurrentRaids);
         }
@@ -309,12 +319,18 @@ namespace Game.Runtime
             }
 
             if (chainController == null || chainController.Chain == null
-                || !_raids.TryStart(progress, legLength, stationShatterDistance, _legSeconds, _combat.IsAsteroidShowerActive, in raids))
+                || !_raids.TryStart(progress, legLength, stationShatterDistance, _legSeconds, _combat.IsAsteroidShowerActive, in raids,
+                    isDangerousLine: _legIsShortcut || _legStorm))
             {
                 return;
             }
 
             ApplyRaiderSettings();
+            if (_raids.IsMassRaid)
+            {
+                MassRaidStarted?.Invoke();
+            }
+
             while (_raids.TryNextShip(in raids, out RaidOrder ship))
             {
                 // Gemiler kuyruğa girer; sonraki gemi aralık kadar sonra çıkar, saldırı anı değişmez
@@ -326,7 +342,7 @@ namespace Game.Runtime
         {
             // Hız sınırları trenin o anki dizilimine göre hesaplanır; ağır trende de Shift aynı işe yarar
             float cruise = Mathf.Max(1f, shipController != null ? shipController.EstimateCruiseSpeed() : 0f);
-            _combat.ConfigureRaiders(raiderWaves.ToSettings(cruise));
+            _combat.ConfigureRaiders(raiderWaves.ToSettings(cruise, _raids.IsMassRaid));
         }
 
         private const float AsteroidAudioRange = 22f;

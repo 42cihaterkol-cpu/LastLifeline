@@ -14,6 +14,7 @@ namespace Game.Runtime
         private const float Width = 440f;
         private const float Height = 26f;
         private const float Gap = 3f;
+        private const string MassRaidText = "TOPLU BASKIN: Korsan filosu yaklaşıyor!";
         private const string FuelLowText = "YAKIT KRİTİK: %25 altı!";
 
         // Kırmızı uyarı paleti (sarı yok)
@@ -72,6 +73,7 @@ namespace Game.Runtime
             int wagon = Mathf.Clamp(alert.WagonIndex, 0, ShipChain.MaxChainLength - 1);
             return alert.Kind switch
             {
+                SystemAlertKind.MassRaid => MassRaidText,
                 SystemAlertKind.FuelLow => FuelLowText,
                 SystemAlertKind.WagonDetached => _detachedTexts[kind],
                 SystemAlertKind.WagonDestroyed => _destroyedTexts[kind],

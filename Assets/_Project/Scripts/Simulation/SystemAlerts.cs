@@ -8,15 +8,17 @@ namespace Game.Simulation
     /// </summary>
     public enum SystemAlertKind
     {
-        WagonDestroyed = 0,
-        WagonDetached = 1,
+        /// <summary>TOPLU BASKIN başladı; kısa süre görünür.</summary>
+        MassRaid = 0,
+        WagonDestroyed = 1,
+        WagonDetached = 2,
 
         /// <summary>Sonraki korsan isabeti bu vagonu koparır.</summary>
-        CouplingAtRisk = 2,
-        FuelLow = 3,
-        WagonHealthCritical = 4,
-        BioCargoExpiring = 5,
-        TurretAmmoLow = 6,
+        CouplingAtRisk = 3,
+        FuelLow = 4,
+        WagonHealthCritical = 5,
+        BioCargoExpiring = 6,
+        TurretAmmoLow = 7,
     }
 
     /// <summary>Ekranda gösterilecek tek bir aktif sistem uyarısı (<c>readonly struct</c>, 0 GC). Katman: <c>Game.Simulation</c>.</summary>
@@ -55,6 +57,7 @@ namespace Game.Simulation
         public const float LowTurretAmmoThresholdRatio = 0.20f;
         public const float LowHealthThresholdRatio = 0.30f;
         public const float DestroyedAlertDurationSeconds = 5f;
+        public const float MassRaidAlertDurationSeconds = 6f;
 
         private const int MaxTrackedAlerts = 56;
         private const int MaxDestroyedRecords = 8;
@@ -91,6 +94,7 @@ namespace Game.Simulation
         private int _previousKeyCount;
         private int _currentKeyCount;
         private int _destroyedCount;
+        private float _massRaidSeconds;
 
         /// <summary>Şu an görünür (en acil en fazla <see cref="MaxVisibleAlerts"/>) uyarı sayısı. O(1).</summary>
         public int VisibleCount => _visibleCount;
@@ -105,6 +109,9 @@ namespace Game.Simulation
 
             return _visible[index];
         }
+
+        /// <summary>TOPLU BASKIN uyarısını <see cref="MassRaidAlertDurationSeconds"/> boyunca gösterir. O(1), 0 GC.</summary>
+        public void NotifyMassRaid() => _massRaidSeconds = MassRaidAlertDurationSeconds;
 
         /// <summary>Patlayan vagonu kısa süreli acil sistem uyarısı listesine ekler. O(1), 0 GC.</summary>
         public void NotifyWagonDestroyed(int moduleId, ModuleKind moduleKind)
@@ -146,6 +153,7 @@ namespace Game.Simulation
             _previousKeyCount = 0;
             _currentKeyCount = 0;
             _destroyedCount = 0;
+            _massRaidSeconds = 0f;
         }
 
         /// <summary>
@@ -166,6 +174,16 @@ namespace Game.Simulation
 
             _candidateCount = 0;
             _currentKeyCount = 0;
+
+            _massRaidSeconds -= deltaTime;
+            if (_massRaidSeconds > 0f)
+            {
+                AddCandidate(SystemAlertKind.MassRaid, moduleId: -1, ModuleKind.Hull, wagonIndex: 0);
+            }
+            else
+            {
+                _massRaidSeconds = 0f;
+            }
 
             TickDestroyedRecords(deltaTime);
 

@@ -28,12 +28,23 @@ namespace Game.Simulation
     public struct RaiderSettings
     {
         public int MaxShips;
-        public float HitPoints;
+
+        /// <summary>Korsanı düşüren taret mermisi; taretin hasarından bağımsızdır.</summary>
+        public int TurretHitsToKill;
+
+        /// <summary>
+        /// Vurulan korsan bu süre (sn) yeniden hedef alınamaz. Taret sayısı ne olursa olsun korsan trenin yanında en az
+        /// (<see cref="TurretHitsToKill"/> - 1) bekleme kadar kalır.
+        /// </summary>
+        public float HitPauseSeconds;
         public float ShotDamage;
         public float FireInterval;
         public float FireRange;
         public float DurationSeconds;
         public float SideDistance;
+
+        /// <summary>Aynı yandaki ikinci geminin fazladan uzaklığı.</summary>
+        public float LaneGap;
         public float ApproachSpeed;
         public float HeavyMaxSpeed;
         public float HunterMaxSpeed;
@@ -47,12 +58,14 @@ namespace Game.Simulation
         public static RaiderSettings Default => new RaiderSettings
         {
             MaxShips = 2,
-            HitPoints = 60f,
+            TurretHitsToKill = 3,
+            HitPauseSeconds = 1.3f,
             ShotDamage = 8f,
             FireInterval = 2f,
             FireRange = 7f,
             DurationSeconds = 20f,
             SideDistance = 4.5f,
+            LaneGap = 1.6f,
             ApproachSpeed = 12f,
             HeavyMaxSpeed = 6f,
             HunterMaxSpeed = 10f,
@@ -116,7 +129,7 @@ namespace Game.Simulation
         /// <summary>Baskın ayarlarını günceller; sahadaki gemilere de uygulanır. O(1), 0 GC.</summary>
         public void ConfigureRaiders(in RaiderSettings settings)
         {
-            if (settings.HitPoints <= 0f || settings.ShotDamage < 0f || settings.FireInterval <= 0f
+            if (settings.TurretHitsToKill < 1 || settings.HitPauseSeconds < 0f || settings.LaneGap < 0f || settings.ShotDamage < 0f || settings.FireInterval <= 0f
                 || settings.DurationSeconds <= 0f || settings.HeavySizeScale <= 0f || settings.HunterSizeScale <= 0f
                 || settings.HitsToDetach < 1)
             {
@@ -170,11 +183,12 @@ namespace Game.Simulation
                 new FlightVector2(_trainVelocityX, 0f),
                 warningSeconds: warningSeconds,
                 lifetimeSeconds: MaxThreatLifetimeSeconds,
-                hitPoints: _raiderSettings.HitPoints,
+                hitPoints: _raiderSettings.TurretHitsToKill,
                 damage: _raiderSettings.ShotDamage,
                 sizeScale: type == RaiderType.Heavy ? _raiderSettings.HeavySizeScale : _raiderSettings.HunterSizeScale,
                 canFragment: false);
 
+            int lane = NearLaneIsTaken(side, id) ? 1 : 0;
             for (int i = 0; id != 0 && i < _threats.Length; i++)
             {
                 if (_threats[i].ThreatId != id)
@@ -186,10 +200,48 @@ namespace Game.Simulation
                 raider.Raider = type;
                 raider.Stage = RaiderStage.Approach;
                 raider.StageTimer = _raiderSettings.DurationSeconds;
+
+                // İkinci sıradaki gemi trenin öbür ucuna doğru süzülür; aynı yandakiyle üst üste binmez
+                raider.Lane = lane;
+                raider.PatrolTime = lane * RaiderPatrolSeconds * 0.5f;
                 break;
             }
 
             return id;
+        }
+
+        /// <summary>Bu yanda yakın sırada uçan başka bir korsan var mı. O(C), 0 GC.</summary>
+        private bool NearLaneIsTaken(ThreatSide side, int newId)
+        {
+            for (int i = 0; i < _threats.Length; i++)
+            {
+                ref readonly SideThreatState t = ref _threats[i];
+                if (t.IsActive && t.Raider != RaiderType.None && t.ThreatId != newId && t.Side == side && t.Lane == 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Taretler bu tehdide ateş edebilir mi. Korsan trene yanaşırken ve her vuruştan hemen sonra hedef alınamaz; mermi de
+        /// harcanmaz. Diğer tehditler her zaman vurulabilir. O(1), 0 GC.
+        /// </summary>
+        private static bool CanTurretsHit(in SideThreatState threat)
+            => threat.Raider == RaiderType.None || (threat.Stage != RaiderStage.Approach && threat.HitPause <= 0f);
+
+        /// <summary>Merminin götüreceği canı verir: korsanda her mermi bir vuruştur, diğerlerinde taret hasarı. O(1), 0 GC.</summary>
+        private float TakeTurretHit(ref SideThreatState target)
+        {
+            if (target.Raider == RaiderType.None)
+            {
+                return _turretDamage;
+            }
+
+            target.HitPause = _raiderSettings.HitPauseSeconds;
+            return 1f;
         }
 
         /// <summary>Sahadaki korsanları geri çeker; henüz görünmeyenleri siler (istasyona yaklaşırken). O(C), 0 GC.</summary>
@@ -284,6 +336,7 @@ namespace Game.Simulation
 
             MeasureTrain(chain, out float minX, out float maxX);
             raider.StageTimer -= deltaTime;
+            raider.HitPause = MathF.Max(0f, raider.HitPause - deltaTime);
 
             if (raider.Stage != RaiderStage.Withdraw && (raider.StageTimer <= 0f || raider.Position.X < minX - RaiderLostDistance))
             {
@@ -314,7 +367,7 @@ namespace Game.Simulation
                 float targetX = minX + ((maxX - minX) * along);
                 desiredX = _trainVelocityX + Clamp((targetX - raider.Position.X) * 1.5f, approach);
 
-                float gapZ = hull.Z + (sideSign * _raiderSettings.SideDistance) - raider.Position.Z;
+                float gapZ = hull.Z + (sideSign * (_raiderSettings.SideDistance + (raider.Lane * _raiderSettings.LaneGap))) - raider.Position.Z;
                 desiredZ = Clamp(gapZ * 2.5f, approach);
                 if (raider.Stage == RaiderStage.Approach && MathF.Abs(gapZ) < 0.5f)
                 {

@@ -20,14 +20,26 @@ namespace Game.Runtime
         [SerializeField, Min(0f)] private float shipStaggerSeconds = 0.6f;
         [SerializeField, Min(1f)] private float durationSeconds = 20f;
 
+        [Header("TOPLU BASKIN (kestirme ve fırtınalı hat)")]
+        [Tooltip("Bu hatlarda başlayan baskının toplu olma olasılığı. Güvenli hattaki baskınlar hiç toplu olmaz.")]
+        [SerializeField, Range(0f, 1f)] private float massRaidChance = 0.3f;
+        [SerializeField, Range(2, 4)] private int massRaidShips = 3;
+        [Tooltip("Toplu baskında aynı vagona bu kadar isabet gelince vagon arkasındakilerle kopar.")]
+        [SerializeField, Min(1)] private int massHitsToDetach = 4;
+
         [Header("Gemi")]
-        [SerializeField, Min(1f)] private float hitPoints = 60f;
+        [Tooltip("Korsanı düşüren taret mermisi sayısı; taret hasarından bağımsızdır.")]
+        [SerializeField, Min(1)] private int turretHitsToKill = 3;
+        [Tooltip("Vurulan korsan bu süre yeniden vurulamaz; çok taret olsa da hemen ölmez.")]
+        [SerializeField, Min(0f)] private float hitPauseSeconds = 1.3f;
         [SerializeField, Min(0f)] private float shotDamage = 8f;
         [SerializeField, Min(1), Tooltip("Aynı vagona bu kadar isabet gelince vagon arkasındakilerle kopar.")] private int hitsToDetach = 3;
         [SerializeField, Min(0.1f)] private float fireInterval = 2f;
         [SerializeField, Min(1f)] private float fireRange = 7f;
         [SerializeField, Min(1f)] private float shotSpeed = 26f;
         [SerializeField, Min(2f)] private float sideDistance = 4.5f;
+        [Tooltip("Aynı yandaki ikinci geminin fazladan uzaklığı.")]
+        [SerializeField, Min(0f)] private float laneGap = 1.6f;
         [SerializeField, Min(1f)] private float approachSpeed = 12f;
         [SerializeField, Min(1f)] private float heavySpeedFactor = 1.15f;
         [SerializeField, Min(1f)] private float hunterSpeedFactor = 1.9f;
@@ -43,7 +55,12 @@ namespace Game.Runtime
         public float WarningSeconds => warningSeconds;
         public float ShipStaggerSeconds => shipStaggerSeconds;
         public float DurationSeconds => durationSeconds;
-        public float HitPoints => hitPoints;
+        public float MassRaidChance => massRaidChance;
+        public int MassRaidShips => massRaidShips;
+        public int MassHitsToDetach => massHitsToDetach;
+        public int TurretHitsToKill => turretHitsToKill;
+        public float HitPauseSeconds => hitPauseSeconds;
+        public float LaneGap => laneGap;
         public float ShotDamage => shotDamage;
         public int HitsToDetach => hitsToDetach;
         public float FireInterval => fireInterval;
@@ -58,23 +75,25 @@ namespace Game.Runtime
 
         /// <summary>
         /// Simülasyon ayarını kurar. Hız sınırları trenin o anki seyir hızıyla (<paramref name="cruise"/>) ölçeklenir.
-        /// O(1), 0 GC.
+        /// TOPLU BASKIN'da (<paramref name="massRaid"/>) gemi sınırı ve koparan isabet sayısı değişir. O(1), 0 GC.
         /// </summary>
-        public RaiderSettings ToSettings(float cruise) => new RaiderSettings
+        public RaiderSettings ToSettings(float cruise, bool massRaid = false) => new RaiderSettings
         {
-            MaxShips = maxShips,
-            HitPoints = hitPoints,
+            MaxShips = massRaid ? massRaidShips : maxShips,
+            TurretHitsToKill = turretHitsToKill,
+            HitPauseSeconds = hitPauseSeconds,
             ShotDamage = shotDamage,
             FireInterval = fireInterval,
             FireRange = fireRange,
             DurationSeconds = durationSeconds,
             SideDistance = sideDistance,
+            LaneGap = laneGap,
             ApproachSpeed = approachSpeed,
             HeavyMaxSpeed = cruise * heavySpeedFactor,
             HunterMaxSpeed = cruise * hunterSpeedFactor,
             HeavySizeScale = heavyScale,
             HunterSizeScale = hunterScale,
-            HitsToDetach = hitsToDetach,
+            HitsToDetach = massRaid ? massHitsToDetach : hitsToDetach,
         };
     }
 }

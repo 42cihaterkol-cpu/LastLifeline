@@ -56,6 +56,12 @@ namespace Game.Simulation
         public float FireCooldown;
         public float PatrolTime;
 
+        /// <summary>Son taret vuruşundan sonra yeniden hedef alınabilmesine kalan süre (sn).</summary>
+        public float HitPause;
+
+        /// <summary>Trene uzaklık sırası: 0 = yakın, 1 = aynı yandaki ikinci gemi.</summary>
+        public int Lane;
+
         public bool IsActive => Phase != ThreatPhase.Inactive;
 
         /// <summary><c>SpawnDelay</c> henüz dolmadıysa <c>true</c> (çarpışmaya ve görsele girmez). O(1).</summary>
@@ -711,7 +717,8 @@ namespace Game.Simulation
         /// <summary>
         /// Bir taret için yalnızca kendi konumu (<paramref name="turretPosition"/>) merkezli sınırlı
         /// <paramref name="range"/> yarıçapındaki hedefi seçer: önce <b>Tıkla-Odaklan</b> hedefi menzildeyse onu,
-        /// değilse menzildeki en yakın <see cref="ThreatPhase.Attacking"/> tehdidi döndürür. O(C), 0 GC.
+        /// değilse menzildeki en yakın <see cref="ThreatPhase.Attacking"/> tehdidi döndürür. Yanaşan veya yeni vurulan
+        /// korsan atlanır. O(C), 0 GC.
         /// </summary>
         public bool TrySelectTarget(FlightVector2 turretPosition, float range, out int selectedSlotIndex)
         {
@@ -722,7 +729,7 @@ namespace Game.Simulation
             for (int i = 0; i < _threats.Length; i++)
             {
                 ref readonly SideThreatState t = ref _threats[i];
-                if (t.Phase != ThreatPhase.Attacking)
+                if (t.Phase != ThreatPhase.Attacking || !CanTurretsHit(in t))
                 {
                     continue;
                 }
@@ -874,7 +881,8 @@ namespace Game.Simulation
                     int targetId = target.ThreatId;
                     FlightVector2 targetPosition = target.Position;
                     ThreatKind targetKind = target.Kind;
-                    target.HitPoints = MathF.Max(0f, target.HitPoints - _turretDamage);
+                    float damage = TakeTurretHit(ref target);
+                    target.HitPoints = MathF.Max(0f, target.HitPoints - damage);
                     bool destroyed = target.HitPoints <= 0f;
 
                     if (destroyed)
@@ -888,7 +896,7 @@ namespace Game.Simulation
 
                     n.Value.ShotsFired++;
                     _turretCooldownsByModuleId[moduleId] = _turretFireInterval;
-                    TurretFired?.Invoke(new TurretShotEvent(moduleId, targetId, _turretDamage, destroyed, targetPosition, targetKind));
+                    TurretFired?.Invoke(new TurretShotEvent(moduleId, targetId, damage, destroyed, targetPosition, targetKind));
                 }
                 else
                 {

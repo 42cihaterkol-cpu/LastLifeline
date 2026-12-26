@@ -25,6 +25,12 @@ namespace Game.Simulation
 
         /// <summary>İkinci ve sonraki gemiler öncekinden bu kadar sonra çıkar (sn).</summary>
         public float ShipStaggerSeconds;
+
+        /// <summary>Kestirme veya fırtınalı hatta başlayan baskının TOPLU BASKIN olma olasılığı (0..1).</summary>
+        public float MassChance;
+
+        /// <summary>TOPLU BASKIN'daki gemi sayısı.</summary>
+        public int MassShips;
     }
 
     /// <summary>
@@ -32,7 +38,7 @@ namespace Game.Simulation
     /// türde gelecek. Gemileri kendisi üretmez. Katman: <c>Game.Simulation</c> (saf C#).
     /// <para>
     /// Rastgele sayılar kalkışta (olasılık, başlangıç noktası) ve baskın başlarken (gemi sayısı, ilk yan, sonra gemi
-    /// başına bir tür) bu sırayla çekilir.
+    /// başına bir tür) bu sırayla çekilir. TOPLU BASKIN kararı ayrı bir üreteçten gelir; bu sırayı değiştirmez.
     /// </para>
     /// <para>Tüm işlemler O(1), alan O(1), 0 GC.</para>
     /// </summary>
@@ -41,7 +47,10 @@ namespace Game.Simulation
         private const float EarliestStart = 0.1f;
         private const float LatestStart = 0.45f;
 
+        private const uint MassSeedMask = 0xA5C31E97u;
+
         private XorShift32 _rng;
+        private XorShift32 _massRng;
         private float _startsAt;
         private int _shipCount;
         private int _nextShip;
@@ -51,16 +60,21 @@ namespace Game.Simulation
         public RaidSchedule(uint seed)
         {
             _rng = new XorShift32(seed);
+            _massRng = new XorShift32(seed ^ MassSeedMask);
         }
 
         /// <summary>Bu etapta başlamayı bekleyen baskın var mı. O(1).</summary>
         public bool IsPending { get; private set; }
+
+        /// <summary>Bu etapta başlayan baskın TOPLU BASKIN mı. O(1).</summary>
+        public bool IsMassRaid { get; private set; }
 
         /// <summary>Kalkış: bu etapta baskın olup olmayacağını ve yolun neresinde başlayacağını çeker. O(1), 0 GC.</summary>
         public void BeginLeg(bool shortcut, in RaidSettings settings)
         {
             IsPending = _rng.NextFloat01() < (shortcut ? settings.ShortcutChance : settings.SafeChance);
             _startsAt = _rng.NextRange(EarliestStart, LatestStart);
+            IsMassRaid = false;
         }
 
         /// <summary>Bekleyen baskın bu etapta artık başlamaz. O(1), 0 GC.</summary>
@@ -96,8 +110,10 @@ namespace Game.Simulation
         /// <param name="legSeconds">Kalkıştan beri geçen süre.</param>
         /// <param name="isRaining">Asteroit yağmuru sürüyor mu.</param>
         /// <param name="settings">Asset değerleri.</param>
+        /// <param name="isDangerousLine">Hat kestirme mi ya da şu an fırtınalı mı; TOPLU BASKIN yalnız böyle hatta çıkar.</param>
         public bool TryStart(
-            float progress, float legLength, float stationDistance, float legSeconds, bool isRaining, in RaidSettings settings)
+            float progress, float legLength, float stationDistance, float legSeconds, bool isRaining, in RaidSettings settings,
+            bool isDangerousLine = false)
         {
             if (!IsPending || legSeconds < settings.GraceSeconds
                 || progress < RaidLength(legLength, stationDistance, in settings) * _startsAt || isRaining)
@@ -109,6 +125,12 @@ namespace Game.Simulation
             _shipCount = 1 + Math.Min(settings.MaxShips - 1, (int)(_rng.NextFloat01() * settings.MaxShips));
             _firstFromTop = _rng.NextBool();
             _nextShip = 0;
+            IsMassRaid = isDangerousLine && _massRng.NextFloat01() < settings.MassChance;
+            if (IsMassRaid)
+            {
+                _shipCount = settings.MassShips;
+            }
+
             return true;
         }
 
