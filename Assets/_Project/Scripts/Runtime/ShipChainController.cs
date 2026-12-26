@@ -673,7 +673,7 @@ namespace Game.Runtime
 
             if (logEvents)
             {
-                Debug.LogError($"[ShipChainController] Vagon patladı (%0): #{id} ({destroyedNode.Value.Kind})!");
+                Debug.LogWarning($"[ShipChainController] Vagon patladı (%0): #{id} ({destroyedNode.Value.Kind})!");
             }
         }
 

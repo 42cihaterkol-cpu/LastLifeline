@@ -64,6 +64,9 @@ namespace Game.Runtime
             _ => "Onarım yalnızca istasyonda yapılabilir.",
         };
 
+        /// <summary>Kopup geride kalan vagonlar istasyona yanaşınca silindi.</summary>
+        public static string Lost(int wagons) => wagons + " vagon geride kaldı ve yüküyle kayboldu.";
+
         private static string HullAnd(int repaired) => repaired > 1 ? "Kokpit ve " + (repaired - 1) + " vagon" : "Kokpit";
 
         public static string Trade(StationServiceStatus status, ModuleTradeResult result, bool isScrap, int earned)

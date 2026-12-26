@@ -7,7 +7,7 @@ using Game.Simulation;
 
 namespace Game.Tests.PlayMode
 {
-    /// <summary>Kalkıştan sonra aynı istasyona dönüş ve kokpit canı bitince açılan yardım sorusu.</summary>
+    /// <summary>Kalkıştan sonra aynı istasyona dönüş, geride kalan vagonların silinmesi ve kokpit canı bitince açılan yardım sorusu.</summary>
     public sealed class ReturnAndRescuePlayTests : SectorFlightFixture
     {
         [UnityTest]
@@ -39,6 +39,35 @@ namespace Game.Tests.PlayMode
             }
 
             Assert.That(Hud.IsVoyageActive, Is.True, "Yeniden kalkılamadı.");
+        }
+
+        [UnityTest]
+        public IEnumerator WagonsLeftBehind_DisappearAtTheStation()
+        {
+            yield return LoadGame();
+            Assert.That(Chain.AttachedCount, Is.GreaterThan(2), "Bu test en az 2 vagon ister.");
+            Depart(threats: false);
+            yield return WaitSteps(5);
+            int lostId = Chain.Attached.Tail.Value.ModuleId;
+            Assert.That(Chain.TryBreakAfter(Chain.Hull.Next), Is.True);
+            Input.Press(Keys.dKey);
+            yield return WaitSteps(50);
+            Assert.That(Chain.HasDetachedSegment, Is.True, "Vagonlar istasyondan önce kaybolmamalı.");
+
+            // Uzun yol beklenmez: tren etabın sonuna alınır, varış oyunun kendi akışıyla olur
+            Hud.RestoreVoyage(100000f, Ship.CurrentState.CorridorDistance);
+            float deadline = Time.time + 5f;
+            while (Hud.IsVoyageActive && Time.time < deadline)
+            {
+                yield return null;
+            }
+
+            Input.Release(Keys.dKey);
+            Assert.That(Hud.Plan.IsDocked, Is.True, "Tren istasyona yanaşamadı.");
+            Assert.That(Chain.HasDetachedSegment, Is.False, "Geride kalan vagonlar silinmedi.");
+            Assert.That(Chain.AttachedCount, Is.EqualTo(2));
+            yield return null;
+            Assert.That(Wagons.GetView(lostId).gameObject.activeSelf, Is.False, "Kaybolan vagonun modeli hâlâ görünüyor.");
         }
 
         [UnityTest]

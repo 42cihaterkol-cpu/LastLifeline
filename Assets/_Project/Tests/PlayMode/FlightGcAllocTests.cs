@@ -34,7 +34,6 @@ namespace Game.Tests.PlayMode
         {
             _probe?.Dispose();
             _probe = null;
-            LogAssert.ignoreFailingMessages = false;
         }
 
         [UnityTest]
@@ -66,8 +65,6 @@ namespace Game.Tests.PlayMode
         [UnityTest]
         public IEnumerator FlightUnderAsteroids_ScriptsDoNotAllocate()
         {
-            // Vagon patlarsa oyun bilerek LogError yazar; bu testin konusu değildir
-            LogAssert.ignoreFailingMessages = true;
             yield return MeasureFlight(threats: true);
         }
 

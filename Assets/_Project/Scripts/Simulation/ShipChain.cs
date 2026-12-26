@@ -753,15 +753,31 @@ namespace Game.Simulation
             return true;
         }
 
-        /// <summary>Tüm kopmuş/enkaz parçaları terk edip temizler. O(S + k), 0 GC.</summary>
-        public void AbandonDetached()
+        /// <summary>
+        /// Kopup geride kalan vagonları yükleriyle, bağlanmamış enkazı da birlikte siler; istasyona yanaşınca çağrılır.
+        /// Her vagon için <see cref="ModuleRemoved"/> tetiklenir. O(S + k), 0 GC.
+        /// </summary>
+        /// <returns>Kaybedilen vagon sayısı; bağlanmamış enkaz oyuncunun olmadığı için sayılmaz.</returns>
+        public int AbandonDetached()
         {
+            int lost = 0;
             for (int i = 0; i < _detachedSlots.Length; i++)
             {
-                _detachedSlots[i].List.Clear();
+                DoublyLinkedList<ShipModuleState> segment = _detachedSlots[i].List;
+                bool isWreck = _detachedSlots[i].IsDerelict;
                 _detachedSlots[i].CooldownRemaining = 0f;
                 _detachedSlots[i].IsDerelict = false;
+                while (segment.Head != null)
+                {
+                    DLNode<ShipModuleState> wagon = segment.Head;
+                    segment.Remove(wagon);
+                    ModuleRemoved?.Invoke(wagon);
+                    RecycleNode(wagon);
+                    lost += isWreck ? 0 : 1;
+                }
             }
+
+            return lost;
         }
 
         private const int KeyFrontFreight = 0;

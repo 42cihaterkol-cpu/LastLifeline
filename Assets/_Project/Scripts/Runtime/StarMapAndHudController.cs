@@ -58,6 +58,7 @@ namespace Game.Runtime
         private readonly string[,] _arrivalTexts = new string[RouteMapView.StationCount + 1, ShipChain.MaxChainLength + 1];
         // İlk varışta açılan istasyonun yazısı; dizinler aynı
         private readonly string[,] _openedTexts = new string[RouteMapView.StationCount + 1, ShipChain.MaxChainLength + 1];
+        private readonly string[] _lostTexts = new string[ShipChain.MaxChainLength + 1];
         // Teslimat tutarı yazıya ancak çizilirken eklenir (Update içinde yazı birleştirilmez)
         private string _deliveryNotice;
         private int _deliveryNoticePay;
@@ -344,6 +345,11 @@ namespace Game.Runtime
                 {
                     _openedTexts[station, wrecks] = "Yeni istasyon açıldı! " + _arrivalTexts[station, wrecks];
                 }
+            }
+
+            for (int lost = 0; lost < _lostTexts.Length; lost++)
+            {
+                _lostTexts[lost] = WagonMessages.Lost(lost);
             }
 
             _voyageTexts = new string[longest.Length][];
@@ -808,13 +814,14 @@ namespace Game.Runtime
             _voyageText = HudTexts.Pick(_voyageTexts[_voyage.DestinationNodeId], Mathf.CeilToInt(_voyage.Remaining));
         }
 
-        /// <summary>İstasyona yanaşır: enkazları açar, buraya gelen yükü teslim eder, görevleri işler; hepsi bittiyse zafer ekranını bir kez açar. Varışta ve geri dönüşte aynıdır. O(n).</summary>
+        /// <summary>İstasyona yanaşır: geride kalan vagonları siler, enkazları açar, buraya gelen yükü teslim eder, görevleri işler; hepsi bittiyse zafer ekranını bir kez açar. Varışta ve geri dönüşte aynıdır. O(n).</summary>
         /// <param name="station">Yanaşılan istasyon.</param>
         /// <param name="opened">İstasyon bu varışla ilk kez mi açıldı.</param>
         private void DockAt(int station, bool opened)
         {
             _history.Clear();
-            SetStationPresence(true);
+            SetStationPresence(true); // geri sarma kayıtları burada silinir
+            LeaveLostWagons();
             int inspected = RevealWrecks();
             _statusNotice = (opened ? _openedTexts : _arrivalTexts)[station, Mathf.Clamp(inspected, 0, ShipChain.MaxChainLength)];
             bool won = opened && _victory.RecordOpening();
@@ -837,6 +844,17 @@ namespace Game.Runtime
             {
                 _victoryScreen.SetEarnings(_victory.Earnings);
                 _screenStack.Push(GameScreen.Victory);
+            }
+        }
+
+        /// <summary>Kopup geride kalan vagonları siler ve oyuncuya kaç vagon kaybettiğini söyler. O(n), 0 GC.</summary>
+        private void LeaveLostWagons()
+        {
+            ShipChain chain = chainController != null ? chainController.Chain : null;
+            int lost = chain != null ? chain.AbandonDetached() : 0;
+            if (lost > 0)
+            {
+                Warn(HudTexts.Pick(_lostTexts, lost));
             }
         }
 
