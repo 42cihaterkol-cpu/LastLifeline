@@ -19,6 +19,12 @@ namespace Game.Runtime
         Leaderboard = 4,
         Victory = 5,
         FuelRescue = 6,
+
+        /// <summary>Yeni oyunun giriş yazısı.</summary>
+        Intro = 7,
+
+        /// <summary>İstasyona ulaşan enkazdan çıkan kayıt.</summary>
+        StoryNote = 8,
     }
 
     /// <summary>
@@ -77,6 +83,9 @@ namespace Game.Runtime
         private GameOverScreen _gameOverScreen;
         private VictoryScreen _victoryScreen;
         private LeaderboardScreen _leaderboardScreen;
+        private IntroScreen _introScreen;
+        private StoryNoteScreen _noteScreen;
+        private StoryLog _storyLog;
         private VictoryRules _victory;
         private MissionPanel _missions;
         private float _lastCorridorDistance;
@@ -124,6 +133,9 @@ namespace Game.Runtime
         public RoutePlan Plan => _routePlan;
         public RouteEditHistory History => _history;
         public WorldEvents WorldEvents => _worldEvents;
+
+        /// <summary>Enkaz kayıtlarının sırası. O(1).</summary>
+        public StoryLog StoryLog => _storyLog;
         public UIScreenStack<GameScreen> ScreenStack => _screenStack;
         public ReputationModel ReputationModel => _reputationModel;
         public CreditWallet Wallet => _wallet;
@@ -182,6 +194,10 @@ namespace Game.Runtime
                 throw new System.InvalidOperationException("Oyun kuralları asset'i bağlı değil (Data/GameRules).");
             }
 
+            StoryDefinition story = rules.Story != null
+                ? rules.Story
+                : throw new System.InvalidOperationException("Hikâye asset'i bağlı değil (Data/Story, GameRules içinden).");
+            _storyLog = new StoryLog(story.WreckLogCount);
             _hudTexts = new HudTexts(rules.Wagons.MaxRepairKits);
 
             // Aynı nesnedeki bileşen: istasyon ve fiyat asset'leri oradadır
@@ -206,10 +222,12 @@ namespace Game.Runtime
             _advisor = new RouteAdvisor(_routePlan, _draft, _history, _planner, rules.StormRouteCostFactor);
             _screenStack = new UIScreenStack<GameScreen>(8);
             _screenStack.Push(GameScreen.FlightHud);
+            // Sahne her yeni oyunda bir kez kurulur; giriş yazısı da yalnızca burada açılır
+            _screenStack.Push(GameScreen.Intro);
 
             _reputationModel = new ReputationModel(rules.StartingReputation);
             _wallet = new CreditWallet(rules.StartingCredits);
-            _victory = new VictoryRules(rules.GoalStations, rules.GoalEarnings, rules.GoalOpenedStations);
+            _victory = new VictoryRules(rules.GoalStations, rules.GoalEarnings, rules.GoalOpenedStations, rules.GoalWrecks);
             _missions = new MissionPanel(_victory);
             _flightHud = new FlightHudScreen(_hudTexts, new WagonBar(_hudTexts, LoadSilhouettes(), Turret.Ammo),
                 new AlertBanners(WagonTexts.BuildKindLabels(), in alerts), _telegraphBanner, _missions, Economy.RewindPrice, rules.Wagons.MaxWagons);
@@ -218,7 +236,9 @@ namespace Game.Runtime
             _rescues = new RescueShips(rules, _menuWindow, _wallet, shipController, chainController, defenseController);
             _pauseScreen = new PauseScreen(_menuWindow);
             _gameOverScreen = new GameOverScreen(_menuWindow);
-            _victoryScreen = new VictoryScreen(_menuWindow);
+            _victoryScreen = new VictoryScreen(_menuWindow, story.VictoryText);
+            _introScreen = new IntroScreen(_menuWindow, story.IntroText);
+            _noteScreen = new StoryNoteScreen(_menuWindow, story, _storyLog);
             _leaderboardScreen = new LeaderboardScreen(_menuWindow);
             _isGameOver = false;
             _wasDocked = true;
@@ -504,7 +524,7 @@ namespace Game.Runtime
 
         private void LateUpdate()
         {
-            ApplyPause(IsPauseMenuOpen() || IsRescueOfferOpen() || (IsLeaderboardOpen() && !_isGameOver));
+            ApplyPause(IsStoryOpen() || IsPauseMenuOpen() || IsRescueOfferOpen() || (IsLeaderboardOpen() && !_isGameOver));
             UpdateRouteMap();
         }
 
@@ -643,8 +663,8 @@ namespace Game.Runtime
                 return;
             }
 
-            // Duraklatma, liderlik ve zafer ekranında yalnızca ESC çalışır
-            if (IsPauseMenuOpen() || IsLeaderboardOpen() || IsVictoryOpen())
+            // Hikâye, duraklatma, liderlik ve zafer ekranında yalnızca ESC çalışır
+            if (IsStoryOpen() || IsPauseMenuOpen() || IsLeaderboardOpen() || IsVictoryOpen())
             {
                 if (kb.escapeKey.wasPressedThisFrame)
                 {
@@ -728,6 +748,14 @@ namespace Game.Runtime
             else if (current == GameScreen.Victory)
             {
                 HandleMenuAction(_victoryScreen.Draw());
+            }
+            else if (current == GameScreen.Intro)
+            {
+                HandleMenuAction(_introScreen.Draw());
+            }
+            else if (current == GameScreen.StoryNote)
+            {
+                HandleMenuAction(_noteScreen.Draw());
             }
             else if (current == GameScreen.FuelRescue)
             {
@@ -814,7 +842,7 @@ namespace Game.Runtime
             _voyageText = HudTexts.Pick(_voyageTexts[_voyage.DestinationNodeId], Mathf.CeilToInt(_voyage.Remaining));
         }
 
-        /// <summary>İstasyona yanaşır: geride kalan vagonları siler, enkazları açar, buraya gelen yükü teslim eder, görevleri işler; hepsi bittiyse zafer ekranını bir kez açar. Varışta ve geri dönüşte aynıdır. O(n).</summary>
+        /// <summary>İstasyona yanaşır: geride kalan vagonları siler, enkazları açar, buraya gelen yükü teslim eder, görevleri işler; hepsi bittiyse zafer ekranını bir kez açar. Enkaz kaydı en üstte açılır, zafer onun altından gelir. Varışta ve geri dönüşte aynıdır. O(n).</summary>
         /// <param name="station">Yanaşılan istasyon.</param>
         /// <param name="opened">İstasyon bu varışla ilk kez mi açıldı.</param>
         private void DockAt(int station, bool opened)
@@ -825,6 +853,11 @@ namespace Game.Runtime
             int inspected = RevealWrecks();
             _statusNotice = (opened ? _openedTexts : _arrivalTexts)[station, Mathf.Clamp(inspected, 0, ShipChain.MaxChainLength)];
             bool won = opened && _victory.RecordOpening();
+            for (int i = 0; i < inspected; i++)
+            {
+                won |= _victory.RecordWreck();
+            }
+
             if (chainController != null && chainController.Chain != null)
             {
                 int pay = TripEconomy.Deliver(
@@ -844,6 +877,11 @@ namespace Game.Runtime
             {
                 _victoryScreen.SetEarnings(_victory.Earnings);
                 _screenStack.Push(GameScreen.Victory);
+            }
+
+            if (_storyLog.HasNote)
+            {
+                _screenStack.Push(GameScreen.StoryNote);
             }
         }
 
@@ -875,7 +913,7 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>Varışta bağlı enkazların içeriğini açar ve duyurur, geride kalan enkazı kaldırır. O(n).</summary>
+        /// <summary>Varışta bağlı enkazların içeriğini açar, duyurur ve kayıtlarını sıraya koyar; geride kalan enkazı kaldırır. O(n).</summary>
         private int RevealWrecks()
         {
             ShipChain chain = chainController != null ? chainController.Chain : null;
@@ -890,6 +928,7 @@ namespace Game.Runtime
                 if (n.Value.IsUninspectedDerelict)
                 {
                     Telegraph(SignalPriority.Trade, TelegraphKind.WreckRevealed, (int)n.Value.HiddenDerelictOutcome);
+                    _storyLog.Deliver(n.Value.HiddenDerelictOutcome);
                 }
             }
 
@@ -1059,7 +1098,11 @@ namespace Game.Runtime
         /// <summary>Geri (<c>ESC</c>) tuşu: üst ekran varsa kapatıp öncekine döner; ana HUD'daysa duraklatma menüsünü açar.</summary>
         public void HandleBackOrPause()
         {
-            if (_screenStack.CanGoBack)
+            if (_screenStack.TryPeek(out GameScreen top) && top == GameScreen.StoryNote)
+            {
+                CloseNote();
+            }
+            else if (_screenStack.CanGoBack)
             {
                 _screenStack.TryPop(out _);
             }
@@ -1512,6 +1555,19 @@ namespace Game.Runtime
             }
         }
 
+        /// <summary>Okunan kaydı kapatır; bekleyen kayıt varsa pencere onunla açık kalır. O(1), 0 GC.</summary>
+        private void CloseNote()
+        {
+            if (!_storyLog.Close())
+            {
+                _screenStack.TryPop(out _);
+            }
+        }
+
+        /// <summary>Giriş yazısı veya enkaz kaydı açıksa <c>true</c>; okunurken zaman durur.</summary>
+        private bool IsStoryOpen()
+            => _screenStack.TryPeek(out GameScreen top) && (top == GameScreen.Intro || top == GameScreen.StoryNote);
+
         private bool IsVictoryOpen() => _screenStack.TryPeek(out GameScreen top) && top == GameScreen.Victory;
 
         private bool IsLeaderboardOpen() => _screenStack.TryPeek(out GameScreen top) && top == GameScreen.Leaderboard;
@@ -1537,6 +1593,9 @@ namespace Game.Runtime
             {
                 case MenuAction.Close:
                     _screenStack.TryPop(out _);
+                    break;
+                case MenuAction.CloseNote:
+                    CloseNote();
                     break;
                 case MenuAction.OpenMap:
                     _screenStack.Push(GameScreen.StarMapEditor);

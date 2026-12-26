@@ -33,6 +33,9 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void Goal_NeedsFiveWrecks() => Assert.That(Load().GoalWrecks, Is.EqualTo(5));
+
+        [Test]
         public void Asset_KeepsTheOldValues()
         {
             GameRulesDefinition rules = Load();

@@ -53,10 +53,11 @@ namespace Game.Runtime
             _display.Show(in signal);
         }
 
-        /// <summary>Telgraf haritada, istasyon panellerinde, liderlik ve zafer ekranında görünmez.</summary>
+        /// <summary>Telgraf haritada, istasyon panellerinde, liderlik, zafer ve hikâye ekranlarında görünmez.</summary>
         public static bool IsShownOn(GameScreen screen)
             => screen != GameScreen.StarMapEditor && screen != GameScreen.Station
-                && screen != GameScreen.Leaderboard && screen != GameScreen.Victory;
+                && screen != GameScreen.Leaderboard && screen != GameScreen.Victory
+                && screen != GameScreen.Intro && screen != GameScreen.StoryNote;
 
         /// <summary>Üstte fırtına, altında VIP, en altta telgraf şeridini çizer.</summary>
         /// <param name="top">İlk şeridin üst kenarı.</param>

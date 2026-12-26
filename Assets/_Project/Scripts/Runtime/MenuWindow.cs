@@ -8,6 +8,9 @@ namespace Game.Runtime
     {
         None = 0,
         Close,
+
+        /// <summary>Okunan enkaz kaydı kapansın; varsa sıradaki kayıt gelsin.</summary>
+        CloseNote,
         OpenMap,
         OpenLeaderboard,
         ToggleAudio,
@@ -52,6 +55,9 @@ namespace Game.Runtime
         /// <summary>Paragraf yazısı.</summary>
         public GUIStyle BodyStyle { get; private set; }
 
+        /// <summary>Sola yaslı, satır kaydıran uzun yazı.</summary>
+        public GUIStyle ParagraphStyle { get; private set; }
+
         /// <summary>Sola yaslı satır yazısı.</summary>
         public GUIStyle HintStyle { get; private set; }
 
@@ -68,6 +74,7 @@ namespace Game.Runtime
 
             BodyStyle = body;
             _buttonStyle = button;
+            ParagraphStyle = new GUIStyle(body) { fontSize = 17, wordWrap = true, alignment = TextAnchor.UpperLeft };
             _titleStyle = new GUIStyle(title) { fontSize = 30, alignment = TextAnchor.MiddleLeft };
             HintStyle = new GUIStyle(_titleStyle) { fontSize = 18 };
             StatusStyle = new GUIStyle(HintStyle) { alignment = TextAnchor.MiddleRight };

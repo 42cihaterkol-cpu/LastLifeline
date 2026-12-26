@@ -13,10 +13,14 @@ namespace Game.Simulation
 
         /// <summary>Teslimatlardan kredi kazanmak.</summary>
         EarnCredits = 2,
+
+        /// <summary>Yolda bulunan enkazları trene bağlı olarak istasyona ulaştırmak.</summary>
+        DeliverWrecks = 3,
     }
 
     /// <summary>
-    /// Oyunun görevleri ve kazanma hedefi: açılan kilitli istasyonlar, teslimat yapılan farklı istasyonlar ve teslimat kazancı.
+    /// Oyunun görevleri ve kazanma hedefi: açılan kilitli istasyonlar, teslimat yapılan farklı istasyonlar,
+    /// teslimat kazancı ve ulaştırılan enkazlar.
     /// Katman: <c>Game.Simulation</c> (saf C#).
     /// <para>
     /// Yalnızca hedef istasyonda ücreti ödenen yük teslimat sayılır; yarı yolda bırakılan yük sayılmaz.
@@ -29,7 +33,7 @@ namespace Game.Simulation
         public const int MaxStationId = 63;
 
         /// <summary><see cref="Mission"/> değerlerinin sayısı.</summary>
-        public const int MissionCount = 3;
+        public const int MissionCount = 4;
 
         private ulong _visited;
 
@@ -37,8 +41,9 @@ namespace Game.Simulation
         /// <param name="requiredStations">Teslimat yapılması gereken farklı istasyon sayısı.</param>
         /// <param name="requiredEarnings">Teslimatlardan kazanılması gereken kredi.</param>
         /// <param name="requiredOpenings">Açılması gereken kilitli istasyon sayısı; 0 ise bu görev baştan bitmiştir.</param>
+        /// <param name="requiredWrecks">İstasyona ulaştırılması gereken enkaz sayısı; 0 ise bu görev baştan bitmiştir.</param>
         /// <exception cref="ArgumentOutOfRangeException">Sayılardan biri aralık dışındaysa.</exception>
-        public VictoryRules(int requiredStations, int requiredEarnings, int requiredOpenings = 0)
+        public VictoryRules(int requiredStations, int requiredEarnings, int requiredOpenings = 0, int requiredWrecks = 0)
         {
             if (requiredStations <= 0 || requiredStations > MaxStationId)
             {
@@ -57,6 +62,12 @@ namespace Game.Simulation
                     nameof(requiredOpenings), requiredOpenings, "Açılacak istasyon sayısı 0 ile 63 arasında olmalıdır.");
             }
 
+            if (requiredWrecks < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(requiredWrecks), requiredWrecks, "Enkaz hedefi negatif olamaz.");
+            }
+
+            RequiredWrecks = requiredWrecks;
             RequiredOpenings = requiredOpenings;
             RequiredStations = requiredStations;
             RequiredEarnings = requiredEarnings;
@@ -68,6 +79,8 @@ namespace Game.Simulation
 
         public int RequiredEarnings { get; }
 
+        public int RequiredWrecks { get; }
+
         /// <summary>İlk kez varılıp açılan kilitli istasyon sayısı.</summary>
         public int StationsOpened { get; private set; }
 
@@ -77,14 +90,19 @@ namespace Game.Simulation
         /// <summary>Teslimatlardan kazanılan toplam kredi.</summary>
         public int Earnings { get; private set; }
 
+        /// <summary>İstasyona ulaştırılan enkaz sayısı.</summary>
+        public int WrecksDelivered { get; private set; }
+
         /// <summary>Görevlerin hepsi bittiyse <c>true</c>.</summary>
-        public bool IsComplete => IsDone(Mission.OpenStations) && IsDone(Mission.ServeStations) && IsDone(Mission.EarnCredits);
+        public bool IsComplete => IsDone(Mission.OpenStations) && IsDone(Mission.ServeStations) && IsDone(Mission.EarnCredits)
+            && IsDone(Mission.DeliverWrecks);
 
         /// <summary>Görevin şu anki değeri; hedefi aşabilir. O(1), 0 GC.</summary>
         public int ProgressOf(Mission mission) => mission switch
         {
             Mission.OpenStations => StationsOpened,
             Mission.ServeStations => StationsServed,
+            Mission.DeliverWrecks => WrecksDelivered,
             _ => Earnings,
         };
 
@@ -93,6 +111,7 @@ namespace Game.Simulation
         {
             Mission.OpenStations => RequiredOpenings,
             Mission.ServeStations => RequiredStations,
+            Mission.DeliverWrecks => RequiredWrecks,
             _ => RequiredEarnings,
         };
 
@@ -105,6 +124,15 @@ namespace Game.Simulation
         {
             bool wasComplete = IsComplete;
             StationsOpened++;
+            return !wasComplete && IsComplete;
+        }
+
+        /// <summary>Trene bağlı bir enkazın istasyona ulaştığını işler. O(1), 0 GC.</summary>
+        /// <returns>Yalnızca son görevi bitiren enkazda <c>true</c>.</returns>
+        public bool RecordWreck()
+        {
+            bool wasComplete = IsComplete;
+            WrecksDelivered++;
             return !wasComplete && IsComplete;
         }
 

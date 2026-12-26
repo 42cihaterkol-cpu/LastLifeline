@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c41f7a52e6b84d0f9a3d5b7081e2c6f4, type: 3}
+  m_Name: Story
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.StoryDefinition
+  introText: "B\u00fcy\u00fck G\u00fcne\u015f Patlamas\u0131 hatlar\u0131 yakt\u0131; istasyonlar birer birer sustu. Sen Kaptan Deniz Aral's\u0131n, gemin Turna h\u00e2l\u00e2 u\u00e7abilen son y\u00fck gemilerinden. Karde\u015fin Ege yard\u0131m ta\u015f\u0131rken kayboldu; geriye zaman\u0131 birka\u00e7 saniye geri saran bir kara kutu kald\u0131. Hatlar\u0131 yeniden ba\u011fla ve onun izini s\u00fcr."
+  wreckLogs:
+  - "Ege, kay\u0131t 1: Helios'ta ila\u00e7 bitiyor. Bekleyemem, yola \u00e7\u0131k\u0131yorum."
+  - "Kay\u0131t 2: Korsanlar rotalar\u0131 \u00f6nceden biliyor. Birisi onlara haber veriyor."
+  - "Kay\u0131t 3: Konsorsiyum hatlar\u0131n kapal\u0131 kalmas\u0131n\u0131 istiyor. Fiyatlar b\u00f6yle y\u00fckseliyor."
+  - "Kay\u0131t 4: Pe\u015fimdeler. Kara kutuyu b\u0131rak\u0131yorum, Deniz bulursa anlar."
+  - "Kay\u0131t 5: Kepler'in \u00f6tesinde sinyalsiz bir liman var. Hatlar a\u00e7\u0131l\u0131nca gel."
+  freightNote: "Y\u00fcklerin aras\u0131nda bir not bulundu."
+  passengerNote: "Kurtar\u0131lan yolculardan biri: 'Bu notu size vermemi istediler.'"
+  intactBioNote: "Biyolojik kaps\u00fcllerin \u00fcst\u00fcne yap\u0131\u015ft\u0131r\u0131lm\u0131\u015f bir not bulundu."
+  spoiledBioNote: "Bozulan kaps\u00fcllerin aras\u0131nda \u0131slanm\u0131\u015f bir not var."
+  sparePartsNote: "Par\u00e7a sand\u0131\u011f\u0131n\u0131n kapa\u011f\u0131na bir not s\u0131k\u0131\u015ft\u0131r\u0131lm\u0131\u015f."
+  emptyWagonNote: "Vagon bo\u015ftu; duvar\u0131nda yaln\u0131zca bir not as\u0131l\u0131yd\u0131."
+  victoryText: "Alt\u0131 istasyon yeniden konu\u015fuyor. Telgrafta zay\u0131f bir ses: \"Deniz? Ben Ege.\""

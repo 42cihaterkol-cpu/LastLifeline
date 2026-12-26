@@ -74,6 +74,8 @@ namespace Game.Tests.EditMode
         [TestCase(GameScreen.Station, false)]
         [TestCase(GameScreen.Leaderboard, false)]
         [TestCase(GameScreen.Victory, false)]
+        [TestCase(GameScreen.Intro, false)]
+        [TestCase(GameScreen.StoryNote, false)]
         public void Telegraph_IsHiddenOnFullScreens(GameScreen screen, bool shown)
         {
             Assert.That(TelegraphBanner.IsShownOn(screen), Is.EqualTo(shown));

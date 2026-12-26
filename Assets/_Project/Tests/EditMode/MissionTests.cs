@@ -68,6 +68,35 @@ namespace Game.Tests.EditMode
             Assert.That(Enum.GetValues(typeof(Mission)).Length, Is.EqualTo(VictoryRules.MissionCount));
         }
 
+        [Test]
+        public void Victory_AlsoNeedsTheWrecks_AndTheLastWreckCanCompleteIt()
+        {
+            var rules = new VictoryRules(1, 100, 0, 5);
+            Assert.That(rules.RecordDelivery(1, 100), Is.False, "Enkazlar eksikken zafer olmaz.");
+            for (int i = 0; i < 4; i++)
+            {
+                Assert.That(rules.RecordWreck(), Is.False);
+            }
+
+            Assert.That(rules.ProgressOf(Mission.DeliverWrecks), Is.EqualTo(4));
+            Assert.That(rules.TargetOf(Mission.DeliverWrecks), Is.EqualTo(5));
+            Assert.That(rules.IsComplete, Is.False);
+            Assert.That(rules.RecordWreck(), Is.True);
+            Assert.That(rules.RecordWreck(), Is.False, "Zafer bir kez bildirilir.");
+        }
+
+        [Test]
+        public void WrecksFirst_ThenMoney_CompletesOnTheDelivery()
+        {
+            var rules = new VictoryRules(1, 100, 0, 1);
+            Assert.That(rules.RecordWreck(), Is.False);
+            Assert.That(rules.RecordDelivery(1, 100), Is.True);
+        }
+
+        [Test]
+        public void BadWreckTarget_IsRejected()
+            => Assert.Throws<ArgumentOutOfRangeException>(() => new VictoryRules(6, 100, 3, -1));
+
         [TestCase(-1)]
         [TestCase(64)]
         public void BadOpeningTarget_IsRejected(int openings)
@@ -87,6 +116,27 @@ namespace Game.Tests.EditMode
             Assert.That(panel.ProgressOf(Mission.EarnCredits), Is.EqualTo("0/10.000"));
             Assert.That(panel.IsDone(Mission.OpenStations), Is.False);
         }
+
+        [Test]
+        public void Panel_ShowsTheWreckMission()
+        {
+            var rules = new VictoryRules(6, 10000, 3, 5);
+            var panel = new MissionPanel(rules);
+            Assert.That(panel.TitleOf(Mission.DeliverWrecks), Is.EqualTo("5 enkaz bul ve istasyona ulaştır"));
+            Assert.That(panel.ProgressOf(Mission.DeliverWrecks), Is.EqualTo("0/5"));
+            for (int i = 0; i < 6; i++)
+            {
+                rules.RecordWreck();
+            }
+
+            panel.Refresh(rules);
+            Assert.That(panel.ProgressOf(Mission.DeliverWrecks), Is.EqualTo("5/5"));
+            Assert.That(panel.IsDone(Mission.DeliverWrecks), Is.True);
+        }
+
+        [Test]
+        public void EveryRow_FitsInsideThePanel()
+            => Assert.That(MissionPanel.ContentHeight, Is.LessThanOrEqualTo(FlightHudLayout.SideHeight));
 
         [Test]
         public void Panel_FollowsTheProgress_AndStopsAtTheTarget()

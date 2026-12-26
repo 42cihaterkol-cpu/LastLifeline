@@ -17,6 +17,7 @@ MonoBehaviour:
   goalStations: 6
   goalEarnings: 10000
   goalOpenedStations: 3
+  goalWrecks: 5
   unitsPerMapUnit: 22
   shortcutHazard: 2.3
   tankerPricing:
@@ -86,3 +87,4 @@ MonoBehaviour:
     MassRaidSeconds: 6
   rewindHoldSeconds: 0.25
   rewindSpeed: 3
+  story: {fileID: 11400000, guid: 7e90b3d14c5f4a2886d1f0a95c37e2b8, type: 2}

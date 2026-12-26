@@ -5,7 +5,7 @@ namespace Game.Runtime
 {
     /// <summary>
     /// Oyunun genel kuralları: başlangıç, kazanma hedefi, harita, tamir, yakıt tankeri, enkaz, fırtına, yolcular, uyarılar ve
-    /// Zaman Pusulası.
+    /// Zaman Pusulası; hikâye metinlerinin asset'i de buradan bağlanır.
     /// Katman: <c>Game.Runtime</c>. Çalışma zamanında yalnızca okunur; oyun durumu burada tutulmaz. O(1), 0 GC.
     /// </summary>
     [CreateAssetMenu(fileName = "GameRules", menuName = "Last Lifeline/Game Rules")]
@@ -15,13 +15,15 @@ namespace Game.Runtime
         [SerializeField, Range(ReputationModel.MinReputation, ReputationModel.MaxReputation)] private float startingReputation = 100f;
         [SerializeField, Min(0)] private int startingCredits = 500;
 
-        [Header("Görevler (üçü de bitince zafer)")]
+        [Header("Görevler (hepsi bitince zafer)")]
         [Tooltip("En az bir teslimat yapılması gereken farklı istasyon sayısı.")]
         [SerializeField, Range(1, StationContracts.StationCount)] private int goalStations = StationContracts.StationCount;
         [Tooltip("Teslimatlardan kazanılması gereken toplam kredi.")]
         [SerializeField, Min(1)] private int goalEarnings = 10000;
         [Tooltip("Hattı alınıp ilk kez varılması gereken kilitli istasyon sayısı.")]
         [SerializeField, Range(0, StationContracts.StationCount)] private int goalOpenedStations = 3;
+        [Tooltip("Yolda bulunup trene bağlı olarak istasyona ulaştırılması gereken enkaz sayısı.")]
+        [SerializeField, Range(0, 20)] private int goalWrecks = 5;
 
         [Header("Harita")]
         [Tooltip("Haritadaki 1 birimin sefer mesafesi. İstasyon konumları Data/Stations asset'lerindedir.")]
@@ -86,11 +88,16 @@ namespace Game.Runtime
         [Tooltip("Sarma hızı: 1 saniyede kaç saniyelik kayıt geri alınır.")]
         [SerializeField, Min(1)] private int rewindSpeed = 3;
 
+        [Header("Hikâye")]
+        [Tooltip("Giriş yazısı, enkaz kayıtları ve zafer cümlesi (Data/Story).")]
+        [SerializeField] private StoryDefinition story;
+
         public float StartingReputation => startingReputation;
         public int StartingCredits => startingCredits;
         public int GoalStations => goalStations;
         public int GoalEarnings => goalEarnings;
         public int GoalOpenedStations => goalOpenedStations;
+        public int GoalWrecks => goalWrecks;
         public float UnitsPerMapUnit => unitsPerMapUnit;
         public float ShortcutHazard => shortcutHazard;
         public TankerPricing TankerPricing => tankerPricing;
@@ -106,6 +113,7 @@ namespace Game.Runtime
         public AlertTuning Alerts => alerts;
         public float RewindHoldSeconds => rewindHoldSeconds;
         public int RewindSpeed => rewindSpeed;
+        public StoryDefinition Story => story;
 
         /// <summary>Etapta enkaz çıkma olasılığı. O(1), 0 GC.</summary>
         public float WreckChance(bool shortcut) => shortcut ? shortcutWreckChance : safeWreckChance;

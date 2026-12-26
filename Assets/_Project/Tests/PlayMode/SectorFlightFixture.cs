@@ -68,13 +68,18 @@ namespace Game.Tests.PlayMode
             Time.timeScale = 1f;
         }
 
-        /// <summary>Oyun sahnesini tek başına açar ve bileşenlerini bulur.</summary>
+        /// <summary>Oyun sahnesini tek başına açar, bileşenlerini bulur ve oyuncu gibi giriş yazısını geçer.</summary>
         protected IEnumerator LoadGame()
         {
             SceneManager.LoadScene(GameScene);
             yield return null;
             yield return null;
             FindGameObjects();
+            if (Hud.ScreenStack.TryPeek(out GameScreen top) && top == GameScreen.Intro)
+            {
+                Hud.HandleBackOrPause();
+                yield return null; // duraklatma karenin sonunda kalkar
+            }
         }
 
         protected void FindGameObjects()

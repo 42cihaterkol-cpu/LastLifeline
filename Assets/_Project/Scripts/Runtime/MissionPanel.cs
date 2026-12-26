@@ -13,8 +13,12 @@ namespace Game.Runtime
     public sealed class MissionPanel
     {
         private const float BoxSize = 14f;
-        private const float RowHeight = 28f;
+        private const float RowHeight = 21f;
         private const float ProgressWidth = 92f;
+        private const float RowsTop = 33f;
+
+        /// <summary>Başlığın ve bütün görev satırlarının yüksekliği; panele sığmalıdır.</summary>
+        public const float ContentHeight = RowsTop + (VictoryRules.MissionCount * RowHeight);
 
         // Binlik ayırıcı bilgisayarın diline göre değişmesin
         private static readonly NumberFormatInfo Thousands = new NumberFormatInfo
@@ -91,7 +95,7 @@ namespace Game.Runtime
 
             for (int i = 0; i < _titles.Length; i++)
             {
-                float y = panel.y + 33f + (i * RowHeight);
+                float y = panel.y + RowsTop + (i * RowHeight);
                 DrawBox(new Rect(x, y + ((RowHeight - BoxSize) * 0.5f), BoxSize, BoxSize), _done[i]);
                 Text(new Rect(x + BoxSize + 8f, y, w - BoxSize - 8f - ProgressWidth, RowHeight), _titles[i], _textStyle,
                     _done[i] ? Muted : OffWhite);
@@ -120,6 +124,7 @@ namespace Game.Runtime
         {
             Mission.OpenStations => "Kilitli istasyonları aç",
             Mission.ServeStations => "Her istasyona yük teslim et",
+            Mission.DeliverWrecks => Number(target) + " enkaz bul ve istasyona ulaştır",
             _ => "Teslimatlardan toplam " + Number(target) + " kr kazan",
         };
     }
