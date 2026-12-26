@@ -43,6 +43,8 @@ namespace Game.Runtime
 
         private EconomyRules _economy;
         private StarMap _starMap;
+        private TrackNetwork _tracks;
+        private TrackMapPanel _trackPanel;
         private RoutePlan _routePlan;
         private RouteEditHistory _history;
         private UIScreenStack<GameScreen> _screenStack;
@@ -54,6 +56,8 @@ namespace Game.Runtime
         private string _statusNotice = string.Empty;
         // Varış yazıları baştan kurulur: [istasyon, açılan enkaz sayısı]
         private readonly string[,] _arrivalTexts = new string[RouteMapView.StationCount + 1, ShipChain.MaxChainLength + 1];
+        // İlk varışta açılan istasyonun yazısı; dizinler aynı
+        private readonly string[,] _openedTexts = new string[RouteMapView.StationCount + 1, ShipChain.MaxChainLength + 1];
         // Teslimat tutarı yazıya ancak çizilirken eklenir (Update içinde yazı birleştirilmez)
         private string _deliveryNotice;
         private int _deliveryNoticePay;
@@ -119,6 +123,8 @@ namespace Game.Runtime
         private float _confirmCloseAt;
         private string _confirmText = string.Empty;
         private const float ConfirmCloseDelay = 1.5f;
+        private const int StartStation = StationContracts.AlphaDock;
+        private const string ExpeditionHint = "Rota keşfedilmemiş istasyonda bitiyor; önce oraya var, sonra devam et.";
         private const string DepartHint = "D / W ile yola çık.";
         private static readonly string[] InfoTitles = { "İstasyon", "Mesafe", "Risk", "Süre" };
         private static readonly Color MapPlate = new Color(0.12f, 0.365f, 0.45f, 1f);
@@ -134,7 +140,14 @@ namespace Game.Runtime
             ? economy.ToRules()
             : throw new System.InvalidOperationException("Ekonomi asset'i bağlı değil (Data/Economy).");
 
-        public StarMap Map => _starMap;
+        /// <summary>İstasyon asset'lerinden kurulan harita; ilk erişimde bir kez kurulur. O(1).</summary>
+        public StarMap Map => _starMap ??= StarMap.CreateRing(
+            GetComponent<StationScreenController>().BuildMapNodes(), rules.UnitsPerMapUnit, rules.ShortcutHazard);
+
+        /// <summary>Kilitli istasyonlar ve satın alınan hatlar; ilk erişimde bir kez kurulur. O(1).</summary>
+        public TrackNetwork Tracks => _tracks ??= new TrackNetwork(
+            Map, GetComponent<StationScreenController>().BuildLocks(), StartStation, Economy);
+
         public RoutePlan Plan => _routePlan;
         public RouteEditHistory History => _history;
         public WorldEvents WorldEvents => _worldEvents;
@@ -203,16 +216,18 @@ namespace Game.Runtime
 
             // Aynı nesnedeki bileşen: istasyon ve fiyat asset'leri oradadır
             _stationScreen = GetComponent<StationScreenController>();
-            _starMap = StarMap.CreateRing(_stationScreen.BuildMapNodes(), rules.UnitsPerMapUnit, rules.ShortcutHazard);
+            _starMap = Map;
+            _tracks = Tracks;
+            _trackPanel = new TrackMapPanel(Economy);
             BuildVoyageTexts();
-            _planner = new RoutePlanner(_starMap, Economy);
+            _planner = new RoutePlanner(_starMap, Economy, _tracks);
             CreateWorldEvents();
             _flightHud = new FlightHudScreen(_hudTexts, new WagonBar(_hudTexts, LoadSilhouettes()),
                 new AlertBanners(WagonTexts.BuildKindLabels()), _telegraphBanner, Economy.RewindPrice);
-            _routePlan = new RoutePlan(_starMap, startNodeId: 1, initialCapacity: 32, isDocked: true);
+            _routePlan = new RoutePlan(_starMap, startNodeId: StartStation, initialCapacity: 32, isDocked: true);
             _voyage = new Voyage(_routePlan);
             _history = new RouteEditHistory(initialCapacity: 64);
-            _draft = new RouteDraft(_routePlan, _history);
+            _draft = new RouteDraft(_routePlan, _history, _tracks);
             _advisor = new RouteAdvisor(_routePlan, _draft, _history, _planner, rules.StormRouteCostFactor);
             _screenStack = new UIScreenStack<GameScreen>(8);
             _screenStack.Push(GameScreen.FlightHud);
@@ -314,6 +329,11 @@ namespace Game.Runtime
                 {
                     _arrivalTexts[station, wrecks] = arrived + ": " + wrecks + " enkaz vagonunun içeriği açığa çıktı.";
                 }
+
+                for (int wrecks = 0; wrecks <= ShipChain.MaxChainLength; wrecks++)
+                {
+                    _openedTexts[station, wrecks] = "Yeni istasyon açıldı! " + _arrivalTexts[station, wrecks];
+                }
             }
 
             _voyageTexts = new string[longest.Length][];
@@ -333,7 +353,7 @@ namespace Game.Runtime
         private void CreateWorldEvents()
         {
             WorldEventSettings settings = rules.ToWorldEvents();
-            _worldEvents = new WorldEvents(_starMap, in settings, (uint)System.Environment.TickCount);
+            _worldEvents = new WorldEvents(_starMap, in settings, (uint)System.Environment.TickCount, _tracks);
             _telegraphTexts = new TelegraphTexts(_starMap);
             _telegraphBanner = new TelegraphBanner(_telegraphTexts, _telegraphDisplay);
         }
@@ -758,9 +778,11 @@ namespace Game.Runtime
             if (_voyage.Advance(delta))
             {
                 _history.Clear();
+                // İstasyon, yük teslim edilmeden önce açılır
+                bool opened = _tracks.Arrive(_voyage.DestinationNodeId);
                 SetStationPresence(true);
                 int inspected = RevealWrecks();
-                _statusNotice = _arrivalTexts[_voyage.DestinationNodeId, Mathf.Clamp(inspected, 0, ShipChain.MaxChainLength)];
+                _statusNotice = (opened ? _openedTexts : _arrivalTexts)[_voyage.DestinationNodeId, Mathf.Clamp(inspected, 0, ShipChain.MaxChainLength)];
                 if (chainController != null && chainController.Chain != null)
                 {
                     int pay = TripEconomy.Deliver(
@@ -1091,6 +1113,7 @@ namespace Game.Runtime
             if (!open)
             {
                 _draft.Reset();
+                _trackPanel.Reset();
                 _mapDirty = true;
                 return;
             }
@@ -1138,9 +1161,17 @@ namespace Game.Runtime
         /// <summary>Tıklanan istasyonu uğranacaklar sırasına ekler; sıradaki son istasyona tekrar tıklamak çıkarır.</summary>
         private void ToggleWaypoint(int nodeId)
         {
-            if (_draft.Toggle(nodeId) == RouteDraftResult.AlreadyThere)
+            switch (_draft.Toggle(nodeId))
             {
-                Warn("Rota zaten burada bitiyor; önce başka bir istasyon seç.");
+                case RouteDraftResult.AlreadyThere:
+                    Warn("Rota zaten burada bitiyor; önce başka bir istasyon seç.");
+                    break;
+                case RouteDraftResult.StationLocked:
+                    Warn(TrackMapPanel.HintOf(_tracks.Check(nodeId, _routePlan.IsDocked, Credits)));
+                    break;
+                case RouteDraftResult.ExpeditionEndsHere:
+                    Warn(ExpeditionHint);
+                    break;
             }
 
             _mapDirty = true;
@@ -1149,9 +1180,14 @@ namespace Game.Runtime
         /// <summary>Seçilen istasyonları tıklama sırasıyla gezen rotayı tek Undo adımında ekler.</summary>
         private void PlanWaypoints(RouteEdgeKind kind)
         {
-            if (_draft.Plan(kind) == RouteDraftResult.NothingSelected)
+            switch (_draft.Plan(kind))
             {
-                Warn("Önce haritadan istasyonları sırayla seç.");
+                case RouteDraftResult.NothingSelected:
+                    Warn("Önce haritadan istasyonları sırayla seç.");
+                    break;
+                case RouteDraftResult.ExpeditionEndsHere:
+                    Warn(ExpeditionHint);
+                    break;
             }
         }
 
@@ -1208,6 +1244,9 @@ namespace Game.Runtime
                     return;
                 case RouteAdviceResult.TankTooSmall:
                     Warn("Depo kapasitesi hiçbir etaba yetmiyor; yakıt vagonu eklemeyi dene.");
+                    return;
+                case RouteAdviceResult.OnlyLockedCargo:
+                    Warn("Bütün yükler kilitli istasyonlara gidiyor. Hattı aldıysan istasyonu haritadan kendin seç.");
                     return;
                 case RouteAdviceResult.NotApplied:
                     return;
@@ -1267,9 +1306,10 @@ namespace Game.Runtime
             {
                 _mapOrder[i] = string.Empty;
                 _mapView.SetStationRing(i, false);
+                _mapView.SetStationVisible(i, _tracks.CanVisit(i + 1));
                 for (int j = i + 1; j < RouteMapView.StationCount; j++)
                 {
-                    _mapView.SetLane(i, j, false);
+                    _mapView.SetLane(i, j, false, _tracks.HasLine(i + 1, j + 1));
                 }
             }
 
@@ -1403,14 +1443,25 @@ namespace Game.Runtime
             RefreshStationLabels();
         }
 
-        /// <summary>İstasyon adını, ziyaret sırasını ve güvenli hatlarla kaç durak uzakta olduğunu yazar. O(V + E).</summary>
+        /// <summary>
+        /// İstasyon adını, ziyaret sırasını ve güvenli hatlarla kaç durak uzakta olduğunu yazar; kilitlinin adı görünmez.
+        /// O(V + E).
+        /// </summary>
         private void RefreshStationLabels()
         {
             _planner.ComputeHops(_routePlan.StartNodeId, _hopCounts);
             for (int i = 0; i < RouteMapView.StationCount; i++)
             {
+                TrackState state = _tracks.StateOf(i + 1);
+                if (state == TrackState.Locked)
+                {
+                    _mapStationLabels[i] = string.Empty;
+                    continue;
+                }
+
                 string label = _mapOrder[i].Length == 0 ? GetStationName(i + 1) : $"[{_mapOrder[i]}] {GetStationName(i + 1)}";
-                _mapStationLabels[i] = _hopCounts[i] > 0 ? $"{label} ({_hopCounts[i]} durak)" : label;
+                label = _hopCounts[i] > 0 ? $"{label} ({_hopCounts[i]} durak)" : label;
+                _mapStationLabels[i] = state == TrackState.Connected ? label + " - keşfedilmedi" : label;
             }
         }
 
@@ -1664,10 +1715,18 @@ namespace Game.Runtime
         private void DrawStationLabels()
         {
             RefreshCargoLabels();
+            _trackPanel.SetStyle(_mapLabelStyle);
+            _trackPanel.Tick(Time.unscaledTime);
             float lineHeight = _mapLabelStyle.fontSize + 8f;
             for (int i = 0; i < RouteMapView.StationCount; i++)
             {
                 Vector2 point = _mapView.StationLabelPoint(i);
+                if (!_tracks.CanVisit(i + 1))
+                {
+                    DrawLockedStation(i, point, lineHeight);
+                    continue;
+                }
+
                 _mapContent.text = _mapStationLabels[i];
                 float labelWidth = _mapLabelStyle.CalcSize(_mapContent).x + 12f;
                 GUI.Label(new Rect(point.x - (labelWidth * 0.5f), point.y - (lineHeight * 0.5f), labelWidth, lineHeight), _mapContent, _mapLabelStyle);
@@ -1680,6 +1739,44 @@ namespace Game.Runtime
                     Text(new Rect(point.x - 160f, point.y + (lineHeight * 0.4f), 320f, lineHeight), _mapCargoLabels[i], _mapLabelStyle, Turquoise);
                 }
             }
+        }
+
+        /// <summary>Kilitli istasyonun "?" işareti, HAT AL düğmesi ve varsa oraya giden yükün özeti. O(E), 0 GC.</summary>
+        private void DrawLockedStation(int index, Vector2 point, float lineHeight)
+        {
+            float width = lineHeight * 7f;
+            float height = lineHeight + 4f;
+            var button = new Rect(point.x - (width * 0.5f), point.y - (lineHeight * 0.1f), width, height);
+            if (_mapCargoLabels[index] != null)
+            {
+                Text(new Rect(point.x - 160f, button.yMax, 320f, lineHeight), _mapCargoLabels[index], _mapLabelStyle, Turquoise);
+            }
+
+            if (_trackPanel.Draw(index + 1, _tracks, Credits, _mapView.StationCenterPoint(index), button))
+            {
+                BuyTrack(index + 1);
+            }
+        }
+
+        /// <summary>
+        /// İstasyonun hattını satın alır. Alınınca adı ve hattı haritada görünür; istasyon ilk varışta açılır. O(E).
+        /// </summary>
+        public TrackPurchaseResult BuyTrack(int nodeId)
+        {
+            int price = _tracks.NextPrice;
+            TrackPurchaseResult result = _tracks.TryBuy(nodeId, _routePlan.IsDocked, _wallet);
+            if (result != TrackPurchaseResult.Success)
+            {
+                Warn(TrackMapPanel.HintOf(result));
+                return result;
+            }
+
+            _audio?.Play(SfxKind.Money);
+            _topWarningTimer = 0f;
+            _statusNotice = "Hat alındı (-" + price + " kr): " + GetStationName(nodeId)
+                + ". Rotanın sonuna ekleyip yola çık; varınca istasyon açılır.";
+            _mapDirty = true;
+            return result;
         }
 
         private float MapTextHeight(string text, float width)

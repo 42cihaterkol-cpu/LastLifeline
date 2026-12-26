@@ -85,6 +85,9 @@ namespace Game.Runtime
         /// <summary>Haritanın istasyonlarını bağlı asset'lerden kurar. HUD, <c>Awake</c> içinde bir kez çağırır. O(istasyon).</summary>
         public StarNode[] BuildMapNodes() => StationDefinition.BuildNodes(stations);
 
+        /// <summary>Oyuna kilitli başlayan istasyonlar, haritadaki sırayla. HUD bir kez çağırır. O(istasyon).</summary>
+        public bool[] BuildLocks() => StationDefinition.BuildLocks(stations);
+
         /// <summary>Bulunulan istasyonun fiyatları; seferdeyse son kalkılan istasyonunkiler. O(1), 0 GC.</summary>
         public StationPrices Prices
         {
@@ -147,9 +150,10 @@ namespace Game.Runtime
             _wagonTexts = new WagonPanelTexts(hudController.Economy);
             _wagonPanel = new WagonPanel(_wagonTexts, _confirm, _silhouettes);
             var cargo = new CargoManifest<CargoLabel>(MaxHeldCargo);
-            _marketActions = new MarketActions(_market, _offerLabels, cargo, Platform);
+            _marketActions = new MarketActions(_market, _offerLabels, cargo, Platform, hudController.Tracks);
             _marketTexts = new MarketPanelTexts(
-                _market, _offerLabels, cargo, MaxHeldCargo, _wagonTexts, Platform, _silhouettes, hudController.Economy);
+                _market, _offerLabels, cargo, MaxHeldCargo, _wagonTexts, Platform, _silhouettes, hudController.Economy,
+                hudController.Tracks);
             _marketPanel = new MarketPanel(_marketTexts, _wagonTexts, _market, _confirm, _silhouettes,
                 Resources.Load<Texture2D>(RepairKitIconPath), SecondsText);
 

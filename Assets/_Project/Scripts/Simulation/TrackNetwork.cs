@@ -116,6 +116,11 @@ namespace Game.Simulation
         /// <summary>Rota bu istasyonda bitebilir mi: açık ya da hattı alınmış olmalıdır. O(1), 0 GC.</summary>
         public bool CanVisit(int nodeId) => (_locked & BitOf(nodeId)) == 0;
 
+        /// <summary>
+        /// İki istasyon arasındaki hat döşeli mi: kilitli uca hat yoktur ve en az bir uç keşfedilmiş olmalıdır. O(1), 0 GC.
+        /// </summary>
+        public bool HasLine(int a, int b) => CanVisit(a) && CanVisit(b) && (IsOpen(a) || IsOpen(b));
+
         /// <summary>İstasyonun hattı şu an alınabilir mi; hiçbir şey değiştirmez. O(E), 0 GC.</summary>
         /// <param name="nodeId">Hattı istenen istasyon.</param>
         /// <param name="isDocked">Tren istasyonda mı.</param>

@@ -8,6 +8,9 @@ namespace Game.Simulation
 
         /// <summary>Yükü hedefi olmayan istasyonda bırakma.</summary>
         Drop = 2,
+
+        /// <summary>Kilitli istasyonun hattını satın alma; kimlik vagon değil istasyon numarasıdır.</summary>
+        BuyTrack = 3,
     }
 
     /// <summary>Düğmeye basınca yapılacak şey.</summary>

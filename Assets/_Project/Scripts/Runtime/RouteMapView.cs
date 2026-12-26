@@ -63,6 +63,7 @@ namespace Game.Runtime
         private Mesh _nebulaMesh;
 
         private readonly Renderer[] _stations = new Renderer[StationCount];
+        private readonly Renderer[][] _iconParts = new Renderer[StationCount][];
         private readonly Renderer[] _selects = new Renderer[StationCount];
         private Renderer _btnShort;
         private Renderer _btnSafe;
@@ -215,6 +216,27 @@ namespace Game.Runtime
             }
         }
 
+        /// <summary>İstasyonun modelini gösterir veya gizler; gizliyken yeri yine tıklanabilir. O(model parçası), 0 GC.</summary>
+        public void SetStationVisible(int index, bool visible)
+        {
+            if (!_ready || (uint)index >= StationCount)
+            {
+                return;
+            }
+
+            Renderer[] parts = _iconParts[index];
+            if (parts == null)
+            {
+                if (_stations[index] != null) _stations[index].enabled = visible;
+                return;
+            }
+
+            for (int i = 0; i < parts.Length; i++)
+            {
+                parts[i].enabled = visible;
+            }
+        }
+
         /// <summary>İstasyonun seçim halkasını açar veya kapatır. O(1), 0 GC.</summary>
         public void SetStationRing(int index, bool ring)
         {
@@ -234,10 +256,10 @@ namespace Game.Runtime
         }
 
         /// <summary>
-        /// İki istasyon arasındaki hattı ayarlar. Güvenli (komşu) hatlar her zaman sönük görünür; kestirme hatlar
+        /// İki istasyon arasındaki hattı ayarlar. Döşeli güvenli (komşu) hatlar her zaman sönük görünür; kestirme hatlar
         /// yalnızca vurgulanınca görünür. O(1), 0 GC.
         /// </summary>
-        public void SetLane(int a, int b, bool highlighted)
+        public void SetLane(int a, int b, bool highlighted, bool built = true)
         {
             if (!_ready || a == b || (uint)a >= StationCount || (uint)b >= StationCount)
             {
@@ -252,11 +274,12 @@ namespace Game.Runtime
 
             if (AreNeighbours(a, b))
             {
+                lane.enabled = built;
                 lane.sharedMaterial = highlighted ? _safeGlowMaterial : _safeDimMaterial;
             }
             else
             {
-                lane.enabled = highlighted;
+                lane.enabled = highlighted && built;
             }
         }
 
@@ -303,6 +326,10 @@ namespace Game.Runtime
 
             return ToGui(IconCenter(index) + (_camera.transform.up * -1.45f));
         }
+
+        /// <summary>İstasyonun ortasının IMGUI noktası (sol üst köken). O(1), 0 GC.</summary>
+        public Vector2 StationCenterPoint(int index)
+            => _ready && (uint)index < StationCount ? ToGui(IconCenter(index)) : Vector2.zero;
 
         /// <summary>
         /// Haritaya göre verilen kutunun (x, yükseklik, derinlik) ekrandaki IMGUI dikdörtgenini (piksel, sol üst köken)
@@ -480,6 +507,7 @@ namespace Game.Runtime
 
             icon.transform.position += IconCenter(index) - model.bounds.center;
             _icons[index] = icon.transform;
+            _iconParts[index] = icon.GetComponentsInChildren<Renderer>();
 
             if (_stations[index] != null) _stations[index].enabled = false;
             _stations[index] = model;
