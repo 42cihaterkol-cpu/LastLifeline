@@ -253,6 +253,9 @@ namespace Game.Simulation
         /// <summary>Taretin ikmalden beri attığı mermi; 0 = dolu şarjör.</summary>
         public int ShotsFired;
 
+        /// <summary>Süren baskında vagona gelen korsan isabeti; <c>ShipChain.RegisterRaiderHit</c> sayar, baskın bitince sıfırlanır.</summary>
+        public int RaiderHits;
+
         /// <summary>Bir taret vagonunun şarjör kapasitesi.</summary>
         public const int TurretAmmoCapacity = 60;
 

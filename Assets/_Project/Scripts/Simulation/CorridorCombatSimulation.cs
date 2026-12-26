@@ -896,6 +896,7 @@ namespace Game.Simulation
                 }
             }
 
+            ResetHitsWhenRaidEnds(chain);
             _detachedBufferSyncedExternally = false;
         }
 

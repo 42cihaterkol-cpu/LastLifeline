@@ -10,10 +10,13 @@ namespace Game.Simulation
     {
         WagonDestroyed = 0,
         WagonDetached = 1,
-        FuelLow = 2,
-        WagonHealthCritical = 3,
-        BioCargoExpiring = 4,
-        TurretAmmoLow = 5,
+
+        /// <summary>Sonraki korsan isabeti bu vagonu koparır.</summary>
+        CouplingAtRisk = 2,
+        FuelLow = 3,
+        WagonHealthCritical = 4,
+        BioCargoExpiring = 5,
+        TurretAmmoLow = 6,
     }
 
     /// <summary>Ekranda gösterilecek tek bir aktif sistem uyarısı (<c>readonly struct</c>, 0 GC). Katman: <c>Game.Simulation</c>.</summary>
@@ -40,7 +43,7 @@ namespace Game.Simulation
     /// <see cref="MaxVisibleAlerts"/> satır) ve her uyarı için durum düzelene kadar sesi yalnızca bir kez tetikleyen
     /// saf C# simülasyon sınıfı. Katman: <c>Game.Simulation</c> (<c>noEngineReferences: true</c>).
     /// <para>
-    /// Karmaşıklık: <see cref="Evaluate"/> O(n + k²) (n ≤ 12 vagon, k ≤ 48 aktif uyarı),
+    /// Karmaşıklık: <see cref="Evaluate"/> O(n + k²) (n ≤ 12 vagon, k ≤ 56 aktif uyarı),
     /// <see cref="NotifyWagonDestroyed"/> O(1), <see cref="GetVisible"/> O(1). Kurucudan sonra 0 GC.
     /// </para>
     /// </summary>
@@ -53,7 +56,7 @@ namespace Game.Simulation
         public const float LowHealthThresholdRatio = 0.30f;
         public const float DestroyedAlertDurationSeconds = 5f;
 
-        private const int MaxTrackedAlerts = 48;
+        private const int MaxTrackedAlerts = 56;
         private const int MaxDestroyedRecords = 8;
 
         private readonly struct AlertKey : IEquatable<AlertKey>
@@ -182,6 +185,11 @@ namespace Game.Simulation
                         continue;
                     }
 
+                    if (chain.IsCouplingAtRisk(in s))
+                    {
+                        AddCandidate(SystemAlertKind.CouplingAtRisk, s.ModuleId, s.Kind, wagonIndex);
+                    }
+
                     if (s.IntegrityRatio <= LowHealthThresholdRatio)
                     {
                         AddCandidate(SystemAlertKind.WagonHealthCritical, s.ModuleId, s.Kind, wagonIndex);
@@ -300,7 +308,7 @@ namespace Game.Simulation
             return false;
         }
 
-        // Küçük sabit dizi (k <= 48) üzerinde Insertion Sort: hazır API yok, 0 GC.
+        // Küçük sabit dizi (k <= 56) üzerinde Insertion Sort: hazır API yok, 0 GC.
         private void SortCandidatesByUrgency()
         {
             for (int i = 1; i < _candidateCount; i++)

@@ -88,6 +88,15 @@ namespace Game.Tests.EditMode
                 lost += n.Value.MaxIntegrity - n.Value.Integrity;
             }
 
+            // Üçüncü isabette kopan vagonların aldığı hasar da sayılır
+            for (int s = 0; s < chain.MaxDetachedSegmentSlots; s++)
+            {
+                for (DLNode<ShipModuleState> n = chain.GetDetachedSegment(s).Head; n != null; n = n.Next)
+                {
+                    lost += n.Value.MaxIntegrity - n.Value.Integrity;
+                }
+            }
+
             Assert.That(lost, Is.EqualTo(shots * 8f).Within(1e-3f));
         }
 

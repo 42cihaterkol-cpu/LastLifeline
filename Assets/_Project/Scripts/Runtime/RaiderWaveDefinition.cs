@@ -23,6 +23,7 @@ namespace Game.Runtime
         [Header("Gemi")]
         [SerializeField, Min(1f)] private float hitPoints = 60f;
         [SerializeField, Min(0f)] private float shotDamage = 8f;
+        [SerializeField, Min(1), Tooltip("Aynı vagona bu kadar isabet gelince vagon arkasındakilerle kopar.")] private int hitsToDetach = 3;
         [SerializeField, Min(0.1f)] private float fireInterval = 2f;
         [SerializeField, Min(1f)] private float fireRange = 7f;
         [SerializeField, Min(1f)] private float shotSpeed = 26f;
@@ -44,6 +45,7 @@ namespace Game.Runtime
         public float DurationSeconds => durationSeconds;
         public float HitPoints => hitPoints;
         public float ShotDamage => shotDamage;
+        public int HitsToDetach => hitsToDetach;
         public float FireInterval => fireInterval;
         public float FireRange => fireRange;
         public float ShotSpeed => shotSpeed;
@@ -72,6 +74,7 @@ namespace Game.Runtime
             HunterMaxSpeed = cruise * hunterSpeedFactor,
             HeavySizeScale = heavyScale,
             HunterSizeScale = hunterScale,
+            HitsToDetach = hitsToDetach,
         };
     }
 }

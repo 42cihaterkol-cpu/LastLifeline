@@ -23,6 +23,7 @@ MonoBehaviour:
   durationSeconds: 20
   hitPoints: 60
   shotDamage: 8
+  hitsToDetach: 3
   fireInterval: 2
   fireRange: 7
   shotSpeed: 26

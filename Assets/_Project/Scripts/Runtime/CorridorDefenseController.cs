@@ -214,7 +214,7 @@ namespace Game.Runtime
 
             _showers.CancelShower();
             _raids.Cancel();
-            _combat.Clear();
+            EndRaidAndClear();
         }
 
         /// <summary>
@@ -227,6 +227,11 @@ namespace Game.Runtime
             if (rewinding)
             {
                 _combat?.Clear();
+            }
+            else
+            {
+                // İsabet sayıları kayıttan geri geldi ama korsanlar geri gelmez: baskın bitmiş sayılır
+                ResetRaiderHits();
             }
 
             _clickRequested = false;
@@ -242,11 +247,26 @@ namespace Game.Runtime
             _sheltered = sheltered;
             if (sheltered)
             {
-                _combat?.Clear();
+                EndRaidAndClear();
             }
 
             _clickRequested = false;
             _showers.RestartSpawnTimer(CurrentShowers);
+        }
+
+        /// <summary>Sahadaki tehditleri temizler; baskın da bittiği için isabet sayılarını sıfırlar. O(C + n), 0 GC.</summary>
+        private void EndRaidAndClear()
+        {
+            _combat?.Clear();
+            ResetRaiderHits();
+        }
+
+        private void ResetRaiderHits()
+        {
+            if (chainController != null)
+            {
+                chainController.Chain?.ResetRaiderHits();
+            }
         }
 
         /// <summary>İstasyon güvenli bölgesi: açıkken tehditler temizlenir ve yenisi üretilmez. O(n), 0 GC.</summary>
@@ -258,7 +278,7 @@ namespace Game.Runtime
             {
                 _showers?.EndLeg();
                 _raids?.Cancel();
-                _combat?.Clear();
+                EndRaidAndClear();
             }
         }
 

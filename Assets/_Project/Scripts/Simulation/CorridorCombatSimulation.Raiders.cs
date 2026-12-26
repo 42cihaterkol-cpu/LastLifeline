@@ -40,6 +40,9 @@ namespace Game.Simulation
         public float HeavySizeScale;
         public float HunterSizeScale;
 
+        /// <summary>Aynı vagona bu kadar isabet gelince vagon arkasındakilerle kopar.</summary>
+        public int HitsToDetach;
+
         /// <summary>Varsayılan baskın ayarları. O(1).</summary>
         public static RaiderSettings Default => new RaiderSettings
         {
@@ -55,6 +58,7 @@ namespace Game.Simulation
             HunterMaxSpeed = 10f,
             HeavySizeScale = 1.25f,
             HunterSizeScale = 0.85f,
+            HitsToDetach = ShipChain.DefaultRaiderHitLimit,
         };
     }
 
@@ -113,7 +117,8 @@ namespace Game.Simulation
         public void ConfigureRaiders(in RaiderSettings settings)
         {
             if (settings.HitPoints <= 0f || settings.ShotDamage < 0f || settings.FireInterval <= 0f
-                || settings.DurationSeconds <= 0f || settings.HeavySizeScale <= 0f || settings.HunterSizeScale <= 0f)
+                || settings.DurationSeconds <= 0f || settings.HeavySizeScale <= 0f || settings.HunterSizeScale <= 0f
+                || settings.HitsToDetach < 1)
             {
                 throw new ArgumentOutOfRangeException(nameof(settings), "Korsan ayarları geçersiz.");
             }
@@ -216,6 +221,15 @@ namespace Game.Simulation
             if (_raid.Step(deltaTime, out RaidOrder order))
             {
                 SpawnRaider(chain, order.Type, order.Side, order.WarningSeconds);
+            }
+        }
+
+        /// <summary>Sahada ve kuyrukta korsan kalmadıysa vagonların isabet sayılarını sıfırlar. O(C + n + S), 0 GC.</summary>
+        private void ResetHitsWhenRaidEnds(ShipChain chain)
+        {
+            if (_raid.PendingCount == 0 && CountRaiders() == 0)
+            {
+                chain.ResetRaiderHits();
             }
         }
 
@@ -329,7 +343,10 @@ namespace Game.Simulation
             }
         }
 
-        /// <summary>Menzildeki en yakın vagona ateş eder; kokpit yalnızca başka hedef yoksa vurulur. O(M), 0 GC.</summary>
+        /// <summary>
+        /// Menzildeki en yakın vagona ateş eder; kokpit yalnızca başka hedef yoksa vurulur. Hasardan sonra isabet sayılır
+        /// ve sınırdaki vagon arkasındakilerle kopar. O(M + S), 0 GC.
+        /// </summary>
         private bool TryFireRaider(ShipChain chain, in SideThreatState raider)
         {
             DLNode<ShipModuleState> target = null;
@@ -354,9 +371,10 @@ namespace Game.Simulation
             int moduleId = target.Value.ModuleId;
             FlightVector2 targetPosition = target.Value.Position;
             FlightVector2 forward = target.Value.Forward;
-            ModuleDamageResult result = chain.ApplyDamage(
-                target, _raiderSettings.ShotDamage, new FlightVector2(-forward.X * 1.5f, -forward.Z * 1.5f));
-            RaiderFired?.Invoke(new RaiderShotEvent(raider.ThreatId, moduleId, raider.Position, targetPosition, result.Detached));
+            var drift = new FlightVector2(-forward.X * 1.5f, -forward.Z * 1.5f);
+            ModuleDamageResult result = chain.ApplyDamage(target, _raiderSettings.ShotDamage, drift);
+            bool cut = !result.Destroyed && chain.RegisterRaiderHit(target, _raiderSettings.HitsToDetach, drift);
+            RaiderFired?.Invoke(new RaiderShotEvent(raider.ThreatId, moduleId, raider.Position, targetPosition, result.Detached || cut));
             return true;
         }
 

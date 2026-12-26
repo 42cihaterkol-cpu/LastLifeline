@@ -25,6 +25,7 @@ namespace Game.Runtime
         // [vagon türü] veya [trendeki sıra, vagon türü]
         private readonly string[] _detachedTexts;
         private readonly string[] _destroyedTexts;
+        private readonly string[,] _couplingTexts;
         private readonly string[,] _healthTexts;
         private readonly string[,] _bioTexts;
         private readonly string[,] _ammoTexts;
@@ -37,6 +38,7 @@ namespace Game.Runtime
             int kinds = kindLabels.Length;
             _detachedTexts = new string[kinds];
             _destroyedTexts = new string[kinds];
+            _couplingTexts = new string[ShipChain.MaxChainLength, kinds];
             _healthTexts = new string[ShipChain.MaxChainLength, kinds];
             _bioTexts = new string[ShipChain.MaxChainLength, kinds];
             _ammoTexts = new string[ShipChain.MaxChainLength, kinds];
@@ -48,6 +50,7 @@ namespace Game.Runtime
                 for (int w = 0; w < ShipChain.MaxChainLength; w++)
                 {
                     string prefix = w == 0 ? label : "#" + w + " " + label;
+                    _couplingTexts[w, k] = "Bağlantı tehlikede: " + prefix;
                     _healthTexts[w, k] = prefix + ": Can %30 altı!";
                     _bioTexts[w, k] = prefix + ": Süre 20 sn altı!";
                     _ammoTexts[w, k] = prefix + ": Mermi %20 altı!";
@@ -72,6 +75,7 @@ namespace Game.Runtime
                 SystemAlertKind.FuelLow => FuelLowText,
                 SystemAlertKind.WagonDetached => _detachedTexts[kind],
                 SystemAlertKind.WagonDestroyed => _destroyedTexts[kind],
+                SystemAlertKind.CouplingAtRisk => _couplingTexts[wagon, kind],
                 SystemAlertKind.WagonHealthCritical => _healthTexts[wagon, kind],
                 SystemAlertKind.BioCargoExpiring => _bioTexts[wagon, kind],
                 SystemAlertKind.TurretAmmoLow => _ammoTexts[wagon, kind],
