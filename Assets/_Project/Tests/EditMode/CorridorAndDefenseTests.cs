@@ -681,7 +681,7 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void AsteroidCollision_SeparatesOverlap_DeflectsSmallerMore_DamagesAndFragmentsLargeAsteroid_ZeroGC()
+        public void AsteroidCollision_SeparatesOverlap_DeflectsSmallerMore_NeverDamagesOrBreaksStones_ZeroGC()
         {
             var chain = new ShipChain(ModuleSpec.CreateHull(), initialHeadingRadians: MathF.PI * 0.5f);
 
@@ -722,56 +722,48 @@ namespace Game.Tests.EditMode
             Assert.That(smallDeltaVx, Is.GreaterThan(bigDeltaVx),
                 "Küçük taş büyük taştan daha belirgin hız/yön değişimi yaşamalıdır.");
 
-            // 2. Yüksek hızlı çarpışmada karşılıklı hasar ve büyük taşın (SizeScale >= 1.15) en fazla 2 tekrar bölünemez parçaya ayrılması
-            var shatterSim = new CorridorCombatSimulation(maxThreats: 16);
-            shatterSim.SpawnSideThreat(
+            // 2. En hızlı çarpışmada bile iki taş da sağlam kalır; can kaybetmez, parçalanmaz, patlama sesi çıkmaz
+            var fastSim = new CorridorCombatSimulation(maxThreats: 16);
+            int destroyed = 0;
+            fastSim.AsteroidDestroyed += () => destroyed++;
+            fastSim.SpawnSideThreat(
                 ThreatKind.ShowerAsteroid, ThreatSide.Top,
                 spawnPosition: new FlightVector2(10f, 8f),
                 velocity: new FlightVector2(10f, 0f),
                 warningSeconds: 0f, lifetimeSeconds: 10f, hitPoints: 15f, damage: 35f,
-                hitRadius: 1.3f, sizeScale: 1.35f, canFragment: true);
-            int survivorId = shatterSim.SpawnSideThreat(
+                hitRadius: 1.3f, sizeScale: 1.35f);
+            fastSim.SpawnSideThreat(
                 ThreatKind.SingleAsteroid, ThreatSide.Top,
                 spawnPosition: new FlightVector2(12.2f, 8f),
                 velocity: new FlightVector2(-10f, 0f),
                 warningSeconds: 0f, lifetimeSeconds: 10f, hitPoints: 200f, damage: 25f,
-                hitRadius: 1.0f, sizeScale: 1.0f, canFragment: false);
+                hitRadius: 1.0f, sizeScale: 1.0f);
 
-            shatterSim.Step(chain, FixedDt);
+            fastSim.Step(chain, FixedDt);
 
-            int fragmentCount = 0;
-            float survivorHp = 200f;
-            for (int i = 0; i < shatterSim.MaxThreats; i++)
+            Assert.That(fastSim.ActiveThreatCount, Is.EqualTo(2), "Çarpışan taşlar yok olmamalı ve bölünmemeli.");
+            Assert.That(destroyed, Is.EqualTo(0));
+            for (int i = 0; i < fastSim.MaxThreats; i++)
             {
-                ref readonly SideThreatState s = ref shatterSim.GetThreatSlot(i);
-                if (!s.IsActive) continue;
-                if (s.ThreatId == survivorId)
+                ref readonly SideThreatState s = ref fastSim.GetThreatSlot(i);
+                if (s.IsActive)
                 {
-                    survivorHp = s.HitPoints;
-                }
-                else
-                {
-                    fragmentCount++;
-                    Assert.That(s.SizeScale, Is.EqualTo(0.55f).Within(1e-3f));
-                    Assert.That(s.CanFragment, Is.False, "Parçalanma sonucu oluşan küçük taşlar tekrar bölünmemelidir.");
+                    Assert.That(s.HitPoints, Is.EqualTo(s.MaxHitPoints), "Taşlar birbirine hasar vermemeli.");
                 }
             }
 
-            Assert.That(survivorHp, Is.LessThan(200f), "Yüksek hızlı çarpışmada her iki taş da karşılıklı hasar almalıdır.");
-            Assert.That(fragmentCount, Is.EqualTo(2), "Büyük taş parçalandığında en fazla 2 küçük parçaya ayrılmalıdır.");
-
-            // 3. Zero-GC doğrulaması (çarpışma + ayrıştırma + sekme + hasar + 2 parçaya bölünme)
+            // 3. Zero-GC doğrulaması (çarpışma + ayrıştırma + sekme)
             var gcSim = new CorridorCombatSimulation(maxThreats: 16);
             TestDelegate collisionCycle = () =>
             {
                 gcSim.SpawnSideThreat(
                     ThreatKind.ShowerAsteroid, ThreatSide.Top,
                     new FlightVector2(10f, 8f), new FlightVector2(10f, 0f),
-                    0f, 10f, 15f, 35f, 1.3f, 1.35f, 0f, canFragment: true);
+                    0f, 10f, 15f, 35f, 1.3f, 1.35f, 0f);
                 gcSim.SpawnSideThreat(
                     ThreatKind.SingleAsteroid, ThreatSide.Top,
                     new FlightVector2(12.2f, 8f), new FlightVector2(-10f, 0f),
-                    0f, 10f, 200f, 25f, 1.0f, 1.0f, 0f, canFragment: false);
+                    0f, 10f, 200f, 25f, 1.0f, 1.0f, 0f);
                 gcSim.Step(chain, FixedDt);
                 gcSim.Clear();
             };

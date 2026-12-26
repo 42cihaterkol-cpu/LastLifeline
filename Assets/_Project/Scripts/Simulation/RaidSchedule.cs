@@ -18,7 +18,7 @@ namespace Game.Simulation
         /// <summary>Kalkıştan sonra baskının başlayamayacağı süre (sn).</summary>
         public float GraceSeconds;
 
-        /// <summary>Korsanlar istasyon bölgesine bu kadar yol kala çekilir.</summary>
+        /// <summary>İstasyon bölgesine bu kadar yol kala yeni baskın başlamaz; başlamış baskın sürer.</summary>
         public float StationMargin;
 
         public float WarningSeconds;
@@ -84,8 +84,7 @@ namespace Game.Simulation
         public void Cancel() => IsPending = false;
 
         /// <summary>
-        /// Tren korsanların çekildiği noktaya geldiyse bekleyen baskını iptal eder ve <c>true</c> döner; sahadaki gemileri
-        /// geri çekmek çağıranın işidir. O(1), 0 GC.
+        /// Tren istasyona yaklaştıysa bekleyen baskını iptal eder ve <c>true</c> döner; sahadaki gemilere dokunmaz. O(1), 0 GC.
         /// </summary>
         /// <param name="progress">Etapta gidilen yol.</param>
         /// <param name="legLength">Etabın uzunluğu.</param>
@@ -156,7 +155,7 @@ namespace Game.Simulation
             return true;
         }
 
-        /// <summary>Etabın korsanların bulunabildiği kısmı.</summary>
+        /// <summary>Etabın baskın başlayabilen kısmı.</summary>
         private static float RaidLength(float legLength, float stationDistance, in RaidSettings settings)
             => legLength - stationDistance - settings.StationMargin;
     }

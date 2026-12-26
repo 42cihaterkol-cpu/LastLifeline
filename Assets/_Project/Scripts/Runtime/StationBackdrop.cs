@@ -1,12 +1,15 @@
 using UnityEngine;
+using Game.Simulation;
 
 namespace Game.Runtime
 {
     /// <summary>
-    /// Kenetliyken görünen istasyon modeli. Her istasyonun kendi modeli vardır; hepsi
-    /// <c>Resources/Stations</c> altından yalnızca <c>Awake</c> içinde bir kez yüklenir.
-    /// Katman: <c>Game.Runtime</c>. <c>Show</c>/<c>Hide</c> O(1) (6 istasyon), 0 GC.
+    /// İstasyon modelleri. Her istasyonun kendi modeli ve kendi yeri vardır; hepsi <c>Resources/Stations</c> altından
+    /// yalnızca <c>Awake</c> içinde bir kez yüklenir. Kalkılan ve gidilen istasyon aynı anda durabilir; görünen istasyonun
+    /// yerinden oynamaması kuralı <see cref="StationPlacement"/> içindedir. Katman: <c>Game.Runtime</c>. 0 GC.
+    /// <para><see cref="DefaultExecutionOrder"/> (<c>210</c>): görünürlük, kamera (<c>200</c>) yerini aldıktan sonra ölçülür.</para>
     /// </summary>
+    [DefaultExecutionOrder(210)]
     public sealed class StationBackdrop : MonoBehaviour
     {
         private const float CenterOffsetX = -6f;
@@ -20,6 +23,8 @@ namespace Game.Runtime
         // Vagon modelinin tabanı ve yarı genişliği (+ küçük pay): peron bu hizaya oturur
         private const float WagonBottom = 0.4f;
         private const float PlatformGap = 0.6f;
+        // Yerleşmiş istasyon bundan küçük farklar için oynatılmaz: en uzun trende orta en çok 13,75 kayar, en kısa etap 126'dır
+        private const float SamePlaceDistance = 20f;
 
         // Ceres Outpost'un arkasındaki cüce gezegen (Docs/gorsel-stil.md)
         private const string PlanetMaterialPath = "Stations/Ceres/Ceres_Planet";
@@ -75,26 +80,50 @@ namespace Game.Runtime
         // Her istasyonun kendi malzeme klasörü (Resources/Stations/<ad>/<ad>_...); sıra ResourcePaths ile aynıdır
         private static readonly string[] MaterialSets = { "Dock", "Ceres", "BioDome", "Fuel", "Depot", "Repair" };
 
+        // Her model kendi boş nesnesinin altındadır; yerini o nesne belirler
         private readonly GameObject[] _models = new GameObject[6];
-        // Ölçeklenmiş modellerin, bu nesnenin merkezine göre sınırları
+        private readonly StationPlacement _places = new StationPlacement(6, SamePlaceDistance);
+        private readonly Plane[] _viewPlanes = new Plane[6];
+        // İstasyona yanaşacak kokpitin yeri; istasyon buna göre ortalanır
+        private readonly float[] _dockX = new float[6];
+        // Ölçeklenmiş modellerin, kendi nesnelerinin merkezine göre sınırları
         private readonly Bounds[] _bounds = new Bounds[6];
+        private Camera _view;
+        private float _viewMargin;
         private CorridorCameraFollow _follow;
         private readonly bool[] _anchored = new bool[6];
         private ShipChainController _chain;
         private Transform _hull;
         private float _scale = DefaultScale;
         private Vector3 _shipPosition;
-        private float _trainOffset;
-        private int _shown = -1;
+        // Yanaşılan ama henüz yerleştirilmemiş istasyon; yoksa -1
+        private int _docking = -1;
         private GameObject _planet;
         private Mesh _planetMesh;
 
         /// <summary>İstasyonun (0 tabanlı) model yolu; rota haritası da aynı modeli kullanır. O(1).</summary>
         public static string ResourcePath(int index) => ResourcePaths[index];
 
+        /// <summary>İstasyonun gizlenmeden önce ekran kenarından uzaklaşacağı payı ayarlar. O(1).</summary>
+        public void Configure(float viewMargin) => _viewMargin = viewMargin;
+
+        /// <summary>İstasyon (düğüm kimliği) şu an sahnede mi. O(1).</summary>
+        public bool IsPlaced(int stationNodeId) => _places.IsPlaced(stationNodeId - 1);
+
+        /// <summary>Sahnedeki istasyonun yol üzerindeki yeri. O(1).</summary>
+        public float PositionOf(int stationNodeId) => _places.PositionOf(stationNodeId - 1);
+
+        /// <summary>İstasyon şu an kameranın içinde mi (pay dahil). O(1), 0 GC.</summary>
+        public bool IsSeen(int stationNodeId)
+        {
+            ReadViewPlanes();
+            return IsPlaced(stationNodeId) && IsInView(stationNodeId - 1, PositionOf(stationNodeId));
+        }
+
         private void Awake()
         {
             Camera view = Camera.main;
+            _view = view;
             _follow = view != null ? view.GetComponent<CorridorCameraFollow>() : null;
             _scale = _follow != null ? _follow.StationScale : DefaultScale;
             _chain = FindAnyObjectByType<ShipChainController>();
@@ -116,6 +145,8 @@ namespace Game.Runtime
                     _models[i].transform.localScale *= _scale;
                     _bounds[i] = MeasureBounds(_models[i]);
                     ApplyStationMaterials(_models[i], MaterialSets[i]);
+                    _models[i] = _models[i].transform.parent.gameObject;
+                    _models[i].SetActive(false);
                 }
             }
 
@@ -176,46 +207,115 @@ namespace Game.Runtime
         }
 
         /// <summary>
-        /// İstasyon kimliğine ait modeli, peron kenarı trenin hemen arkasında ve vagon tabanı hizasında olacak şekilde
-        /// gösterir; gövde geriye ve yukarı uzanır. O(n), 0 GC.
+        /// Trenin yanaştığı istasyonu gösterir. İstasyon zaten buradaysa kıpırdamaz; oyunun başında ya da yeri tutmuyorsa
+        /// aynı karede trenin yanına konur. Diğer istasyonlar ekrandan çıkınca kaldırılır. O(1), 0 GC.
         /// </summary>
-        public void Show(Vector3 shipPosition, int stationNodeId)
+        public void Dock(Vector3 shipPosition, int stationNodeId)
         {
             int index = stationNodeId - 1;
-            for (int i = 0; i < _models.Length; i++)
+            for (int i = 0; i < _places.Count; i++)
             {
-                if (_models[i] != null)
+                if (i != index)
                 {
-                    _models[i].SetActive(i == index);
+                    _places.Release(i);
                 }
             }
 
-            gameObject.SetActive(true);
             if ((uint)index >= _models.Length || _models[index] == null)
             {
                 return;
             }
 
-            _shown = index;
             _shipPosition = shipPosition;
-            _trainOffset = MeasureTrainOffset();
-            Place();
+            _dockX[index] = shipPosition.x;
+            _docking = index;
         }
 
-        // Vagon alınıp satıldıkça istasyon trenin ortasında kalır
-        private void LateUpdate()
+        // Oyun açılırken vagonlar kendi Start'larında eklenir; tren ortası ancak ondan sonra, kamera yerini almadan ölçülür
+        private void Update()
         {
-            if (_shown < 0 || !_anchored[_shown])
+            if (_docking < 0)
             {
                 return;
             }
 
-            float offset = MeasureTrainOffset();
-            if (Mathf.Abs(offset - _trainOffset) > 0.05f)
+            int index = _docking;
+            _docking = -1;
+            _places.Dock(index, _dockX[index] + OffsetOf(index).x);
+            Apply(index);
+            if (_follow != null)
             {
-                _trainOffset = offset;
-                Place();
+                Vector3 position = PositionAt(index, _places.PositionOf(index));
+                _follow.SetStation(position + _bounds[index].min, position + _bounds[index].max);
             }
+        }
+
+        /// <summary>
+        /// Kalkış: gidilen istasyonu etabın sonuna, kalkılanın yanına ek olarak ister. İkisi de etap boyunca yerinde durur;
+        /// Zaman Pusulası'yla geri dönülse de aynı yerdedirler. O(1), 0 GC.
+        /// </summary>
+        public void Depart(int destinationNodeId, float legLength)
+        {
+            int index = destinationNodeId - 1;
+            if ((uint)index >= _models.Length || _models[index] == null)
+            {
+                return;
+            }
+
+            _dockX[index] = _shipPosition.x + legLength;
+            _places.Request(index, _dockX[index] + OffsetOf(index).x);
+        }
+
+        // Yer değişiklikleri yalnızca oyuncu görmezken uygulanır
+        private void LateUpdate()
+        {
+            if (_view == null)
+            {
+                return;
+            }
+
+            ReadViewPlanes();
+            for (int i = 0; i < _models.Length; i++)
+            {
+                if (_models[i] == null)
+                {
+                    continue;
+                }
+
+                // Daha yerleşmemiş istasyon, trenin o anki ortasına göre istenir
+                if (_places.IsWanted(i) && !_places.IsPlaced(i))
+                {
+                    _places.Request(i, _dockX[i] + OffsetOf(i).x);
+                }
+
+                if (_places.Step(i, IsInView(i, _places.PositionOf(i)), IsInView(i, _places.WantedPositionOf(i))))
+                {
+                    Apply(i);
+                }
+            }
+        }
+
+        private void ReadViewPlanes()
+        {
+            if (_view != null)
+            {
+                GeometryUtility.CalculateFrustumPlanes(_view, _viewPlanes);
+            }
+        }
+
+        /// <summary>İstasyon bu yerde dursa kamera görür müydü (pay dahil). O(1), 0 GC.</summary>
+        private bool IsInView(int index, float x)
+        {
+            Bounds bounds = _bounds[index];
+            bounds.center += PositionAt(index, x);
+            bounds.Expand(_viewMargin * 2f);
+            return GeometryUtility.TestPlanesAABB(_viewPlanes, bounds);
+        }
+
+        private void Apply(int index)
+        {
+            _models[index].transform.position = PositionAt(index, _places.PositionOf(index));
+            _models[index].SetActive(_places.IsPlaced(index));
         }
 
         /// <summary>Bağlı trenin ortasının kokpite göre <c>X</c> farkı. O(n), 0 GC.</summary>
@@ -239,42 +339,30 @@ namespace Game.Runtime
             return ((minX + maxX) * 0.5f) - hullX;
         }
 
-        private void Place()
+        private Vector3 PositionAt(int index, float x)
         {
-            Vector3 min = _bounds[_shown].min;
-            Vector3 max = _bounds[_shown].max;
-            Vector3 position;
-            if (_anchored[_shown])
-            {
-                PlatformAnchor anchor = Anchors[_shown];
-                position = new Vector3(
-                    _shipPosition.x + _trainOffset - (anchor.X * _scale),
-                    _shipPosition.y - WagonBottom - (anchor.Top * _scale),
-                    _shipPosition.z + PlatformGap - (anchor.Edge * _scale));
-            }
-            else
-            {
-                float drop = Mathf.Max(0f, max.y + DepthBelowTrain);
-                float back = ScreenGap + (BackPerDrop * Mathf.Max(0f, drop - min.y)) - min.z;
-                position = new Vector3(_shipPosition.x + CenterOffsetX, _shipPosition.y - drop, _shipPosition.z + back);
-            }
-
-            transform.position = position;
-            if (_follow != null)
-            {
-                _follow.SetStation(position + min, position + max);
-            }
+            Vector3 offset = OffsetOf(index);
+            return new Vector3(x, _shipPosition.y + offset.y, _shipPosition.z + offset.z);
         }
 
-        /// <summary>İstasyonu gizler.</summary>
-        public void Hide()
+        /// <summary>
+        /// İstasyonun yanaşan kokpite göre yeri: peron kenarı trenin hemen arkasında ve vagon tabanı hizasında, ortası
+        /// trenin ortasında; eski modeller trenin altında ve arkasında durur. O(n), 0 GC.
+        /// </summary>
+        private Vector3 OffsetOf(int index)
         {
-            _shown = -1;
-            gameObject.SetActive(false);
-            if (_follow != null)
+            if (_anchored[index])
             {
-                _follow.ClearStation();
+                PlatformAnchor anchor = Anchors[index];
+                return new Vector3(
+                    MeasureTrainOffset() - (anchor.X * _scale),
+                    -WagonBottom - (anchor.Top * _scale),
+                    PlatformGap - (anchor.Edge * _scale));
             }
+
+            float drop = Mathf.Max(0f, _bounds[index].max.y + DepthBelowTrain);
+            float back = ScreenGap + (BackPerDrop * Mathf.Max(0f, drop - _bounds[index].min.y)) - _bounds[index].min.z;
+            return new Vector3(CenterOffsetX, -drop, back);
         }
 
         private Bounds MeasureBounds(GameObject model)
@@ -308,7 +396,9 @@ namespace Game.Runtime
                 return null;
             }
 
-            return Instantiate(prefab, transform, false);
+            Transform holder = new GameObject(prefab.name).transform;
+            holder.SetParent(transform, false);
+            return Instantiate(prefab, holder, false);
         }
     }
 }

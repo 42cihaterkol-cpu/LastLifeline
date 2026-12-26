@@ -57,7 +57,7 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void Raider_FliesAlongside_NeverRams_FiresEveryTwoSeconds_ThenLeaves()
+        public void Raider_FliesAlongside_NeverRams_FiresEveryTwoSeconds_AndNeverGivesUp()
         {
             ShipChain chain = CreateTrain(turret: false);
             CorridorCombatSimulation combat = CreateCombat();
@@ -77,9 +77,11 @@ namespace Game.Tests.EditMode
             Assert.That(raider.Position.Z, Is.EqualTo(-4.5f).Within(0.5f));
             Assert.That(raider.Position.X, Is.InRange(x - 12.5f, x + 5f));
 
-            Run(combat, chain, ref x, Cruise, 16f);
-            Assert.That(combat.CountRaiders(), Is.EqualTo(0), "20 saniye sonra çekilip gitmeli.");
-            Assert.That(shots, Is.InRange(7, 10));
+            Run(combat, chain, ref x, Cruise, 48f);
+            raider = Find(combat, id);
+            Assert.That(raider.IsActive && raider.Stage == RaiderStage.Escort, Is.True, "Bir dakika sonra da peşimizde olmalı.");
+            Assert.That(raider.Position.X, Is.InRange(x - 12.5f, x + 5f));
+            Assert.That(shots, Is.InRange(26, 30), "Saldırı baştan sona sürmeli.");
             Assert.That(impacts, Is.EqualTo(0));
 
             float lost = 0f;
@@ -100,9 +102,11 @@ namespace Game.Tests.EditMode
             Assert.That(lost, Is.EqualTo(shots * 8f).Within(1e-3f));
         }
 
-        [TestCase(RaiderType.Heavy, false)]
-        [TestCase(RaiderType.Hunter, true)]
-        public void Boost_LeavesHeavyBehind_ButHunterKeepsUp(RaiderType type, bool keepsUp)
+        [TestCase(RaiderType.Heavy, 1.5f)]
+        [TestCase(RaiderType.Hunter, 1.5f)]
+        [TestCase(RaiderType.Heavy, 3f)]
+        [TestCase(RaiderType.Hunter, 3f)]
+        public void Boost_DoesNotShakeOffRaiders_TheyKeepShooting(RaiderType type, float boost)
         {
             ShipChain chain = CreateTrain(turret: false);
             CorridorCombatSimulation combat = CreateCombat();
@@ -110,11 +114,14 @@ namespace Game.Tests.EditMode
             Run(combat, chain, ref x, Cruise, 1f);
             int id = combat.SpawnRaider(chain, type, ThreatSide.Top, 0f);
             Run(combat, chain, ref x, Cruise, 4f);
-            Run(combat, chain, ref x, Cruise * 1.5f, 11f);
+            Run(combat, chain, ref x, Cruise * boost, 11f);
+            int shots = 0;
+            combat.RaiderFired += _ => shots++;
+            Run(combat, chain, ref x, Cruise * boost, 20f);
 
             SideThreatState raider = Find(combat, id);
-            bool alongside = raider.IsActive && raider.Stage == RaiderStage.Escort;
-            Assert.That(alongside, Is.EqualTo(keepsUp));
+            Assert.That(raider.IsActive && raider.Stage == RaiderStage.Escort, Is.True);
+            Assert.That(shots, Is.GreaterThanOrEqualTo(9), "Hızlanan trene de ateş etmeyi sürdürmeli.");
         }
 
         [Test]

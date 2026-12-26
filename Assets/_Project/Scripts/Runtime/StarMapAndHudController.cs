@@ -108,7 +108,6 @@ namespace Game.Runtime
         private HudTexts _hudTexts;
         private FlightHudScreen _flightHud;
         private SystemAlerts _systemAlerts;
-        private int _shownStation;
         private const int StartStation = StationContracts.AlphaDock;
         private const string ExpeditionHint = "Rota keşfedilmemiş istasyonda bitiyor; önce oraya var, sonra devam et.";
         private const string DepartHint = "D / W ile yola çık.";
@@ -244,6 +243,7 @@ namespace Game.Runtime
             _isGameOver = false;
             _wasDocked = true;
             _station = new GameObject("StationBackdrop").AddComponent<StationBackdrop>();
+            _station.Configure(rules.StationViewMargin);
             _mapView = new GameObject("RouteMapView").AddComponent<RouteMapView>();
             _mapView.Initialize(_starMap);
             _mapTexts = new RouteMapTexts(
@@ -312,7 +312,7 @@ namespace Game.Runtime
                 defenseController.ConfigureTurrets(Turret);
             }
 
-            SetStationPresence(true);
+            ArriveAtStation();
             _rescues.Build(_stationScreen);
         }
 
@@ -797,6 +797,7 @@ namespace Game.Runtime
             _history.Clear();
             CloseStarMapIfOpen();
             _lastCorridorDistance = shipController != null ? shipController.CurrentState.CorridorDistance : 0f;
+            _station.Depart(_voyage.DestinationNodeId, firstLeg.Distance);
             SetUndocked();
             if (defenseController != null)
             {
@@ -834,10 +835,10 @@ namespace Game.Runtime
 
             if (defenseController != null)
             {
-                defenseController.SetStationApproach(_voyage.Remaining <= defenseController.StationShatterDistance);
+                defenseController.SetStationApproach(_voyage.Remaining <= defenseController.StationClearDistance);
             }
 
-            UpdateLegScenery();
+            UpdateLegThreats();
             SpawnWreckIfDue();
 
             _voyageText = HudTexts.Pick(_voyageTexts[_voyage.DestinationNodeId], Mathf.CeilToInt(_voyage.Remaining));
@@ -849,7 +850,7 @@ namespace Game.Runtime
         private void DockAt(int station, bool opened)
         {
             _history.Clear();
-            SetStationPresence(true); // geri sarma kayıtları burada silinir
+            ArriveAtStation(); // geri sarma kayıtları burada silinir
             LeaveLostWagons();
             int inspected = RevealWrecks();
             _statusNotice = (opened ? _openedTexts : _arrivalTexts)[station, Mathf.Clamp(inspected, 0, ShipChain.MaxChainLength)];
@@ -956,26 +957,9 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>Yakındaki istasyonu (hedef veya geri dönülen kalkış) gösterir, bekleyen yağmuru ve baskını başlatır.</summary>
-        private void UpdateLegScenery()
+        /// <summary>Etapta bekleyen yağmuru ve baskını zamanı gelince başlatır.</summary>
+        private void UpdateLegThreats()
         {
-            const float ViewRange = 60f;
-
-            int nearby = _voyage.NearbyStation(ViewRange);
-            if (nearby != _shownStation)
-            {
-                _shownStation = nearby;
-                if (nearby == 0)
-                {
-                    _station.Hide();
-                }
-                else if (shipController != null)
-                {
-                    float ahead = nearby == _voyage.DestinationNodeId ? _voyage.Remaining : -_voyage.Progress;
-                    _station.Show(shipController.transform.position + (Vector3.right * ahead), nearby);
-                }
-            }
-
             if (defenseController != null)
             {
                 defenseController.TryStartLegShower(_voyage.Progress / _voyage.LegLength);
@@ -983,29 +967,21 @@ namespace Game.Runtime
             }
         }
 
-        private void SetStationPresence(bool docked)
+        /// <summary>Treni durdurur, tehditleri gönderir, Zaman Pusulası'nı yeniler ve istasyonu trenin yanına getirir.</summary>
+        private void ArriveAtStation()
         {
             if (shipController != null)
             {
-                shipController.SetDocked(docked);
+                shipController.SetDocked(true);
             }
 
             if (defenseController != null)
             {
-                defenseController.SetSafeZone(docked);
+                defenseController.SetSafeZone(true);
             }
 
-            if (docked)
-            {
-                _timeCompass.RenewAtStation();
-                Vector3 shipPosition = shipController != null ? shipController.transform.position : Vector3.zero;
-                _shownStation = _routePlan.StartNodeId;
-                _station.Show(shipPosition, _shownStation);
-            }
-            else
-            {
-                _station.Hide();
-            }
+            _timeCompass.RenewAtStation();
+            _station.Dock(shipController != null ? shipController.transform.position : Vector3.zero, _routePlan.StartNodeId);
         }
 
         /// <summary>İstasyonun adı; bilinmiyorsa boş. O(1).</summary>

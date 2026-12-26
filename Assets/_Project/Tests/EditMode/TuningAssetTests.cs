@@ -134,15 +134,15 @@ namespace Game.Tests.EditMode
             {
                 1.3f, 0.78f, 0.9f, 2.15f, 1.8f, 0.85f, 0.6f, 0.35f,
                 0.65f, 0.8f, 0.55f, 1.15f, 0.75f, 0.5f, 1.2f, 0.7f, 0.55f,
-                0.14f, 0.15f, 0.78f, 1.22f, 10f, 2.5f, 4.5f, 0.85f,
-                1.15f, 0.55f, 0.65f, 0.9f, 3.5f, 0.25f, 8f, 0.35f, 6f, 0.8f, 2.5f, 6f,
+                0.14f, 0.15f, 0.78f, 1.22f, 10f, 0.85f,
+                10f, 10f, // uzaklaşan taşın hızı ve ivmesi
                 0.6f, 1.5f,
-                0.5f, 0.9f, 1.2f, 0.22f, 0.8f, 0.6f, 0.4f, 0.9f, 120f,
+                0.4f, 0.9f, 120f,
             };
             Assert.That(Values(waves.Asteroid), Is.EqualTo(old));
             Assert.That(Values(AsteroidTuning.Default), Is.EqualTo(old));
             Assert.That(
-                new[] { waves.ShowerEarliestStart, waves.ShowerLatestStart, waves.SkippedTurn, waves.StationShatterDistance },
+                new[] { waves.ShowerEarliestStart, waves.ShowerLatestStart, waves.SkippedTurn, waves.StationClearDistance },
                 Is.EqualTo(new[] { 0.2f, 0.6f, 3f, 60f }));
         }
 
@@ -150,7 +150,7 @@ namespace Game.Tests.EditMode
         public void RaiderAsset_KeepsTheOldValues()
         {
             RaiderWaveDefinition raids = Load<RaiderWaveDefinition>("RaiderWaveDef");
-            float[] old = { 14f, 16f, 5f, 0.5f, 6f, 0.6f, 1.3f, 1.5f, 1.5f, 2.5f, 0.5f };
+            float[] old = { 14f, 16f, 2f, 0.5f, 6f, 0.6f, 1.3f, 1.5f, 1.5f, 2.5f, 0.5f, 3f };
             Assert.That(Values(raids.ToSettings(1f).Flight), Is.EqualTo(old));
             Assert.That(Values(RaiderFlight.Default), Is.EqualTo(old));
             Assert.That(new[] { raids.EarliestStart, raids.LatestStart }, Is.EqualTo(new[] { 0.1f, 0.45f }));
@@ -208,7 +208,7 @@ namespace Game.Tests.EditMode
             => combat.SpawnSideThreat(
                 ThreatKind.SingleAsteroid, z > 0f ? ThreatSide.Top : ThreatSide.Bottom, new FlightVector2(x, z),
                 new FlightVector2(0f, z > 0f ? -6f : 6f), warningSeconds: 0f, lifetimeSeconds: hitPoints / 20f, hitPoints: hitPoints,
-                damage: hitPoints * 0.4f, sizeScale: 1.3f, canFragment: true);
+                damage: hitPoints * 0.4f, sizeScale: 1.3f);
 
         private static long FlyThroughAsteroids(AsteroidTuning tuning)
         {
@@ -233,7 +233,7 @@ namespace Game.Tests.EditMode
 
                     if (i % 200 == 50)
                     {
-                        // Trenin önünde kafa kafaya gelen iki büyük taş: çarpışır ve parçalanır
+                        // Trenin önünde kafa kafaya gelen iki büyük taş: çarpışır ve seker
                         SpawnBigStone(combat, x + 25f, 6f, 60f * seed);
                         SpawnBigStone(combat, x + 25.3f, -6f, 20f * seed);
                     }
@@ -266,7 +266,6 @@ namespace Game.Tests.EditMode
             {
                 ShipChain chain = Train(ModuleKind.Freight, ModuleKind.Freight, ModuleKind.Freight);
                 RaiderSettings settings = RaiderSettings.Default;
-                settings.DurationSeconds = 12f;
                 settings.HitsToDetach = 2;
                 settings.Flight = flight;
                 var combat = new CorridorCombatSimulation(maxThreats: 16);
@@ -276,7 +275,12 @@ namespace Game.Tests.EditMode
                 float x = 0f;
                 for (int i = 0; i < 1200; i++)
                 {
-                    // İkinci turda tren ağır korsandan hızlıdır: geride kalan korsan vazgeçer
+                    if (i == 700)
+                    {
+                        combat.WithdrawRaiders();
+                    }
+
+                    // İkinci turda tren ağır korsandan hızlıdır: geride kalan korsan hızlanıp yetişir
                     x += (fast == 0 ? 4f : 9f) * Dt;
                     MoveTo(chain, x);
                     chain.StepDetached(Dt);
@@ -610,11 +614,14 @@ namespace Game.Tests.EditMode
         {
             var combat = new CorridorCombatSimulation(maxThreats: 8);
             AsteroidTuning asteroid = AsteroidTuning.Default;
-            asteroid.FragmentRadius = 0f;
+            asteroid.LeaveSpeed = 0f;
             Assert.Throws<ArgumentOutOfRangeException>(() => combat.ConfigureAsteroids(in asteroid));
 
             RaiderSettings raider = RaiderSettings.Default;
             raider.Flight.PatrolSeconds = 0f;
+            Assert.Throws<ArgumentOutOfRangeException>(() => combat.ConfigureRaiders(in raider));
+            raider = RaiderSettings.Default;
+            raider.Flight.CatchUpSpeed = 0f;
             Assert.Throws<ArgumentOutOfRangeException>(() => combat.ConfigureRaiders(in raider));
 
             SalvageTuning salvage = SalvageTuning.Default;

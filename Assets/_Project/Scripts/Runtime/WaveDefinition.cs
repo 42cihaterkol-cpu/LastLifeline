@@ -48,10 +48,10 @@ namespace Game.Runtime
         [SerializeField, Range(0f, 1f)] private float showerLatestStart = 0.6f;
         [Tooltip("Her kaçıncı tekil asteroit sırası boş geçilir.")]
         [SerializeField, Min(1)] private int skippedTurn = 3;
-        [Tooltip("İstasyona bu kadar yol kala sahadaki tehditler parçalanır.")]
-        [SerializeField, Min(0f)] private float stationShatterDistance = 60f;
+        [Tooltip("İstasyona bu kadar yol kala yeni asteroit gelmez, sahadakiler patlamadan uzaklaşır.")]
+        [SerializeField, Min(0f)] private float stationClearDistance = 60f;
 
-        [Header("Taşların hızı, boyu, çarpışması ve parçalanması")]
+        [Header("Taşların hızı, boyu, sekmesi ve uzaklaşması")]
         [SerializeField] private AsteroidTuning asteroid = AsteroidTuning.Default;
 
         public float SpawnIntervalSeconds => spawnIntervalSeconds;
@@ -81,7 +81,7 @@ namespace Game.Runtime
         public float ShowerEarliestStart => showerEarliestStart;
         public float ShowerLatestStart => showerLatestStart;
         public int SkippedTurn => skippedTurn;
-        public float StationShatterDistance => stationShatterDistance;
+        public float StationClearDistance => stationClearDistance;
         public AsteroidTuning Asteroid => asteroid;
 
         /// <summary>Simülasyona aktarılacak yoğunlaşma değerleri. O(1), 0 GC.</summary>

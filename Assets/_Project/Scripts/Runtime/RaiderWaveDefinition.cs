@@ -15,10 +15,10 @@ namespace Game.Runtime
         [SerializeField, Range(1, 4)] private int maxShips = 2;
         [SerializeField, Range(0f, 1f)] private float heavyShare = 0.7f;
         [SerializeField, Min(0f)] private float graceSeconds = 2.5f;
+        [Tooltip("İstasyon bölgesine bu kadar yol kala yeni baskın başlamaz; başlamış baskın varışa kadar sürer.")]
         [SerializeField, Min(0f)] private float stationMargin = 10f;
         [SerializeField, Min(0.2f)] private float warningSeconds = 1.2f;
         [SerializeField, Min(0f)] private float shipStaggerSeconds = 0.6f;
-        [SerializeField, Min(1f)] private float durationSeconds = 20f;
         [Tooltip("Baskın yolun en erken bu oranında başlar.")]
         [SerializeField, Range(0f, 1f)] private float earliestStart = 0.1f;
         [Tooltip("Baskın yolun en geç bu oranında başlar.")]
@@ -59,7 +59,6 @@ namespace Game.Runtime
         public float StationMargin => stationMargin;
         public float WarningSeconds => warningSeconds;
         public float ShipStaggerSeconds => shipStaggerSeconds;
-        public float DurationSeconds => durationSeconds;
         public float MassRaidChance => massRaidChance;
         public int MassRaidShips => massRaidShips;
         public int MassHitsToDetach => massHitsToDetach;
@@ -92,7 +91,6 @@ namespace Game.Runtime
             ShotDamage = shotDamage,
             FireInterval = fireInterval,
             FireRange = fireRange,
-            DurationSeconds = durationSeconds,
             SideDistance = sideDistance,
             LaneGap = laneGap,
             ApproachSpeed = approachSpeed,

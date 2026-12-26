@@ -47,7 +47,9 @@ namespace Game.Simulation
         public float SizeScale;
         public float SpawnDelay;
         public float SpawnDelayRemaining;
-        public bool CanFragment;
+
+        /// <summary>Taş artık saldırmaz: patlamadan trenden uzaklaşır ve ekrandan çıkınca silinir.</summary>
+        public bool Leaving;
 
         /// <summary>Yan yana uçan korsanın türü; <c>None</c> ise tehdit düz hatta ilerler.</summary>
         public RaiderType Raider;
@@ -162,8 +164,13 @@ namespace Game.Simulation
         public readonly bool SegmentDetached;
         public readonly ModuleHitZone HitZone;
 
-        public ThreatImpactEvent(int threatId, int hitModuleId, float damage, bool segmentDetached, ModuleHitZone hitZone = ModuleHitZone.CenterBody)
+        /// <summary>Tehdidin çarptığı andaki yeri; patlama burada görünür.</summary>
+        public readonly FlightVector2 Position;
+
+        public ThreatImpactEvent(
+            int threatId, int hitModuleId, float damage, bool segmentDetached, ModuleHitZone hitZone, FlightVector2 position)
         {
+            Position = position;
             ThreatId = threatId;
             HitModuleId = hitModuleId;
             Damage = damage;
@@ -213,12 +220,6 @@ namespace Game.Simulation
         /// <summary>Asimetrik kamerada alt (-Z) ön uyarı süresi (sn).</summary>
         public const float AsymmetricBottomWarningSeconds = 2.15f;
 
-        /// <summary>Büyük asteroidlerin çarpışmayla parçalanması için minimum ölçek eşiği.</summary>
-        public const float FragmentationMinSizeScale = 1.15f;
-
-        /// <summary>Karşılıklı çarpışma hasarı için minimum göreli yaklaşma hızı eşiği.</summary>
-        public const float CollisionDamageSpeedThreshold = 2.5f;
-
         private const float MaxThreatLifetimeSeconds = 30f;
         private const float MaxHorizontalCullDistance = 150f;
         private const float LateralCullMargin = 18f;
@@ -243,6 +244,7 @@ namespace Game.Simulation
         private float _bottomSpawnDistance;
         private float _topVisibleDistance;
         private float _bottomVisibleDistance;
+        private float _viewReach;
 
         private AsteroidShowerState _shower;
         private readonly WaveQueue _waves = new WaveQueue(16);
@@ -266,7 +268,7 @@ namespace Game.Simulation
         /// <summary>Bir yan tehdit bir vagona çarptığında (ve gerekirse zinciri kopardığında) tetiklenir.</summary>
         public event Action<ThreatImpactEvent> ThreatImpactedModule;
 
-        /// <summary>Bir asteroit (taret atışı veya asteroit-asteroit çarpışmasıyla) parçalandığında tetiklenir.</summary>
+        /// <summary>Bir asteroit taret atışıyla parçalandığında tetiklenir.</summary>
         public event Action AsteroidDestroyed;
 
         /// <summary>Tıkla-Odaklan hedefi değiştiğinde (<c>0</c> = odak temizlendi) tetiklenir.</summary>
@@ -295,16 +297,15 @@ namespace Game.Simulation
             _showerScaling = scaling;
         }
 
-        /// <summary>Sonraki asteroitlerin hız, boy, hasar ve parçalanma değerlerini ayarlar. O(1), 0 GC.</summary>
+        /// <summary>Sonraki asteroitlerin hız, boy, hasar ve uzaklaşma değerlerini ayarlar. O(1), 0 GC.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Boy, can, yarıçap, hız veya süre pozitif değilse.</exception>
         public void ConfigureAsteroids(in AsteroidTuning tuning)
         {
             if (!(tuning.TopSpeedScale > 0f && tuning.BottomSpeedScale > 0f && tuning.ShowerSpread > 0f && tuning.ShowerSpeedScale > 0f
                 && tuning.SizeBase > 0f && tuning.HitPointsBase > 0f && tuning.HitRadius > 0f && tuning.RadiusBase > 0f
                 && tuning.SpeedMin > 0f && tuning.SpeedMax >= tuning.SpeedMin && tuning.SpawnDelayMax >= 0f
-                && tuning.TopWarningSeconds >= 0f && tuning.DamageBase >= 0f && tuning.FragmentDamageMin >= 0f
-                && tuning.FragmentSize > 0f && tuning.FragmentRadius > 0f && tuning.FragmentHitPointsMin > 0f
-                && tuning.CrowdedDelay >= 0f && tuning.FragmentLifeMin > 0f && tuning.FragmentLifeMax > 0f))
+                && tuning.TopWarningSeconds >= 0f && tuning.DamageBase >= 0f && tuning.CrowdedDelay >= 0f
+                && tuning.LeaveSpeed > 0f && tuning.LeaveAcceleration > 0f))
             {
                 throw new ArgumentOutOfRangeException(nameof(tuning), "Asteroit ayarları geçersiz.");
             }
@@ -395,7 +396,7 @@ namespace Game.Simulation
                     maxSpawn = _shower.LaneEdgeOffsetZ;
                 }
 
-                return MathF.Max(45f, maxSpawn + LateralCullMargin);
+                return MathF.Max(MathF.Max(45f, _viewReach), maxSpawn + LateralCullMargin);
             }
         }
 
@@ -549,8 +550,7 @@ namespace Game.Simulation
             float damage,
             float hitRadius = 1.2f,
             float sizeScale = 1f,
-            float spawnDelay = 0f,
-            bool canFragment = true)
+            float spawnDelay = 0f)
         {
             if (warningSeconds < 0f || lifetimeSeconds <= 0f || hitPoints <= 0f || damage < 0f || hitRadius <= 0f || sizeScale <= 0f || spawnDelay < 0f)
             {
@@ -575,7 +575,6 @@ namespace Game.Simulation
             int id = _nextThreatId++;
             float effectiveWarning = MathF.Max(warningSeconds, spawnDelay);
             ThreatPhase initialPhase = effectiveWarning > 0f ? ThreatPhase.Warning : ThreatPhase.Attacking;
-            bool isAsteroid = kind == ThreatKind.SingleAsteroid || kind == ThreatKind.ShowerAsteroid;
             var state = new SideThreatState
             {
                 ThreatId = id,
@@ -593,7 +592,6 @@ namespace Game.Simulation
                 SizeScale = sizeScale,
                 SpawnDelay = spawnDelay,
                 SpawnDelayRemaining = spawnDelay,
-                CanFragment = canFragment && isAsteroid && sizeScale >= _tuning.FragmentMinSize,
             };
 
             _threats[freeIndex] = state;
@@ -825,7 +823,7 @@ namespace Game.Simulation
             // 1. Yan tehdit fazları, doğrusal hareket ve vagon çarpışma kontrolü
             FlightVector2 hullPos = chain.Hull.Value.Position;
             TrackTrainVelocity(hullPos, deltaTime);
-            float lateralCull = MaxLateralCullDistance;
+            _viewReach = 0f;
             for (int i = 0; i < _threats.Length; i++)
             {
                 ref SideThreatState threat = ref _threats[i];
@@ -863,26 +861,14 @@ namespace Game.Simulation
                     continue;
                 }
 
-                threat.Position = new FlightVector2(
-                    threat.Position.X + (threat.Velocity.X * deltaTime),
-                    threat.Position.Z + (threat.Velocity.Z * deltaTime));
-                threat.RemainingLifetime -= deltaTime;
-
-                if (CheckCollisionAgainstChain(chain, ref threat))
-                {
-                    DeactivateThreat(i);
-                    continue;
-                }
-
-                bool outOfBounds = MathF.Abs(threat.Position.X - hullPos.X) > MaxHorizontalCullDistance
-                    || MathF.Abs(threat.Position.Z - hullPos.Z) > lateralCull;
-                if (threat.RemainingLifetime <= 0f || outOfBounds)
+                MoveThreat(ref threat, hullPos, deltaTime);
+                if (CheckCollisionAgainstChain(chain, ref threat) || IsOutOfBounds(in threat, hullPos))
                 {
                     DeactivateThreat(i);
                 }
             }
 
-            // 1b. Aktif asteroid–asteroid çarpışma, pozisyon ayrıştırma, esnek sekme ve parçalanma (O(n²), 0 GC)
+            // 1b. Aktif asteroid–asteroid çarpışma, pozisyon ayrıştırma ve esnek sekme (O(n²), 0 GC)
             ResolveAsteroidCollisions();
 
             // 2. Bağlı taret vagonlarının kendi konumu merkezli sınırlı yarıçaplı savunma ateşlemesi (> %30 aktif olmalı)
@@ -936,6 +922,106 @@ namespace Game.Simulation
             _detachedBufferSyncedExternally = false;
         }
 
+        /// <summary>
+        /// Tehdidi hattında ilerletir. Süresi dolan tehdit ekranda silinmez, uzaklaşmaya başlar: trenden yana doğru
+        /// hızlanır, zaten hızlı uzaklaşıyorsa hızını korur. O(1), 0 GC.
+        /// </summary>
+        private void MoveThreat(ref SideThreatState threat, FlightVector2 hull, float deltaTime)
+        {
+            threat.RemainingLifetime -= deltaTime;
+            threat.Leaving |= threat.RemainingLifetime <= 0f;
+            if (threat.Leaving)
+            {
+                float outward = threat.Position.Z >= hull.Z ? 1f : -1f;
+                float speed = threat.Velocity.Z * outward;
+                if (speed < _tuning.LeaveSpeed)
+                {
+                    speed = MathF.Min(_tuning.LeaveSpeed, speed + (_tuning.LeaveAcceleration * deltaTime));
+                    threat.Velocity = new FlightVector2(threat.Velocity.X, speed * outward);
+                }
+            }
+
+            threat.Position = new FlightVector2(
+                threat.Position.X + (threat.Velocity.X * deltaTime),
+                threat.Position.Z + (threat.Velocity.Z * deltaTime));
+        }
+
+        private bool IsOutOfBounds(in SideThreatState threat, FlightVector2 hull)
+            => MathF.Abs(threat.Position.X - hull.X) > MaxHorizontalCullDistance
+                || MathF.Abs(threat.Position.Z - hull.Z) > MaxLateralCullDistance;
+
+        /// <summary>
+        /// Yağmuru keser ve sahadaki taşları gönderir: patlamadan uzaklaşıp ekrandan çıkarlar. Henüz görünmeyenler
+        /// silinir. O(C), 0 GC.
+        /// </summary>
+        public void SendAsteroidsAway()
+        {
+            _waves.Clear();
+            _shower = default;
+            for (int i = 0; i < _threats.Length; i++)
+            {
+                ref SideThreatState threat = ref _threats[i];
+                if (!threat.IsActive || threat.Raider != RaiderType.None)
+                {
+                    continue;
+                }
+
+                if (threat.Phase == ThreatPhase.Warning)
+                {
+                    DeactivateThreat(i);
+                }
+                else
+                {
+                    threat.Leaving = true;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Tren istasyondayken veya yardım beklerken yalnızca gidenleri ilerletir: kimse çarpmaz, ateş etmez, yenisi
+        /// gelmez. Önce <see cref="SendAsteroidsAway"/> ve <see cref="WithdrawRaiders"/> çağrılmış olmalıdır. O(C × M), 0 GC.
+        /// </summary>
+        /// <param name="chain">Duran tren.</param>
+        /// <param name="deltaTime">Zaman adımı.</param>
+        /// <param name="viewReach">Kameranın yana doğru gördüğü en uzak mesafe; gidenler bundan önce silinmez.</param>
+        /// <exception cref="ArgumentNullException"><paramref name="chain"/> null ise.</exception>
+        public void StepDepartures(ShipChain chain, float deltaTime, float viewReach = 0f)
+        {
+            if (chain == null)
+            {
+                throw new ArgumentNullException(nameof(chain));
+            }
+
+            if (!(deltaTime > 0f))
+            {
+                return;
+            }
+
+            FlightVector2 hull = chain.Hull.Value.Position;
+            TrackTrainVelocity(hull, deltaTime);
+            _viewReach = viewReach;
+            for (int i = 0; i < _threats.Length; i++)
+            {
+                ref SideThreatState threat = ref _threats[i];
+                if (threat.Phase != ThreatPhase.Attacking)
+                {
+                    continue;
+                }
+
+                if (threat.Raider != RaiderType.None)
+                {
+                    StepRaider(chain, i, deltaTime);
+                    continue;
+                }
+
+                MoveThreat(ref threat, hull, deltaTime);
+                if (IsOutOfBounds(in threat, hull))
+                {
+                    DeactivateThreat(i);
+                }
+            }
+        }
+
         /// <summary>Tüm aktif tehditleri, yağmur durumunu ve odak hedefini temizler. O(C), 0 GC.</summary>
         public void Clear()
         {
@@ -970,7 +1056,7 @@ namespace Game.Simulation
                 return;
             }
 
-            // Tüm dalgalar üretildi; sahada aktif ShowerAsteroid kalmadığında yağmur biter
+            // Tüm dalgalar üretildi; saldıran taş kalmadığında yağmur biter (uzaklaşanlar beklenmez)
             if (!HasActiveShowerAsteroids())
             {
                 _shower.IsActive = false;
@@ -1055,8 +1141,7 @@ namespace Game.Simulation
                     stoneDamage,
                     hitRadius,
                     sizeScale,
-                    spawnDelay,
-                    canFragment: sizeScale >= _tuning.FragmentMinSize);
+                    spawnDelay);
             }
 
             AsteroidShowerWaveSpawned?.Invoke(wave.Number);
@@ -1090,6 +1175,7 @@ namespace Game.Simulation
             return false;
         }
 
+        /// <summary>Birbirine değen taşlar ayrılır ve seker; hasar almaz, parçalanmazlar. O(C²), 0 GC.</summary>
         private void ResolveAsteroidCollisions()
         {
             int len = _threats.Length;
@@ -1162,107 +1248,7 @@ namespace Game.Simulation
                         float iz = impulse * nz;
                         a.Velocity = new FlightVector2(a.Velocity.X - (ix * invMassA), a.Velocity.Z - (iz * invMassA));
                         b.Velocity = new FlightVector2(b.Velocity.X + (ix * invMassB), b.Velocity.Z + (iz * invMassB));
-
-                        // 3. Göreli çarpışma hızı eşiği aşarsa karşılıklı çarpışma hasarı
-                        float impactSpeed = -velAlongNormal;
-                        if (impactSpeed > _tuning.CollisionSpeed)
-                        {
-                            float baseDamage = (impactSpeed - _tuning.CollisionSpeed) * _tuning.CollisionDamagePerSpeed;
-                            float dmgA = baseDamage * MathF.Max(_tuning.CollisionMassShareMin, massB / massA);
-                            float dmgB = baseDamage * MathF.Max(_tuning.CollisionMassShareMin, massA / massB);
-                            a.HitPoints -= dmgA;
-                            b.HitPoints -= dmgB;
-                        }
                     }
-
-                    bool aDestroyed = a.HitPoints <= 0f;
-                    bool bDestroyed = b.HitPoints <= 0f;
-
-                    if (aDestroyed)
-                    {
-                        SideThreatState snapshotA = a;
-                        DeactivateThreat(i);
-                        TrySpawnFragments(in snapshotA, -nx, -nz);
-                    }
-
-                    if (bDestroyed)
-                    {
-                        SideThreatState snapshotB = b;
-                        DeactivateThreat(j);
-                        TrySpawnFragments(in snapshotB, nx, nz);
-                    }
-
-                    if (aDestroyed || bDestroyed)
-                    {
-                        AsteroidDestroyed?.Invoke();
-                    }
-
-                    if (aDestroyed)
-                    {
-                        break; // i slotu artık boşaldı veya yeni parçayla doldu
-                    }
-                }
-            }
-        }
-
-        private void TrySpawnFragments(in SideThreatState parent, float scatterNormalX, float scatterNormalZ)
-        {
-            if (!parent.CanFragment || parent.SizeScale < _tuning.FragmentMinSize)
-            {
-                return;
-            }
-
-            float tangentX = -scatterNormalZ;
-            float tangentZ = scatterNormalX;
-            float baseSpeed = MathF.Max(_tuning.FragmentSpeedMin, parent.Velocity.Length * _tuning.FragmentSpeedShare);
-            float fragHp = MathF.Max(_tuning.FragmentHitPointsMin, parent.MaxHitPoints * _tuning.FragmentHitPointsShare);
-            float fragDamage = MathF.Max(_tuning.FragmentDamageMin, parent.Damage * _tuning.FragmentDamageShare);
-            float fragLifetime = MathF.Min(
-                _tuning.FragmentLifeMax, MathF.Max(_tuning.FragmentLifeMin, parent.RemainingLifetime * _tuning.FragmentLifeShare));
-
-            for (int f = 0; f < 2; f++)
-            {
-                float sign = f == 0 ? 1f : -1f;
-                float speedScale = _showerRng.NextRange(_tuning.FragmentScatterMin, _tuning.FragmentScatterMax);
-                float angleJitter = _showerRng.NextRange(-_tuning.FragmentAngle, _tuning.FragmentAngle);
-
-                // İki küçük parça çapraz zıt yönlere ayrılır ve tekrar bölünmez (canFragment: false)
-                float dirX = (tangentX * sign * _tuning.FragmentSideways) + (scatterNormalX * _tuning.FragmentForward);
-                float dirZ = (tangentZ * sign * _tuning.FragmentSideways) + (scatterNormalZ * _tuning.FragmentForward);
-                float dirLen = MathF.Sqrt((dirX * dirX) + (dirZ * dirZ));
-                if (dirLen > 1e-4f)
-                {
-                    dirX /= dirLen;
-                    dirZ /= dirLen;
-                }
-
-                float cos = MathF.Cos(angleJitter);
-                float sin = MathF.Sin(angleJitter);
-                float rotX = (dirX * cos) - (dirZ * sin);
-                float rotZ = (dirX * sin) + (dirZ * cos);
-
-                var fragPos = new FlightVector2(
-                    parent.Position.X + (rotX * (_tuning.FragmentRadius + 0.15f)),
-                    parent.Position.Z + (rotZ * (_tuning.FragmentRadius + 0.15f)));
-                var fragVel = new FlightVector2(rotX * baseSpeed * speedScale, rotZ * baseSpeed * speedScale);
-
-                int spawnedId = SpawnSideThreat(
-                    parent.Kind,
-                    parent.Side,
-                    fragPos,
-                    fragVel,
-                    warningSeconds: 0f,
-                    lifetimeSeconds: fragLifetime,
-                    hitPoints: fragHp,
-                    damage: fragDamage,
-                    hitRadius: _tuning.FragmentRadius,
-                    sizeScale: _tuning.FragmentSize,
-                    spawnDelay: 0f,
-                    canFragment: false);
-
-                if (spawnedId == 0)
-                {
-                    break; // Sabit tehdit dizisinde boş slot kalmadı
                 }
             }
         }
@@ -1274,7 +1260,7 @@ namespace Game.Simulation
         {
             for (int i = 0; i < _threats.Length; i++)
             {
-                if (_threats[i].IsActive && _threats[i].Kind == ThreatKind.ShowerAsteroid)
+                if (_threats[i].IsActive && !_threats[i].Leaving && _threats[i].Kind == ThreatKind.ShowerAsteroid)
                 {
                     return true;
                 }
@@ -1329,7 +1315,8 @@ namespace Game.Simulation
                         n.Value.ModuleId,
                         appliedDamage,
                         detached,
-                        hitZone));
+                        hitZone,
+                        threat.Position));
                     return true;
                 }
             }
@@ -1365,7 +1352,8 @@ namespace Game.Simulation
                         hitModuleId,
                         appliedDamage,
                         segmentDetached: false,
-                        ModuleHitZone.CenterBody));
+                        ModuleHitZone.CenterBody,
+                        threat.Position));
                     return true;
                 }
             }

@@ -29,7 +29,7 @@ namespace Game.Simulation
     }
 
     /// <summary>
-    /// Asteroitlerin hızı, boyu, dayanıklılığı, birbirine çarpması ve parçalanması; <c>WaveDefinition</c> asset'inden gelir.
+    /// Asteroitlerin hızı, boyu, dayanıklılığı, birbirinden sekmesi ve sahadan ayrılması; <c>WaveDefinition</c> asset'inden gelir.
     /// "Growth" alanları en küçük taştan (0) en büyüğe (1) doğru eklenen paydır. Katman: <c>Game.Simulation</c> (saf C#).
     /// </summary>
     [Serializable]
@@ -70,40 +70,20 @@ namespace Game.Simulation
         public float SpeedMax;
         public float AngleJitterDegrees;
 
-        /// <summary>İki taş bundan hızlı çarpışırsa birbirine hasar verir.</summary>
-        public float CollisionSpeed;
-        public float CollisionDamagePerSpeed;
+        /// <summary>Çarpışan iki taş bu kadar güçlü seker; birbirine hasar vermezler.</summary>
         public float CollisionBounce;
 
-        /// <summary>Bu boydan büyük taş ikiye bölünür.</summary>
-        public float FragmentMinSize;
-        public float FragmentSize;
-        public float FragmentRadius;
-        public float FragmentSpeedShare;
-        public float FragmentSpeedMin;
-        public float FragmentHitPointsShare;
-        public float FragmentHitPointsMin;
-        public float FragmentDamageShare;
-        public float FragmentDamageMin;
-        public float FragmentLifeShare;
-        public float FragmentLifeMin;
-        public float FragmentLifeMax;
+        /// <summary>Süresi dolan veya istasyona yaklaşılınca gönderilen taş, trenden bu hızla uzaklaşır.</summary>
+        public float LeaveSpeed;
+
+        /// <summary>Uzaklaşan taşın hızlanması.</summary>
+        public float LeaveAcceleration;
 
         /// <summary>Vagonun ortasından (0) ucuna (1) doğru, bu noktadan sonrası bağlantı sayılır ve vagon kopar.</summary>
         public float CouplingZone;
 
         /// <summary>Kopan vagonun geriye kayma hızı.</summary>
         public float CouplingDrift;
-
-        /// <summary>Hafif taş, ağır taşa çarpınca hasarın en az bu payını verir.</summary>
-        public float CollisionMassShareMin;
-
-        // Parçaların saçılması: hız payı aralığı, en büyük sapma açısı (radyan; 0,22 ≈ 13°), yana ve ileri itilme
-        public float FragmentScatterMin;
-        public float FragmentScatterMax;
-        public float FragmentAngle;
-        public float FragmentSideways;
-        public float FragmentForward;
 
         /// <summary>Boş yer bulamayan taş bu kadar geç çıkar (sn).</summary>
         public float CrowdedDelay;
@@ -137,29 +117,11 @@ namespace Game.Simulation
             SpeedMin = 0.78f,
             SpeedMax = 1.22f,
             AngleJitterDegrees = 10f,
-            CollisionSpeed = CorridorCombatSimulation.CollisionDamageSpeedThreshold,
-            CollisionDamagePerSpeed = 4.5f,
             CollisionBounce = 0.85f,
-            FragmentMinSize = CorridorCombatSimulation.FragmentationMinSizeScale,
-            FragmentSize = 0.55f,
-            FragmentRadius = 0.65f,
-            FragmentSpeedShare = 0.9f,
-            FragmentSpeedMin = 3.5f,
-            FragmentHitPointsShare = 0.25f,
-            FragmentHitPointsMin = 8f,
-            FragmentDamageShare = 0.35f,
-            FragmentDamageMin = 6f,
-            FragmentLifeShare = 0.8f,
-            FragmentLifeMin = 2.5f,
-            FragmentLifeMax = 6f,
+            LeaveSpeed = 10f,
+            LeaveAcceleration = 10f,
             CouplingZone = 0.6f,
             CouplingDrift = 1.5f,
-            CollisionMassShareMin = 0.5f,
-            FragmentScatterMin = 0.9f,
-            FragmentScatterMax = 1.2f,
-            FragmentAngle = 0.22f,
-            FragmentSideways = 0.8f,
-            FragmentForward = 0.6f,
             CrowdedDelay = 0.4f,
             LeadShare = 0.9f,
             LeadMax = 120f,
@@ -178,8 +140,8 @@ namespace Game.Simulation
         /// <summary>Trenin bir ucundan öbürüne gidip dönme süresi (sn).</summary>
         public float PatrolSeconds;
 
-        /// <summary>Trenin bu kadar gerisinde kalan korsan vazgeçer.</summary>
-        public float LostDistance;
+        /// <summary>Trenin ucundan bu kadar uzakta kalan korsan, yetişmek için kendi hız sınırını aşar.</summary>
+        public float ChaseDistance;
 
         /// <summary>Yerini aldıktan sonra ilk atışa kadar geçen süre (sn).</summary>
         public float FirstShotDelay;
@@ -205,12 +167,15 @@ namespace Game.Simulation
         /// <summary>Sırasına bu kadar yaklaşınca yerini almış sayılır ve ateşe hazırlanır.</summary>
         public float ArriveDistance;
 
+        /// <summary>Geride kalan korsan trenden bu kadar hızlı uçar.</summary>
+        public float CatchUpSpeed;
+
         /// <summary>Oyunun değerleri. O(1).</summary>
         public static RaiderFlight Default => new RaiderFlight
         {
             Acceleration = 14f,
             PatrolSeconds = 16f,
-            LostDistance = 5f,
+            ChaseDistance = 2f,
             FirstShotDelay = 0.5f,
             WithdrawSeconds = 6f,
             WithdrawForwardScale = 0.6f,
@@ -219,6 +184,7 @@ namespace Game.Simulation
             AlongGain = 1.5f,
             SideGain = 2.5f,
             ArriveDistance = 0.5f,
+            CatchUpSpeed = 3f,
         };
     }
 }

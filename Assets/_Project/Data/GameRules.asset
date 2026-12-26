@@ -20,6 +20,7 @@ MonoBehaviour:
   goalWrecks: 5
   unitsPerMapUnit: 22
   shortcutHazard: 2.3
+  stationViewMargin: 6
   tankerPricing:
     PackPrice: 300
     PackFuel: 150

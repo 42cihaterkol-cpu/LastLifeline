@@ -9,10 +9,10 @@ namespace Game.Simulation
         /// <summary>Korsan değil ya da düz hatta uçan eski tehdit.</summary>
         None = 0,
 
-        /// <summary>Ağır akıncı: hızlanan trenin gerisinde kalır.</summary>
+        /// <summary>Ağır akıncı: hızlanan trenin ucunda kalır ama peşini bırakmaz.</summary>
         Heavy = 1,
 
-        /// <summary>Hızlı avcı: hızlanan trene de yetişir.</summary>
+        /// <summary>Hızlı avcı: hızlanan trenin de yanında uçar.</summary>
         Hunter = 2,
     }
 
@@ -40,7 +40,6 @@ namespace Game.Simulation
         public float ShotDamage;
         public float FireInterval;
         public float FireRange;
-        public float DurationSeconds;
         public float SideDistance;
 
         /// <summary>Aynı yandaki ikinci geminin fazladan uzaklığı.</summary>
@@ -66,7 +65,6 @@ namespace Game.Simulation
             ShotDamage = 8f,
             FireInterval = 2f,
             FireRange = 7f,
-            DurationSeconds = 20f,
             SideDistance = 4.5f,
             LaneGap = 1.6f,
             ApproachSpeed = 12f,
@@ -99,8 +97,8 @@ namespace Game.Simulation
     }
 
     /// <summary>
-    /// Korsan baskını: gemiler yandan yaklaşır, trenle yan yana uçar, vagonlara ateş eder ve süre dolunca çekilir.
-    /// Trene çarpmazlar. Taretler ve Tıkla-Odaklan diğer tehditlerle aynı yoldan çalışır. <c>Step</c> payı O(R × M), 0 GC.
+    /// Korsan baskını: gemiler yandan yaklaşır, trenle yan yana uçar, vagonlara ateş eder; vurulana ya da tren istasyona
+    /// varana kadar peşini bırakmaz. Trene çarpmazlar. Taretler ve Tıkla-Odaklan diğer tehditlerle aynı yoldan çalışır. <c>Step</c> payı O(R × M), 0 GC.
     /// </summary>
     public sealed partial class CorridorCombatSimulation
     {
@@ -128,8 +126,8 @@ namespace Game.Simulation
         public void ConfigureRaiders(in RaiderSettings settings)
         {
             if (settings.TurretHitsToKill < 1 || settings.HitPauseSeconds < 0f || settings.LaneGap < 0f || settings.ShotDamage < 0f || settings.FireInterval <= 0f
-                || settings.DurationSeconds <= 0f || settings.HeavySizeScale <= 0f || settings.HunterSizeScale <= 0f
-                || settings.HitsToDetach < 1 || !(settings.Flight.PatrolSeconds > 0f && settings.Flight.WithdrawSeconds > 0f
+                || settings.HeavySizeScale <= 0f || settings.HunterSizeScale <= 0f
+                || settings.HitsToDetach < 1 || !(settings.Flight.PatrolSeconds > 0f && settings.Flight.WithdrawSeconds > 0f && settings.Flight.CatchUpSpeed > 0f
                     && settings.Flight.Acceleration > 0f))
             {
                 throw new ArgumentOutOfRangeException(nameof(settings), "Korsan ayarları geçersiz.");
@@ -184,8 +182,7 @@ namespace Game.Simulation
                 lifetimeSeconds: MaxThreatLifetimeSeconds,
                 hitPoints: _raiderSettings.TurretHitsToKill,
                 damage: _raiderSettings.ShotDamage,
-                sizeScale: type == RaiderType.Heavy ? _raiderSettings.HeavySizeScale : _raiderSettings.HunterSizeScale,
-                canFragment: false);
+                sizeScale: type == RaiderType.Heavy ? _raiderSettings.HeavySizeScale : _raiderSettings.HunterSizeScale);
 
             int lane = NearLaneIsTaken(side, id) ? 1 : 0;
             for (int i = 0; id != 0 && i < _threats.Length; i++)
@@ -198,7 +195,6 @@ namespace Game.Simulation
                 ref SideThreatState raider = ref _threats[i];
                 raider.Raider = type;
                 raider.Stage = RaiderStage.Approach;
-                raider.StageTimer = _raiderSettings.DurationSeconds;
 
                 // İkinci sıradaki gemi trenin öbür ucuna doğru süzülür; aynı yandakiyle üst üste binmez
                 raider.Lane = lane;
@@ -243,7 +239,7 @@ namespace Game.Simulation
             return 1f;
         }
 
-        /// <summary>Sahadaki korsanları geri çeker; henüz görünmeyenleri siler (istasyona yaklaşırken). O(C), 0 GC.</summary>
+        /// <summary>Sahadaki korsanları geri çeker; henüz görünmeyenleri siler (tren istasyona varınca). O(C), 0 GC.</summary>
         public void WithdrawRaiders()
         {
             _raid.Clear();
@@ -338,13 +334,14 @@ namespace Game.Simulation
             raider.HitPause = MathF.Max(0f, raider.HitPause - deltaTime);
 
             ref readonly RaiderFlight flight = ref _raiderSettings.Flight;
-            if (raider.Stage != RaiderStage.Withdraw && (raider.StageTimer <= 0f || raider.Position.X < minX - flight.LostDistance))
-            {
-                BeginWithdraw(ref raider);
-            }
-
             float approach = _raiderSettings.ApproachSpeed;
             float maxSpeed = raider.Raider == RaiderType.Heavy ? _raiderSettings.HeavyMaxSpeed : _raiderSettings.HunterMaxSpeed;
+            if (raider.Position.X < minX - flight.ChaseDistance || raider.Position.X > maxX + flight.ChaseDistance)
+            {
+                // Tren hızlanıp uzaklaştıysa korsan vazgeçmez: yetişene kadar trenden hızlı uçar
+                maxSpeed = MathF.Max(maxSpeed, MathF.Abs(_trainVelocityX) + flight.CatchUpSpeed);
+            }
+
             float desiredX;
             float desiredZ;
 
@@ -352,8 +349,7 @@ namespace Game.Simulation
             {
                 desiredX = _trainVelocityX * flight.WithdrawForwardScale;
                 desiredZ = sideSign * approach * flight.WithdrawSideScale;
-                float edge = raider.Side == ThreatSide.Top ? _topSpawnDistance : _bottomSpawnDistance;
-                if (raider.StageTimer <= 0f || MathF.Abs(raider.Position.Z - hull.Z) >= edge)
+                if (raider.StageTimer <= 0f || IsOutOfBounds(in raider, hull))
                 {
                     DeactivateThreat(slotIndex);
                     return;

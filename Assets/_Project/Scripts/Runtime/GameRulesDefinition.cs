@@ -30,6 +30,8 @@ namespace Game.Runtime
         [SerializeField, Min(1f)] private float unitsPerMapUnit = 22f;
         [Tooltip("Rota önerisi kestirme hattı bu kadar kat uzun sayar.")]
         [SerializeField, Min(1f)] private float shortcutHazard = 2.3f;
+        [Tooltip("İstasyon, ekranın kenarından bu kadar uzaklaşmadan gizlenmez ve yer değiştirmez.")]
+        [SerializeField, Min(0f)] private float stationViewMargin = 6f;
 
         [Header("Acil Yakıt Tankeri")]
         [Tooltip("Acil paket yalnızca eksik yakıt Pack Fuel'den fazlaysa sunulur. Depoyu doldurmanın ücreti: eksik yakıt x Fill Price Per Unit.")]
@@ -100,6 +102,7 @@ namespace Game.Runtime
         public int GoalWrecks => goalWrecks;
         public float UnitsPerMapUnit => unitsPerMapUnit;
         public float ShortcutHazard => shortcutHazard;
+        public float StationViewMargin => stationViewMargin;
         public TankerPricing TankerPricing => tankerPricing;
         public float StormRouteCostFactor => stormRouteCostFactor;
         public float VipRewardFactor => vipRewardFactor;

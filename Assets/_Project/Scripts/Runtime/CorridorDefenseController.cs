@@ -187,12 +187,12 @@ namespace Game.Runtime
         private bool _rewinding;
         private bool _sheltered;
 
-        /// <summary>Hedef istasyona bu mesafe kala tehditler parçalanır. O(1).</summary>
-        public float StationShatterDistance => asteroidWaves.StationShatterDistance;
+        /// <summary>Hedef istasyona bu mesafe kala asteroitler uzaklaşır. O(1).</summary>
+        public float StationClearDistance => asteroidWaves.StationClearDistance;
 
         /// <summary>
-        /// Trenin istasyon yaklaşma bölgesinde olup olmadığını bildirir. Bölgeye girerken sahadaki tehditler
-        /// parçalanır, içeride yenisi üretilmez. O(n), 0 GC.
+        /// Trenin istasyon yaklaşma bölgesinde olup olmadığını bildirir. Bölgeye girerken sahadaki asteroitler
+        /// patlamadan uzaklaşır, içeride yenisi üretilmez; başlamış korsan baskını varışa kadar sürer. O(C), 0 GC.
         /// </summary>
         public void SetStationApproach(bool near)
         {
@@ -207,27 +207,9 @@ namespace Game.Runtime
                 return;
             }
 
-            // Mermi havuzu taşmasın diye aynı anda en fazla 12 tehdit için kıvılcım çıkar
-            float planeY = shipController != null ? shipController.FlightPlaneY : 0f;
-            int bursts = 0;
-            for (int i = 0; i < _combat.MaxThreats && bursts < 12 && poolManager != null; i++)
-            {
-                ref readonly SideThreatState t = ref _combat.GetThreatSlot(i);
-                if (t.IsActive && t.Phase == ThreatPhase.Attacking && t.Raider == RaiderType.None)
-                {
-                    SpawnPooledShatterBurst(new Vector3(t.Position.X, planeY, t.Position.Z));
-                    bursts++;
-                }
-            }
-
-            if (bursts > 0)
-            {
-                AudioFeedback.Current?.Play(SfxKind.AsteroidBreak);
-            }
-
             _showers.CancelShower();
             _raids.Cancel();
-            EndRaidAndClear();
+            _combat.SendAsteroidsAway();
         }
 
         /// <summary>
@@ -252,7 +234,7 @@ namespace Game.Runtime
         }
 
         /// <summary>
-        /// Yakıt tankeri yanımızdayken sahadaki tehditleri temizler ve yenisini durdurur; bekleyen yağmur ve baskın
+        /// Yakıt tankeri yanımızdayken sahadaki tehditleri gönderir ve yenisini durdurur; bekleyen yağmur ve baskın
         /// tanker gittikten sonra gelebilir. O(n), 0 GC.
         /// </summary>
         public void SetSheltered(bool sheltered)
@@ -260,17 +242,22 @@ namespace Game.Runtime
             _sheltered = sheltered;
             if (sheltered)
             {
-                EndRaidAndClear();
+                EndRaidAndSendAway();
             }
 
             _clickRequested = false;
             _showers.RestartSpawnTimer(CurrentShowers);
         }
 
-        /// <summary>Sahadaki tehditleri temizler; baskın da bittiği için isabet sayılarını sıfırlar. O(C + n), 0 GC.</summary>
-        private void EndRaidAndClear()
+        /// <summary>Sahadakiler patlamadan uzaklaşır; baskın da bittiği için isabet sayıları sıfırlanır. O(C + n), 0 GC.</summary>
+        private void EndRaidAndSendAway()
         {
-            _combat?.Clear();
+            if (_combat != null)
+            {
+                _combat.SendAsteroidsAway();
+                _combat.WithdrawRaiders();
+            }
+
             ResetRaiderHits();
         }
 
@@ -282,7 +269,7 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>İstasyon güvenli bölgesi: açıkken tehditler temizlenir ve yenisi üretilmez. O(n), 0 GC.</summary>
+        /// <summary>İstasyon güvenli bölgesi: açıkken sahadakiler uzaklaşır ve yenisi üretilmez. O(n), 0 GC.</summary>
         public void SetSafeZone(bool safe)
         {
             _safeZone = safe;
@@ -291,7 +278,7 @@ namespace Game.Runtime
             {
                 _showers?.EndLeg();
                 _raids?.Cancel();
-                EndRaidAndClear();
+                EndRaidAndSendAway();
             }
         }
 
@@ -305,8 +292,8 @@ namespace Game.Runtime
         }
 
         /// <summary>
-        /// Bekleyen baskını, yolun çekilen noktası geçildiyse başlatır; yağmur sürüyorsa bitmesini bekler. İstasyon
-        /// bölgesine yaklaşınca sahadaki korsanları çeker. O(C + M), 0 GC.
+        /// Bekleyen baskını, yolun çekilen noktası geçildiyse başlatır; yağmur sürüyorsa bitmesini bekler. İstasyona
+        /// yaklaşınca yeni baskın başlatmaz; başlamış olan varışa kadar sürer. O(1), 0 GC.
         /// </summary>
         public void UpdateLegRaid(float progress, float legLength)
         {
@@ -316,14 +303,9 @@ namespace Game.Runtime
             }
 
             RaidSettings raids = CurrentRaids;
-            if (_raids.TryEndNearStation(progress, legLength, StationShatterDistance, in raids))
-            {
-                _combat.WithdrawRaiders();
-                return;
-            }
-
-            if (chainController == null || chainController.Chain == null
-                || !_raids.TryStart(progress, legLength, StationShatterDistance, _legSeconds, _combat.IsAsteroidShowerActive, in raids,
+            if (_raids.TryEndNearStation(progress, legLength, StationClearDistance, in raids)
+                || chainController == null || chainController.Chain == null
+                || !_raids.TryStart(progress, legLength, StationClearDistance, _legSeconds, _combat.IsAsteroidShowerActive, in raids,
                     isDangerousLine: _legIsShortcut || _legStorm))
             {
                 return;
@@ -358,7 +340,7 @@ namespace Game.Runtime
         /// </summary>
         public float CalculateRaiderAudioVolume()
         {
-            if (_combat == null || _safeZone || _nearStation || _rewinding || _sheltered)
+            if (_combat == null || _safeZone || _rewinding || _sheltered)
             {
                 return 0f;
             }
@@ -413,7 +395,7 @@ namespace Game.Runtime
         /// </summary>
         public float CalculateAsteroidAudioVolume()
         {
-            if (_combat == null || _safeZone || _nearStation || _rewinding || _sheltered)
+            if (_combat == null || _safeZone || _rewinding || _sheltered)
             {
                 return 0f;
             }
@@ -486,13 +468,18 @@ namespace Game.Runtime
 
         private void FixedUpdate()
         {
-            if (_safeZone || _nearStation || _rewinding || _sheltered)
+            if (_rewinding || chainController == null || chainController.Chain == null)
             {
                 return;
             }
 
-            if (chainController == null || chainController.Chain == null)
+            if (_safeZone || _sheltered)
             {
+                if (_combat.ActiveThreatCount > 0)
+                {
+                    _combat.StepDepartures(chainController.Chain, Time.fixedDeltaTime, MeasureViewReach());
+                }
+
                 return;
             }
 
@@ -504,7 +491,7 @@ namespace Game.Runtime
                 TryFocusThreatAtScreenPoint(_pendingClickScreenPos);
             }
 
-            if (autoSpawnThreats && _showers.StepSpawn(Time.fixedDeltaTime, CurrentShowers))
+            if (autoSpawnThreats && !_nearStation && _showers.StepSpawn(Time.fixedDeltaTime, CurrentShowers))
             {
                 SpawnSideThreatWave();
             }
@@ -796,6 +783,21 @@ namespace Game.Runtime
             }
         }
 
+        /// <summary>Kameranın koridor düzleminde yana doğru gördüğü en uzak mesafe; ölçülemezse 0. O(1), 0 GC.</summary>
+        private float MeasureViewReach()
+        {
+            if (mainCamera == null || shipController == null)
+            {
+                return 0f;
+            }
+
+            Ray top = mainCamera.ViewportPointToRay(new Vector3(0.5f, 1f, 0f));
+            var plane = new Plane(Vector3.up, new Vector3(0f, shipController.FlightPlaneY, 0f));
+            return plane.Raycast(top, out float enter) && enter > 0f
+                ? top.GetPoint(enter).z - shipController.CurrentState.Position.Z + spawnOffscreenMargin
+                : 0f;
+        }
+
         private void OnDrawGizmosSelected()
         {
             float planeY = shipController != null ? shipController.FlightPlaneY : 0f;
@@ -882,6 +884,8 @@ namespace Game.Runtime
         private void HandleThreatImpactedModule(ThreatImpactEvent impact)
         {
             AudioFeedback.Current?.Play(SfxKind.Impact);
+            float planeY = shipController != null ? shipController.FlightPlaneY : 0f;
+            SpawnExplosion(new Vector3(impact.Position.X, planeY, impact.Position.Z));
         }
 
         private void HandleTurretFired(TurretShotEvent shot)
