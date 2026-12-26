@@ -20,6 +20,7 @@ namespace Game.Simulation
         /// <summary>Son teklif yuvası VIP yolcuya ayrılmıştır.</summary>
         public const int VipOfferId = MaxOffers;
 
+        private readonly EconomyRules _economy;
         private readonly DockQueue _platform;
         private readonly Func<int, PassengerRole, PassengerTicket> _enqueueGroup;
         private readonly Func<int, PassengerTicket> _enqueueVip;
@@ -27,15 +28,18 @@ namespace Game.Simulation
         // Peronda bekleyen yolcu grupları; dizin OfferId - 1
         private readonly PassengerTicket[] _tickets = new PassengerTicket[MaxOffers];
 
-        /// <summary>Peron yoksa üç parametre de <c>null</c> verilir; o zaman yolcular sıra beklemeden alınır.</summary>
+        /// <summary>Peron yoksa ilk üç parametre <c>null</c> verilir; o zaman yolcular sıra beklemeden alınır.</summary>
         /// <param name="platform">İstasyonun peron kuyruğu.</param>
         /// <param name="enqueueGroup">Teklif kimliği ve rolle yolcu grubunu sıranın sonuna ekler, biletini döndürür.</param>
         /// <param name="enqueueVip">Teklif kimliğiyle VIP'yi sıranın başına ekler, biletini döndürür.</param>
+        /// <param name="economy">Çıkış primi; verilmezse varsayılan geçerlidir.</param>
         public StationMarket(
             DockQueue platform = null,
             Func<int, PassengerRole, PassengerTicket> enqueueGroup = null,
-            Func<int, PassengerTicket> enqueueVip = null)
+            Func<int, PassengerTicket> enqueueVip = null,
+            EconomyRules economy = null)
         {
+            _economy = economy ?? EconomyRules.Default;
             _platform = platform;
             _enqueueGroup = enqueueGroup;
             _enqueueVip = enqueueVip;
@@ -75,7 +79,7 @@ namespace Game.Simulation
                 throw new ArgumentOutOfRangeException(nameof(cargo), cargo.OfferId, "Teklif kimliği aralık dışında.");
             }
 
-            float reward = StationContracts.GetReward(StationNodeId, cargo.RequiredModuleKind, cargo.Value);
+            float reward = StationContracts.GetReward(StationNodeId, cargo.RequiredModuleKind, cargo.Value, _economy);
             Board.TryAddOfferUnsorted(CreateOffer(cargo.OfferId, in cargo, cargo.Name, reward, contract.DestinationNodeId));
             if (_enqueueGroup != null && cargo.RequiredModuleKind == ModuleKind.Passenger)
             {

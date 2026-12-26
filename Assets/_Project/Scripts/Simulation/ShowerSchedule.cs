@@ -34,12 +34,9 @@ namespace Game.Simulation
     /// </summary>
     public sealed class ShowerSchedule
     {
-        private const float EarliestStart = 0.2f;
-        private const float LatestStart = 0.6f;
-
-        /// <summary>Her kaçıncı tekil asteroit sırası boş geçilir.</summary>
-        private const int SkippedTurn = 3;
-
+        private readonly float _earliestStart;
+        private readonly float _latestStart;
+        private readonly int _skippedTurn;
         private XorShift32 _rng;
         private bool _onShortcut;
         private float _startsAt;
@@ -49,8 +46,21 @@ namespace Game.Simulation
 
         /// <param name="seed">Rastgele sayı tohumu.</param>
         /// <param name="firstSpawnSeconds">İlk tekil asteroide kadar geçecek süre.</param>
-        public ShowerSchedule(uint seed, float firstSpawnSeconds)
+        /// <param name="earliestStart">Yağmur yolun en erken bu oranında başlar (0..1).</param>
+        /// <param name="latestStart">Yağmur yolun en geç bu oranında başlar (0..1).</param>
+        /// <param name="skippedTurn">Her kaçıncı tekil asteroit sırası boş geçilir.</param>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="skippedTurn"/> pozitif değilse.</exception>
+        public ShowerSchedule(
+            uint seed, float firstSpawnSeconds, float earliestStart = 0.2f, float latestStart = 0.6f, int skippedTurn = 3)
         {
+            if (skippedTurn <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(skippedTurn), skippedTurn, "Boş sıra aralığı pozitif olmalıdır.");
+            }
+
+            _earliestStart = earliestStart;
+            _latestStart = Math.Max(earliestStart, latestStart);
+            _skippedTurn = skippedTurn;
             _rng = new XorShift32(seed);
             _spawnTimer = firstSpawnSeconds;
         }
@@ -75,7 +85,7 @@ namespace Game.Simulation
             _fromStorm = false;
             _onShortcut = shortcut;
             IsPending = _rng.NextFloat01() < LineChance(shortcut, in settings);
-            _startsAt = _rng.NextRange(EarliestStart, LatestStart);
+            _startsAt = _rng.NextRange(_earliestStart, _latestStart);
         }
 
         /// <summary>
@@ -185,7 +195,7 @@ namespace Game.Simulation
         {
             _spawnTurn++;
             side = (_spawnTurn % 2 == 0) ? ThreatSide.Top : ThreatSide.Bottom;
-            column = (_spawnTurn % SkippedTurn) - 1;
+            column = (_spawnTurn % _skippedTurn) - 1;
             return column >= 0;
         }
 

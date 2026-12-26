@@ -21,6 +21,8 @@ MonoBehaviour:
   warningSeconds: 1.2
   shipStaggerSeconds: 0.6
   durationSeconds: 20
+  earliestStart: 0.1
+  latestStart: 0.45
   massRaidChance: 0.3
   massRaidShips: 3
   massHitsToDetach: 4
@@ -38,3 +40,12 @@ MonoBehaviour:
   hunterSpeedFactor: 1.9
   heavyScale: 1.25
   hunterScale: 0.85
+  flight:
+    Acceleration: 14
+    PatrolSeconds: 16
+    LostDistance: 5
+    FirstShotDelay: 0.5
+    WithdrawSeconds: 6
+    WithdrawForwardScale: 0.6
+    WithdrawSideScale: 1.3
+    CutDrift: 1.5

@@ -52,12 +52,9 @@ namespace Game.Simulation
     public sealed class SystemAlerts
     {
         public const int MaxVisibleAlerts = 3;
-        public const float LowFuelThresholdRatio = 0.25f;
-        public const float LowBioSecondsThreshold = 20f;
-        public const float LowTurretAmmoThresholdRatio = 0.20f;
-        public const float LowHealthThresholdRatio = 0.30f;
+
+        /// <summary>Varsayılan süre; oyunda asset'ten gelen <see cref="AlertTuning"/> geçerlidir.</summary>
         public const float DestroyedAlertDurationSeconds = 5f;
-        public const float MassRaidAlertDurationSeconds = 6f;
 
         private const int MaxTrackedAlerts = 56;
         private const int MaxDestroyedRecords = 8;
@@ -89,12 +86,31 @@ namespace Game.Simulation
         private readonly AlertKey[] _currentKeys = new AlertKey[MaxTrackedAlerts];
         private readonly DestroyedRecord[] _destroyed = new DestroyedRecord[MaxDestroyedRecords];
 
+        private readonly AlertTuning _tuning;
+        private readonly float _lowFuelRatio;
+        private readonly float _lowHealthRatio;
+        private readonly float _lowAmmoRatio;
         private int _candidateCount;
         private int _visibleCount;
         private int _previousKeyCount;
         private int _currentKeyCount;
         private int _destroyedCount;
         private float _massRaidSeconds;
+
+        /// <summary>Varsayılan eşiklerle kurar. O(1).</summary>
+        public SystemAlerts()
+            : this(AlertTuning.Default)
+        {
+        }
+
+        /// <param name="tuning">Asset'ten gelen eşikler ve süreler.</param>
+        public SystemAlerts(in AlertTuning tuning)
+        {
+            _tuning = tuning;
+            _lowFuelRatio = tuning.LowFuelPercent / 100f;
+            _lowHealthRatio = tuning.LowHealthPercent / 100f;
+            _lowAmmoRatio = tuning.LowAmmoPercent / 100f;
+        }
 
         /// <summary>Şu an görünür (en acil en fazla <see cref="MaxVisibleAlerts"/>) uyarı sayısı. O(1).</summary>
         public int VisibleCount => _visibleCount;
@@ -110,8 +126,8 @@ namespace Game.Simulation
             return _visible[index];
         }
 
-        /// <summary>TOPLU BASKIN uyarısını <see cref="MassRaidAlertDurationSeconds"/> boyunca gösterir. O(1), 0 GC.</summary>
-        public void NotifyMassRaid() => _massRaidSeconds = MassRaidAlertDurationSeconds;
+        /// <summary>TOPLU BASKIN uyarısını <see cref="AlertTuning.MassRaidSeconds"/> boyunca gösterir. O(1), 0 GC.</summary>
+        public void NotifyMassRaid() => _massRaidSeconds = _tuning.MassRaidSeconds;
 
         /// <summary>Patlayan vagonu kısa süreli acil sistem uyarısı listesine ekler. O(1), 0 GC.</summary>
         public void NotifyWagonDestroyed(int moduleId, ModuleKind moduleKind)
@@ -121,7 +137,7 @@ namespace Game.Simulation
                 if (_destroyed[i].ModuleId == moduleId)
                 {
                     _destroyed[i].Kind = moduleKind;
-                    _destroyed[i].RemainingSeconds = DestroyedAlertDurationSeconds;
+                    _destroyed[i].RemainingSeconds = _tuning.DestroyedSeconds;
                     return;
                 }
             }
@@ -141,7 +157,7 @@ namespace Game.Simulation
             {
                 ModuleId = moduleId,
                 Kind = moduleKind,
-                RemainingSeconds = DestroyedAlertDurationSeconds,
+                RemainingSeconds = _tuning.DestroyedSeconds,
             };
         }
 
@@ -187,7 +203,7 @@ namespace Game.Simulation
 
             TickDestroyedRecords(deltaTime);
 
-            if (maxFuel > 0f && (fuel / maxFuel) < LowFuelThresholdRatio)
+            if (maxFuel > 0f && (fuel / maxFuel) < _lowFuelRatio)
             {
                 AddCandidate(SystemAlertKind.FuelLow, moduleId: -1, ModuleKind.Hull, wagonIndex: 0);
             }
@@ -208,7 +224,7 @@ namespace Game.Simulation
                         AddCandidate(SystemAlertKind.CouplingAtRisk, s.ModuleId, s.Kind, wagonIndex);
                     }
 
-                    if (s.IntegrityRatio <= LowHealthThresholdRatio)
+                    if (s.IntegrityRatio <= _lowHealthRatio)
                     {
                         AddCandidate(SystemAlertKind.WagonHealthCritical, s.ModuleId, s.Kind, wagonIndex);
                     }
@@ -218,13 +234,13 @@ namespace Game.Simulation
                         && !s.IsSpoiled
                         && !s.IsUninspectedDerelict
                         && s.RemainingDecaySeconds > 0f
-                        && s.RemainingDecaySeconds < LowBioSecondsThreshold)
+                        && s.RemainingDecaySeconds < _tuning.LowBioSeconds)
                     {
                         AddCandidate(SystemAlertKind.BioCargoExpiring, s.ModuleId, s.Kind, wagonIndex);
                     }
 
                     if (s.Kind == ModuleKind.Turret
-                        && s.AmmoLeft < (int)MathF.Round(ShipModuleState.TurretAmmoCapacity * LowTurretAmmoThresholdRatio))
+                        && s.AmmoLeft < (int)MathF.Round(s.AmmoCapacity * _lowAmmoRatio))
                     {
                         AddCandidate(SystemAlertKind.TurretAmmoLow, s.ModuleId, s.Kind, wagonIndex);
                     }

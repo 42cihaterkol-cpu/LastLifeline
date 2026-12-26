@@ -25,9 +25,6 @@ namespace Game.Runtime
 
         [Header("Combat Settings")]
         [SerializeField, Min(4)] private int maxThreats = 48;
-        [SerializeField, Min(1f)] private float turretRange = 7.0f;
-        [SerializeField, Min(1f)] private float turretDamage = 30f;
-        [SerializeField, Min(0.1f)] private float turretFireInterval = 0.45f;
         [SerializeField, Min(1f)] private float tracerSpeed = 48f;
         [SerializeField, Min(0.5f)] private float clickSelectRadius = 3f;
 
@@ -40,9 +37,6 @@ namespace Game.Runtime
         [SerializeField, Min(4f)] private float laneEdgeOffsetZ = 24f;
         [SerializeField, Min(0.5f)] private float spawnOffscreenMargin = 2.0f;
         [SerializeField] private bool showWarningOverlay = true;
-
-        [Header("İstasyon Güvenli Bölgesi")]
-        [SerializeField, Min(0f)] private float stationShatterDistance = 60f;
 
         private CorridorCombatSimulation _combat;
         private PooledEntity[] _threatViews;
@@ -139,14 +133,21 @@ namespace Game.Runtime
                 raiderWaves = raiderWaves != null ? raiderWaves : ScriptableObject.CreateInstance<RaiderWaveDefinition>();
             }
 
-            _combat = new CorridorCombatSimulation(maxThreats, turretRange, turretDamage, turretFireInterval);
+            _combat = new CorridorCombatSimulation(maxThreats);
+            _combat.ConfigureAsteroids(asteroidWaves.Asteroid);
+            ConfigureTurrets(TurretSpec.Default);
             _threatViews = new PooledEntity[maxThreats];
             _threatViewIds = new int[maxThreats];
-            _showers = new ShowerSchedule((uint)System.Environment.TickCount, asteroidWaves.SpawnIntervalSeconds);
-            _raids = new RaidSchedule((uint)System.Environment.TickCount * 0x9E3779B9u);
+            _showers = new ShowerSchedule((uint)System.Environment.TickCount, asteroidWaves.SpawnIntervalSeconds,
+                asteroidWaves.ShowerEarliestStart, asteroidWaves.ShowerLatestStart, asteroidWaves.SkippedTurn);
+            _raids = new RaidSchedule(
+                (uint)System.Environment.TickCount * 0x9E3779B9u, raiderWaves.EarliestStart, raiderWaves.LatestStart);
             ApplyRaiderSettings();
             ComputeCameraOffscreenBounds();
         }
+
+        /// <summary>Taretlerin menzilini, hasarını ve atış aralığını ayarlar; HUD oyun açılırken asset'ten verir. O(1), 0 GC.</summary>
+        public void ConfigureTurrets(TurretSpec turret) => _combat.ConfigureTurrets(in turret);
 
         private void Start()
         {
@@ -184,7 +185,7 @@ namespace Game.Runtime
         private bool _sheltered;
 
         /// <summary>Hedef istasyona bu mesafe kala tehditler parçalanır. O(1).</summary>
-        public float StationShatterDistance => stationShatterDistance;
+        public float StationShatterDistance => asteroidWaves.StationShatterDistance;
 
         /// <summary>
         /// Trenin istasyon yaklaşma bölgesinde olup olmadığını bildirir. Bölgeye girerken sahadaki tehditler
@@ -312,14 +313,14 @@ namespace Game.Runtime
             }
 
             RaidSettings raids = CurrentRaids;
-            if (_raids.TryEndNearStation(progress, legLength, stationShatterDistance, in raids))
+            if (_raids.TryEndNearStation(progress, legLength, StationShatterDistance, in raids))
             {
                 _combat.WithdrawRaiders();
                 return;
             }
 
             if (chainController == null || chainController.Chain == null
-                || !_raids.TryStart(progress, legLength, stationShatterDistance, _legSeconds, _combat.IsAsteroidShowerActive, in raids,
+                || !_raids.TryStart(progress, legLength, StationShatterDistance, _legSeconds, _combat.IsAsteroidShowerActive, in raids,
                     isDangerousLine: _legIsShortcut || _legStorm))
             {
                 return;
@@ -692,7 +693,8 @@ namespace Game.Runtime
                 pacedWarning,
                 lifetimeSeconds: (spawnOffsetZ * 2.5f) / Mathf.Max(1f, effectiveSpeed),
                 hitPoints: asteroidWaves.ThreatHitPoints,
-                damage: asteroidWaves.ThreatDamage);
+                damage: asteroidWaves.ThreatDamage,
+                hitRadius: asteroidWaves.Asteroid.HitRadius);
         }
 
         /// <summary>Mekiğin ilerisindeki koridor bölgesinde çok dalgalı Asteroid Yağmuru başlatır. O(W × C), 0 GC.</summary>

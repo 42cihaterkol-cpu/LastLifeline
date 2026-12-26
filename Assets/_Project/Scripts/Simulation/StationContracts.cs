@@ -88,8 +88,8 @@ namespace Game.Simulation
 
         public const int StationCount = 6;
 
-        /// <summary>Uzmanlık primi: Vega yolcusu ve Helios biyo yükü.</summary>
-        public const float SpecialtyBonus = 1.25f;
+        /// <summary>Varsayılan uzmanlık primi (yüzde): Vega yolcusu ve Helios biyo yükü. Oyunda <see cref="EconomyRules"/> geçerlidir.</summary>
+        public const int SpecialtyBonusPercent = 25;
 
         private const string Medics = "Cargo_PassengerMedics";
         private const string Engineers = "Cargo_PassengerEngineers";
@@ -116,9 +116,9 @@ namespace Game.Simulation
         }
 
         /// <summary>Prim dahil teslim ücreti. O(1), 0 GC.</summary>
-        public static float GetReward(int originNodeId, ModuleKind kind, float baseValue)
+        public static float GetReward(int originNodeId, ModuleKind kind, float baseValue, EconomyRules economy = null)
         {
-            return HasSpecialtyBonus(originNodeId, kind) ? baseValue * SpecialtyBonus : baseValue;
+            return HasSpecialtyBonus(originNodeId, kind) ? baseValue * (economy ?? EconomyRules.Default).SpecialtyFactor : baseValue;
         }
     }
 }

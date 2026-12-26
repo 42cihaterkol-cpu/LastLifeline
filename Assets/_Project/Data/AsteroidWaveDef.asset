@@ -36,3 +36,47 @@ MonoBehaviour:
   highHazardExtraAsteroids: 1
   shortcutGapScale: 0.75
   minWaveGapSeconds: 0.8
+  showerEarliestStart: 0.2
+  showerLatestStart: 0.6
+  skippedTurn: 3
+  stationShatterDistance: 60
+  asteroid:
+    TopSpeedScale: 1.3
+    BottomSpeedScale: 0.78
+    TopWarningSeconds: 0.9
+    BottomWarningSeconds: 2.15
+    ShowerSpread: 1.8
+    ShowerSpeedScale: 0.85
+    SpawnDelayMax: 0.6
+    SpawnDelayGapShare: 0.35
+    SizeBase: 0.65
+    SizeGrowth: 0.8
+    HitPointsBase: 0.55
+    HitPointsGrowth: 1.15
+    DamageBase: 0.75
+    DamageGrowth: 0.5
+    HitRadius: 1.2
+    RadiusBase: 0.7
+    RadiusGrowth: 0.55
+    SizeSpeedBias: 0.14
+    SpeedJitter: 0.15
+    SpeedMin: 0.78
+    SpeedMax: 1.22
+    AngleJitterDegrees: 10
+    CollisionSpeed: 2.5
+    CollisionDamagePerSpeed: 4.5
+    CollisionBounce: 0.85
+    FragmentMinSize: 1.15
+    FragmentSize: 0.55
+    FragmentRadius: 0.65
+    FragmentSpeedShare: 0.9
+    FragmentSpeedMin: 3.5
+    FragmentHitPointsShare: 0.25
+    FragmentHitPointsMin: 8
+    FragmentDamageShare: 0.35
+    FragmentDamageMin: 6
+    FragmentLifeShare: 0.8
+    FragmentLifeMin: 2.5
+    FragmentLifeMax: 6
+    CouplingZone: 0.6
+    CouplingDrift: 1.5

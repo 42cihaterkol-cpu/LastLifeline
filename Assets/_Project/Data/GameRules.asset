@@ -20,8 +20,31 @@ MonoBehaviour:
   shortcutHazard: 2.3
   tankerPrice: 500
   tankerFillRatio: 1
+  tanker:
+    ApproachSeconds: 4
+    RefuelSeconds: 2
+    LeaveSeconds: 3
+    StartDistance: 42
+    ExitDistance: 55
+  repairSeconds: 5
   safeWreckChance: 0.2
   shortcutWreckChance: 0.6
+  wreck:
+    SpawnAhead: 40
+    StationMargin: 70
+    IntactBioPercent: 25
+    SpoiledBioPercent: 20
+    PassengersPercent: 20
+    SparePartsPercent: 20
+  salvage:
+    PullSeconds: 3
+    DockSeconds: 1
+    LaneOffset: 5
+    AlignMargin: 3
+    LeaveDistance: 60
+    LaneReturnSpeed: 4
+    HealthPercent: 80
+    RepairKits: 2
   firstStormDelay: 60
   stormWarningSeconds: 20
   stormDurationSeconds: 75
@@ -33,3 +56,18 @@ MonoBehaviour:
   vipGapMin: 60
   vipGapMax: 120
   vipRewardFactor: 1.5
+  passengerPatience:
+    Seconds: 120
+    MedicFactor: 0.75
+    EngineerFactor: 1
+    ScientistFactor: 1.25
+    ColonistFactor: 1.5
+  alerts:
+    LowFuelPercent: 25
+    LowHealthPercent: 30
+    LowAmmoPercent: 20
+    LowBioSeconds: 20
+    DestroyedSeconds: 5
+    MassRaidSeconds: 6
+  rewindHoldSeconds: 0.25
+  rewindSpeed: 3

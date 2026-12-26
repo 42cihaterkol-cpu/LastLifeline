@@ -1,0 +1,631 @@
+using System;
+using System.Reflection;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine.TestTools.Constraints; // AllocatingGCMemory() extension metodu için
+using Game.Collections;
+using Game.Runtime;
+using Game.Simulation;
+using Is = NUnit.Framework.Is;
+
+namespace Game.Tests.EditMode
+{
+    /// <summary>
+    /// Katman: <c>Game.Tests.EditMode</c>. Koddan asset'lere taşınan oyun sayıları: asset'teki değer eski değerin aynısı mı
+    /// ve her sayı değişince oyun gerçekten değişiyor mu.
+    /// </summary>
+    public class TuningAssetTests
+    {
+        private const string Data = "Assets/_Project/Data/";
+        private const float Dt = 0.02f;
+        private const float East = MathF.PI * 0.5f;
+
+        private static T Load<T>(string name) where T : UnityEngine.Object
+        {
+            T asset = AssetDatabase.LoadAssetAtPath<T>(Data + name + ".asset");
+            Assert.That(asset != null, Is.True, name + " bulunamadı");
+            return asset;
+        }
+
+        /// <summary>Bütün alanları yazılış sırasıyla sayıya çevirir.</summary>
+        private static float[] Values<T>(T tuning) where T : struct
+        {
+            FieldInfo[] fields = typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance);
+            var values = new float[fields.Length];
+            for (int i = 0; i < fields.Length; i++)
+            {
+                values[i] = Convert.ToSingle(fields[i].GetValue(tuning));
+            }
+
+            return values;
+        }
+
+        /// <summary>Tek alanı <paramref name="scale"/> ile çarpılmış kopya; diğerleri aynı kalır.</summary>
+        private static T Scaled<T>(T tuning, FieldInfo field, float scale) where T : struct
+        {
+            object box = tuning;
+            object value = field.GetValue(box);
+            field.SetValue(box, value is int whole ? (object)(int)MathF.Round(whole * scale) : (float)value * scale);
+            return (T)box;
+        }
+
+        /// <summary>Her alan için, çarpanlardan en az biri sonucu değiştirmelidir; değiştirmiyorsa sayı kullanılmıyordur.</summary>
+        private static void AssertEveryFieldMatters<T>(T tuning, Func<T, long> run, params float[] scales) where T : struct
+        {
+            long original = run(tuning);
+            Assert.That(run(tuning), Is.EqualTo(original), "Aynı ayar aynı sonucu vermeli.");
+            foreach (FieldInfo field in typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance))
+            {
+                bool changed = false;
+                for (int i = 0; i < scales.Length && !changed; i++)
+                {
+                    try
+                    {
+                        changed = run(Scaled(tuning, field, scales[i])) != original;
+                    }
+                    catch (ArgumentOutOfRangeException)
+                    {
+                        // Bu çarpan ayarı geçersiz yaptı (ör. en az > en çok); sıradaki çarpan denenir
+                    }
+                }
+
+                Assert.That(changed, Is.True, typeof(T).Name + "." + field.Name + " oyunu değiştirmiyor");
+            }
+        }
+
+        private static long Mix(long hash, float value) => (hash * 31L) + BitConverter.ToInt32(BitConverter.GetBytes(value), 0);
+
+        private static ShipChain Train(params ModuleKind[] kinds)
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull(), 3.5f, 0f, new FlightVector2(0f, 0f), East);
+            foreach (ModuleKind kind in kinds)
+            {
+                chain.AddModuleLast(new ModuleSpec(1, kind, 10f, 20, maxIntegrity: 400f));
+            }
+
+            MoveTo(chain, 0f);
+            return chain;
+        }
+
+        private static void MoveTo(ShipChain chain, float x) => chain.UpdateFollow(new FlightVector2(x, 0f), East, x);
+
+        private static long HashScene(long hash, CorridorCombatSimulation combat, ShipChain chain)
+        {
+            for (int i = 0; i < combat.MaxThreats; i++)
+            {
+                ref readonly SideThreatState t = ref combat.GetThreatSlot(i);
+                if (t.IsActive)
+                {
+                    hash = Mix(Mix(Mix(Mix(Mix(hash, t.Position.X), t.Position.Z), t.HitPoints), t.SizeScale), t.Damage);
+                }
+            }
+
+            for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
+            {
+                hash = Mix(hash, n.Value.Integrity);
+            }
+
+            for (int s = 0; s < chain.MaxDetachedSegmentSlots; s++)
+            {
+                if (chain.IsDetachedSegmentActive(s))
+                {
+                    hash = Mix(hash, chain.GetDetachedSegment(s).Head.Value.Position.X);
+                }
+            }
+
+            return hash;
+        }
+
+        // ------------------------------------------------------------------ Asset değerleri eskisiyle aynı
+
+        [Test]
+        public void TurretAsset_KeepsTheOldValues()
+        {
+            ModuleDefinition turret = Load<ModuleDefinition>("TurretModuleDef");
+            Assert.That(Values(turret.Turret), Is.EqualTo(new[] { 7f, 30f, 0.45f, 60f }));
+            Assert.That(turret.ToSpec(4).TurretAmmo, Is.EqualTo(60));
+        }
+
+        [Test]
+        public void AsteroidAsset_KeepsTheOldValues()
+        {
+            WaveDefinition waves = Load<WaveDefinition>("AsteroidWaveDef");
+            float[] old =
+            {
+                1.3f, 0.78f, 0.9f, 2.15f, 1.8f, 0.85f, 0.6f, 0.35f,
+                0.65f, 0.8f, 0.55f, 1.15f, 0.75f, 0.5f, 1.2f, 0.7f, 0.55f,
+                0.14f, 0.15f, 0.78f, 1.22f, 10f, 2.5f, 4.5f, 0.85f,
+                1.15f, 0.55f, 0.65f, 0.9f, 3.5f, 0.25f, 8f, 0.35f, 6f, 0.8f, 2.5f, 6f,
+                0.6f, 1.5f,
+            };
+            Assert.That(Values(waves.Asteroid), Is.EqualTo(old));
+            Assert.That(Values(AsteroidTuning.Default), Is.EqualTo(old));
+            Assert.That(
+                new[] { waves.ShowerEarliestStart, waves.ShowerLatestStart, waves.SkippedTurn, waves.StationShatterDistance },
+                Is.EqualTo(new[] { 0.2f, 0.6f, 3f, 60f }));
+        }
+
+        [Test]
+        public void RaiderAsset_KeepsTheOldValues()
+        {
+            RaiderWaveDefinition raids = Load<RaiderWaveDefinition>("RaiderWaveDef");
+            float[] old = { 14f, 16f, 5f, 0.5f, 6f, 0.6f, 1.3f, 1.5f };
+            Assert.That(Values(raids.ToSettings(1f).Flight), Is.EqualTo(old));
+            Assert.That(Values(RaiderFlight.Default), Is.EqualTo(old));
+            Assert.That(new[] { raids.EarliestStart, raids.LatestStart }, Is.EqualTo(new[] { 0.1f, 0.45f }));
+        }
+
+        [Test]
+        public void GameRulesAsset_KeepsTheOldValues()
+        {
+            GameRulesDefinition rules = Load<GameRulesDefinition>("GameRules");
+            Assert.That(Values(rules.Tanker), Is.EqualTo(new[] { 4f, 2f, 3f, 42f, 55f }));
+            Assert.That(Values(rules.Wreck), Is.EqualTo(new[] { 40f, 70f, 25f, 20f, 20f, 20f }));
+            Assert.That(Values(rules.Salvage), Is.EqualTo(new[] { 3f, 1f, 5f, 3f, 60f, 4f, 80f, 2f }));
+            Assert.That(Values(rules.PassengerPatience), Is.EqualTo(new[] { 120f, 0.75f, 1f, 1.25f, 1.5f }));
+            Assert.That(Values(rules.Alerts), Is.EqualTo(new[] { 25f, 30f, 20f, 20f, 5f, 6f }));
+            Assert.That(new[] { rules.RepairSeconds, rules.RewindHoldSeconds, rules.RewindSpeed }, Is.EqualTo(new[] { 5f, 0.25f, 3f }));
+
+            Assert.That(rules.Tanker, Is.EqualTo(TankerTuning.Default));
+            Assert.That(rules.Wreck, Is.EqualTo(WreckTuning.Default));
+            Assert.That(rules.Salvage, Is.EqualTo(SalvageTuning.Default));
+            Assert.That(rules.PassengerPatience, Is.EqualTo(PassengerPatience.Default));
+            Assert.That(rules.Alerts, Is.EqualTo(AlertTuning.Default));
+        }
+
+        [Test]
+        public void EconomyAsset_KeepsTheOldValues()
+        {
+            EconomyRules economy = Load<EconomyDefinition>("Economy").ToRules();
+            Assert.That(economy.SpecialtyBonusPercent, Is.EqualTo(25));
+            Assert.That(economy.SpecialtyFactor, Is.EqualTo(1.25f));
+            Assert.That(economy.FallbackValuePerUnit, Is.EqualTo(30f));
+        }
+
+        [Test]
+        public void FlightAsset_KeepsTheOldValues()
+        {
+            ShipFlightConfig config = Load<ShipFlightConfig>("DefaultShipFlightConfig");
+            ShipFlightSpec spec = config.ToSpec();
+            Assert.That(
+                new[] { spec.FuelBurnPerSecond, spec.BoostFuelMultiplier, spec.IdleFuelBurnPerSecond, spec.ReferenceMass },
+                Is.EqualTo(new[] { 2.5f, 2f, 0.4f, 25f }));
+            Assert.That(config.ToHullSpec(), Is.EqualTo(ModuleSpec.CreateHull()));
+            Assert.That(
+                new[] { config.ToHullSpec().Mass, config.ToHullSpec().MaxIntegrity, config.ToHullSpec().FuelCapacity, config.ToHullSpec().Spacing },
+                Is.EqualTo(new[] { 25f, 200f, 100f, 2.5f }));
+        }
+
+        // ------------------------------------------------------------------ Her sayı gerçekten kullanılıyor
+
+        private static void SpawnBigStone(CorridorCombatSimulation combat, float x, float z, float hitPoints)
+            => combat.SpawnSideThreat(
+                ThreatKind.SingleAsteroid, z > 0f ? ThreatSide.Top : ThreatSide.Bottom, new FlightVector2(x, z),
+                new FlightVector2(0f, z > 0f ? -6f : 6f), warningSeconds: 0f, lifetimeSeconds: hitPoints / 20f, hitPoints: hitPoints,
+                damage: hitPoints * 0.4f, sizeScale: 1.3f, canFragment: true);
+
+        private static long FlyThroughAsteroids(AsteroidTuning tuning)
+        {
+            long hash = 17;
+            for (uint seed = 1; seed <= 6; seed++)
+            {
+                ShipChain chain = Train(ModuleKind.Turret, ModuleKind.Freight, ModuleKind.Freight, ModuleKind.Freight, ModuleKind.Freight);
+                var combat = new CorridorCombatSimulation(maxThreats: 64, turretRange: 7f, turretDamage: 30f, turretFireInterval: 0.45f);
+                combat.SetLateralSpawnBounds(24f, 14f, 22f, 12f);
+                combat.ConfigureAsteroids(in tuning);
+                float x = 0f;
+                for (int i = 0; i < 1000; i++)
+                {
+                    x += 0.1f;
+                    MoveTo(chain, x);
+                    chain.StepDetached(Dt);
+                    if (i % 500 == 0)
+                    {
+                        combat.TriggerAsteroidShower(
+                            x, 0f, hazardFactor: 2f, isShortcutRoute: true, zoneHalfWidth: 5f, seed: seed + (uint)i);
+                    }
+
+                    if (i % 200 == 50)
+                    {
+                        // Trenin önünde kafa kafaya gelen iki büyük taş: çarpışır ve parçalanır
+                        SpawnBigStone(combat, x + 25f, 6f, 60f * seed);
+                        SpawnBigStone(combat, x + 25.3f, -6f, 20f * seed);
+                    }
+
+                    if (i == 300)
+                    {
+                        // Trenle aynı hızda ilerleyen taş, son vagonun ön bağlantısına değer
+                        float coupling = chain.Attached.Tail.Value.Position.X + 0.9f;
+                        combat.SpawnSideThreat(
+                            ThreatKind.SingleAsteroid, ThreatSide.Top, new FlightVector2(coupling, 0.2f), new FlightVector2(5f, -0.1f),
+                            warningSeconds: 0f, lifetimeSeconds: 2f, hitPoints: 500f, damage: 5f, hitRadius: 1f);
+                    }
+
+                    combat.Step(chain, Dt);
+                    hash = HashScene(hash, combat, chain);
+                }
+            }
+
+            return hash;
+        }
+
+        [Test]
+        public void EveryAsteroidNumber_ChangesTheFlight()
+            => AssertEveryFieldMatters(AsteroidTuning.Default, FlyThroughAsteroids, 0.5f, 0.8f, 1.2f, 3f, 0.2f);
+
+        private static long FlyThroughRaid(RaiderFlight flight)
+        {
+            long hash = 17;
+            for (int fast = 0; fast < 2; fast++)
+            {
+                ShipChain chain = Train(ModuleKind.Freight, ModuleKind.Freight, ModuleKind.Freight);
+                RaiderSettings settings = RaiderSettings.Default;
+                settings.DurationSeconds = 12f;
+                settings.HitsToDetach = 2;
+                settings.Flight = flight;
+                var combat = new CorridorCombatSimulation(maxThreats: 16);
+                combat.ConfigureRaiders(in settings);
+                combat.QueueRaider(RaiderType.Heavy, ThreatSide.Top, 0.4f, 0f);
+                combat.QueueRaider(RaiderType.Hunter, ThreatSide.Top, 0.4f, 0.4f);
+                float x = 0f;
+                for (int i = 0; i < 1200; i++)
+                {
+                    // İkinci turda tren ağır korsandan hızlıdır: geride kalan korsan vazgeçer
+                    x += (fast == 0 ? 4f : 9f) * Dt;
+                    MoveTo(chain, x);
+                    chain.StepDetached(Dt);
+                    combat.Step(chain, Dt);
+                    hash = HashScene(hash, combat, chain);
+                }
+            }
+
+            return hash;
+        }
+
+        [Test]
+        public void EveryRaiderFlightNumber_ChangesTheRaid()
+            => AssertEveryFieldMatters(RaiderFlight.Default, FlyThroughRaid, 0.2f, 0.5f, 2f);
+
+        private static long PullWrecks(SalvageTuning tuning)
+        {
+            long hash = 17;
+            foreach (float ahead in new[] { 0f, 2.5f, 4f })
+            {
+                ShipChain chain = Train(ModuleKind.Freight, ModuleKind.Freight);
+                chain.ConfigureService(5f, in tuning);
+                var spec = new ModuleSpec(9, ModuleKind.Freight, 10f, 20, maxIntegrity: 100f);
+                DLNode<ShipModuleState> wreck = chain.SpawnWreckInLane(
+                    in spec, new FlightVector2(0f, 0f), East, ahead, DerelictRevealOutcome.SparePartsFreight, DerelictHintKind.HeavyMetal);
+                hash = (hash * 31L) + (int)chain.TryStartSalvage(0f);
+
+                // Çekme 2,5 saniyede yarıda kalır, enkaz şeridine döner; sonra baştan çekilip bağlanır
+                for (int i = 0; i < 400; i++)
+                {
+                    if (i == 200)
+                    {
+                        chain.TryStartSalvage(0f);
+                    }
+
+                    chain.StepSalvage(Dt, i == 125 ? 1f : 0f);
+                    hash = Mix(Mix(Mix(hash, wreck.Value.Position.X), wreck.Value.Position.Z), wreck.Value.Integrity);
+                }
+
+                chain.InspectDerelictsOnDock();
+                hash = (hash * 31L) + chain.RepairKits;
+            }
+
+            // Geride kalan enkaz ne zaman kaldırılıyor
+            ShipChain moving = Train(ModuleKind.Freight);
+            moving.ConfigureService(5f, in tuning);
+            var left = new ModuleSpec(9, ModuleKind.Freight, 10f, 20, maxIntegrity: 100f);
+            moving.SpawnWreckInLane(
+                in left, new FlightVector2(0f, 0f), East, 0f, DerelictRevealOutcome.None, DerelictHintKind.HeavyMetal);
+            for (int x = 0; x < 200; x++)
+            {
+                MoveTo(moving, x);
+                moving.StepSalvage(Dt, 10f);
+                hash = (hash * 31L) + (moving.FreeWreck != null ? 1 : 0);
+            }
+
+            return hash;
+        }
+
+        [Test]
+        public void EverySalvageNumber_ChangesThePull()
+            => AssertEveryFieldMatters(SalvageTuning.Default, PullWrecks, 0.5f, 1.2f);
+
+        private static long DrawWrecks(WreckTuning tuning)
+        {
+            var schedule = new WreckSchedule(7u, in tuning);
+            long hash = 17;
+            for (int leg = 0; leg < 400; leg++)
+            {
+                schedule.BeginLeg(0.8f, 300f);
+                hash = (hash * 31L) + (int)schedule.Outcome;
+                for (float progress = 0f; progress < 300f; progress += 10f)
+                {
+                    hash = schedule.TrySpawn(progress, out float ahead) ? Mix(hash, ahead) : hash * 31L;
+                }
+            }
+
+            return hash;
+        }
+
+        [Test]
+        public void EveryWreckNumber_ChangesTheDraw() => AssertEveryFieldMatters(WreckTuning.Default, DrawWrecks, 0.5f);
+
+        [Test]
+        public void WreckOutcomes_KeepTheOldLimits()
+        {
+            // Eski kodun sınırları: 0,25 / 0,45 / 0,65 / 0,85
+            var rng = new XorShift32(7u);
+            var schedule = new WreckSchedule(7u);
+            for (int leg = 0; leg < 20000; leg++)
+            {
+                bool expected = rng.NextFloat01() < 1f;
+                rng.NextRange(70f, 230f);
+                float roll = rng.NextFloat01();
+                DerelictRevealOutcome old = roll < 0.25f ? DerelictRevealOutcome.IntactBioCargo
+                    : roll < 0.45f ? DerelictRevealOutcome.SpoiledBioCargo
+                    : roll < 0.65f ? DerelictRevealOutcome.SurvivingPassengers
+                    : roll < 0.85f ? DerelictRevealOutcome.SparePartsFreight
+                    : DerelictRevealOutcome.None;
+                schedule.BeginLeg(1f, 300f);
+                Assert.That(schedule.HasWreck, Is.EqualTo(expected));
+                Assert.That(schedule.Outcome, Is.EqualTo(old));
+            }
+        }
+
+        private static long CallTanker(TankerTuning tuning)
+        {
+            var rescue = new FuelRescue(100, 1f, in tuning);
+            rescue.TryOffer(isStranded: true);
+            rescue.TryAccept(new CreditWallet(1000));
+            long hash = 17;
+            for (int i = 0; i < 700; i++)
+            {
+                hash = Mix(hash, rescue.Step(Dt, 100f));
+                hash = Mix(Mix(hash, rescue.TankerOffset), rescue.Proximity);
+                hash = (hash * 31L) + (int)rescue.Phase;
+            }
+
+            return hash;
+        }
+
+        [Test]
+        public void EveryTankerNumber_ChangesTheRescue() => AssertEveryFieldMatters(TankerTuning.Default, CallTanker, 0.5f);
+
+        [Test]
+        public void TankerProximity_FollowsTheExitDistance()
+        {
+            var rescue = new FuelRescue(100, 1f);
+            Assert.That(rescue.Proximity, Is.EqualTo(1f));
+            rescue.TryOffer(isStranded: true);
+            rescue.TryAccept(new CreditWallet(1000));
+            Assert.That(rescue.Proximity, Is.EqualTo(1f - (42f / 55f)).Within(1e-5f));
+        }
+
+        private static long WatchAlerts(AlertTuning tuning)
+        {
+            var alerts = new SystemAlerts(in tuning);
+            long hash = 17;
+            for (int step = 0; step <= 100; step++)
+            {
+                // Her uyarı ayrı trende denenir; en çok üç uyarı görünür
+                for (int which = 0; which < 4; which++)
+                {
+                    ShipChain chain = Train(which == 1 ? ModuleKind.BioCargo : ModuleKind.Turret);
+                    ref ShipModuleState wagon = ref chain.Attached.Tail.Value;
+                    chain.LoadPayload(chain.Attached.Tail, which == 1 ? 5 : 0);
+                    wagon.RemainingDecaySeconds = which == 1 ? step * 0.5f : 60f;
+                    wagon.Integrity = which == 2 ? 4f * step + 1f : 400f;
+                    wagon.ShotsFired = which == 3 ? Math.Min(step, 60) : 0;
+                    alerts.Clear();
+                    alerts.Evaluate(chain, which == 0 ? step : 100f, 100f, 0f);
+                    hash = (hash * 31L) + alerts.VisibleCount;
+                }
+            }
+
+            alerts.Clear();
+            alerts.NotifyMassRaid();
+            alerts.NotifyWagonDestroyed(3, ModuleKind.Freight);
+            for (int i = 0; i < 400; i++)
+            {
+                alerts.Evaluate(null, 100f, 100f, 0.05f);
+                hash = (hash * 31L) + alerts.VisibleCount;
+            }
+
+            return hash;
+        }
+
+        [Test]
+        public void EveryAlertNumber_ChangesTheAlerts() => AssertEveryFieldMatters(AlertTuning.Default, WatchAlerts, 0.5f);
+
+        [Test]
+        public void AlertTexts_UseTheSameNumbersAsTheAlerts()
+        {
+            var kinds = new[] { "Kokpit", "Biyo" };
+            var tuning = new AlertTuning { LowFuelPercent = 11, LowHealthPercent = 12, LowAmmoPercent = 13, LowBioSeconds = 14 };
+            var banners = new AlertBanners(kinds, in tuning);
+            string Text(SystemAlertKind kind) => banners.TextOf(new SystemAlertEntry(kind, 1, ModuleKind.BioCargo, 1));
+            Assert.That(Text(SystemAlertKind.FuelLow), Is.EqualTo("YAKIT KRİTİK: %11 altı!"));
+            Assert.That(Text(SystemAlertKind.WagonHealthCritical), Is.EqualTo("#1 Biyo: Can %12 altı!"));
+            Assert.That(Text(SystemAlertKind.TurretAmmoLow), Is.EqualTo("#1 Biyo: Mermi %13 altı!"));
+            Assert.That(Text(SystemAlertKind.BioCargoExpiring), Is.EqualTo("#1 Biyo: Süre 14 sn altı!"));
+        }
+
+        [TestCase(PassengerRole.Medic, 90f)]
+        [TestCase(PassengerRole.Engineer, 120f)]
+        [TestCase(PassengerRole.Scientist, 150f)]
+        [TestCase(PassengerRole.Colonist, 180f)]
+        public void PassengerPatience_KeepsTheOldSeconds(PassengerRole role, float seconds)
+        {
+            PassengerPatience patience = PassengerPatience.Default;
+            Assert.That(patience.SecondsFor(role), Is.EqualTo(seconds));
+            Assert.That(patience.FactorOf(role), Is.EqualTo(PassengerTicket.PatienceFactor(role)));
+            patience.Seconds = 60f;
+            Assert.That(patience.SecondsFor(role), Is.EqualTo(seconds * 0.5f));
+        }
+
+        // ------------------------------------------------------------------ Taret, tamir, para, zamanlama
+
+        [Test]
+        public void TurretAmmo_FollowsTheSpec_AlsoInRefillAndReadout()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> turret = chain.AddModuleLast(
+                new ModuleSpec(4, ModuleKind.Turret, 12f, 20, maxIntegrity: 100f, turretAmmo: 10));
+            Assert.That(turret.Value.AmmoCapacity, Is.EqualTo(10));
+            Assert.That(turret.Value.AmmoLeft, Is.EqualTo(10));
+
+            turret.Value.ShotsFired = 4;
+            Assert.That(StationServices.CountMissingAmmo(chain), Is.EqualTo(4));
+            float fuel = 0f;
+            WagonReadout readout = WagonReadout.Read(in turret.Value, repairing: false, ref fuel);
+            Assert.That(readout.Amount, Is.EqualTo(6));
+            Assert.That(readout.Ratio, Is.EqualTo(0.6f).Within(1e-5f));
+
+            var wallet = new CreditWallet(1000);
+            StationServices.RefillAmmo(true, wallet, chain, new ReputationModel(100f), out int added, out _);
+            Assert.That(added, Is.EqualTo(4));
+            Assert.That(turret.Value.AmmoLeft, Is.EqualTo(10));
+
+            turret.Value.ShotsFired = 25;
+            Assert.That(turret.Value.AmmoLeft, Is.EqualTo(0));
+            Assert.That(WagonPanelTexts.CapacityText(ModuleKind.Turret, 20, 0f, 0f, 10), Is.EqualTo("Kapasite: 10 mermi"));
+        }
+
+        [Test]
+        public void ConfigureTurrets_ChangesRangeDamageAndInterval()
+        {
+            var combat = new CorridorCombatSimulation(maxThreats: 8);
+            combat.ConfigureTurrets(new TurretSpec { Range = 3f, Damage = 4f, FireInterval = 5f });
+            Assert.That(new[] { combat.TurretRange, combat.TurretDamage, combat.TurretFireInterval }, Is.EqualTo(new[] { 3f, 4f, 5f }));
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => combat.ConfigureTurrets(new TurretSpec { Range = 0f, Damage = 4f, FireInterval = 5f }));
+            Assert.That(combat.TurretRange, Is.EqualTo(3f));
+        }
+
+        [Test]
+        public void RepairSeconds_FollowTheRules()
+        {
+            ShipChain chain = Train(ModuleKind.Freight);
+            chain.ConfigureService(2f, SalvageTuning.Default);
+            chain.TryAddRepairKit();
+            chain.Attached.Tail.Value.Integrity = 10f;
+            Assert.That(chain.TryStartRepair(0f).Succeeded, Is.True);
+            Assert.That(chain.RepairRemainingSeconds, Is.EqualTo(2f));
+            Assert.That(chain.StepRepair(1.9f, 0f, out _), Is.False);
+            Assert.That(chain.StepRepair(0.2f, 0f, out _), Is.True);
+        }
+
+        [Test]
+        public void SpecialtyBonusAndFallbackValue_FollowTheRules()
+        {
+            var economy = new EconomyRules(150, 300, 60, 15, 40, 25, specialtyBonusPercent: 50, fallbackValuePerUnit: 7);
+            Assert.That(StationContracts.GetReward(StationContracts.VegaColony, ModuleKind.Passenger, 200f, economy), Is.EqualTo(300f));
+            Assert.That(StationContracts.GetReward(StationContracts.AlphaDock, ModuleKind.Passenger, 200f, economy), Is.EqualTo(200f));
+
+            var market = new StationMarket(economy: economy);
+            market.Open(StationContracts.HeliosBioLab);
+            market.AddContract(
+                new StationContract("Cargo_BioPlasma", StationContracts.AlphaDock), new CargoOffer(1, "Plazma", 200f, 1f, requiredModuleKind: ModuleKind.BioCargo));
+            Assert.That(market.Board[0].Value, Is.EqualTo(300f));
+
+            ShipChain chain = Train(ModuleKind.Freight);
+            chain.LoadPayload(chain.Attached.Tail, 10);
+            TripEconomy.EstimateWagon(in chain.Attached.Tail.Value, out _, out float full, economy);
+            Assert.That(full, Is.EqualTo(70f));
+        }
+
+        [Test]
+        public void StartWindows_FollowTheConstructorNumbers()
+        {
+            var showers = new ShowerSettings { SpawnIntervalSeconds = 1f, StormSpawnIntervalScale = 1f, SafeChance = 1f };
+            var raids = new RaidSettings { SafeChance = 1f, MaxShips = 1 };
+            for (uint seed = 1; seed <= 50; seed++)
+            {
+                var shower = new ShowerSchedule(seed, 1f, 0.7f, 0.8f);
+                shower.BeginLeg(false, in showers);
+                Assert.That(shower.TryStart(0.69f, 100f, false, in showers, out _), Is.False);
+                Assert.That(shower.TryStart(0.81f, 100f, false, in showers, out _), Is.True);
+
+                var raid = new RaidSchedule(seed, 0.7f, 0.8f);
+                raid.BeginLeg(false, in raids);
+                Assert.That(raid.TryStart(69f, 100f, 0f, 100f, false, in raids), Is.False);
+                Assert.That(raid.TryStart(81f, 100f, 0f, 100f, false, in raids), Is.True);
+            }
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => new ShowerSchedule(1u, 1f, skippedTurn: 0));
+        }
+
+        [Test]
+        public void BadNumbers_AreRejected()
+        {
+            var combat = new CorridorCombatSimulation(maxThreats: 8);
+            AsteroidTuning asteroid = AsteroidTuning.Default;
+            asteroid.FragmentRadius = 0f;
+            Assert.Throws<ArgumentOutOfRangeException>(() => combat.ConfigureAsteroids(in asteroid));
+
+            RaiderSettings raider = RaiderSettings.Default;
+            raider.Flight.PatrolSeconds = 0f;
+            Assert.Throws<ArgumentOutOfRangeException>(() => combat.ConfigureRaiders(in raider));
+
+            SalvageTuning salvage = SalvageTuning.Default;
+            salvage.DockSeconds = salvage.PullSeconds + 1f;
+            Assert.Throws<ArgumentOutOfRangeException>(() => Train().ConfigureService(5f, in salvage));
+
+            WreckTuning wreck = WreckTuning.Default;
+            wreck.PassengersPercent = 90;
+            Assert.Throws<ArgumentOutOfRangeException>(() => new WreckSchedule(1u, in wreck));
+
+            TankerTuning tanker = TankerTuning.Default;
+            tanker.RefuelSeconds = 0f;
+            Assert.Throws<ArgumentOutOfRangeException>(() => new FuelRescue(1, 1f, in tanker));
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => new ModuleSpec(1, ModuleKind.Turret, 1f, 0, maxIntegrity: 1f, turretAmmo: 0));
+        }
+
+        // ------------------------------------------------------------------ Zero-GC
+
+        [Test]
+        public void FlightWithAssetNumbers_DoesNotAllocate()
+        {
+            ShipChain chain = Train(ModuleKind.Turret, ModuleKind.Freight, ModuleKind.Freight);
+            var combat = new CorridorCombatSimulation(maxThreats: 32);
+            var alerts = new SystemAlerts(AlertTuning.Default);
+            var rescue = new FuelRescue(1, 1f, TankerTuning.Default);
+            var wrecks = new WreckSchedule(3u, WreckTuning.Default);
+            var wallet = new CreditWallet(1000);
+            AsteroidTuning asteroid = AsteroidTuning.Default;
+            asteroid.CouplingZone = 5f; // tren kopmasın
+            RaiderSettings raider = RaiderSettings.Default;
+            raider.HitsToDetach = 1000;
+            float x = 0f;
+            TestDelegate flight = () =>
+            {
+                combat.ConfigureAsteroids(in asteroid);
+                combat.ConfigureRaiders(in raider);
+                combat.ConfigureTurrets(TurretSpec.Default);
+                chain.ConfigureService(5f, SalvageTuning.Default);
+                combat.TriggerAsteroidShower(x, 0f, damage: 0f, seed: 5u);
+                combat.QueueRaider(RaiderType.Heavy, ThreatSide.Top, 0.4f, 0f);
+                wrecks.BeginLeg(1f, 300f);
+                rescue.TryOffer(isStranded: true);
+                rescue.TryAccept(wallet);
+                for (int i = 0; i < 600; i++)
+                {
+                    x += 0.1f;
+                    MoveTo(chain, x);
+                    combat.Step(chain, Dt);
+                    alerts.Evaluate(chain, 20f, 100f, Dt);
+                    rescue.Step(Dt, 100f);
+                    wrecks.TrySpawn(i, out _);
+                }
+            };
+
+            flight();
+            Assert.That(flight, Is.Not.AllocatingGCMemory());
+        }
+    }
+}

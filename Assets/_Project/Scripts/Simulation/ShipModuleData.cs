@@ -107,6 +107,9 @@ namespace Game.Simulation
         public readonly float CryoExplosionSplashDamage;
         public readonly float CriticalCountdownSeconds;
 
+        /// <summary>Dolu şarjördeki mermi; yalnız taret vagonunda kullanılır.</summary>
+        public readonly int TurretAmmo;
+
         public ModuleSpec(
             int definitionId,
             ModuleKind kind,
@@ -122,7 +125,8 @@ namespace Game.Simulation
             float fuelBurnMultiplier = 0f,
             int spareParts = 0,
             float cryoExplosionSplashDamage = 35f,
-            float criticalCountdownSeconds = 15f)
+            float criticalCountdownSeconds = 15f,
+            int turretAmmo = ShipModuleState.TurretAmmoCapacity)
         {
             if (mass <= 0f)
             {
@@ -189,6 +193,11 @@ namespace Game.Simulation
                 throw new ArgumentOutOfRangeException(nameof(criticalCountdownSeconds), criticalCountdownSeconds, "Kritik geri sayım negatif olamaz.");
             }
 
+            if (turretAmmo <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(turretAmmo), turretAmmo, "Şarjör kapasitesi pozitif olmalıdır.");
+            }
+
             DefinitionId = definitionId;
             Kind = kind;
             Mass = mass;
@@ -204,6 +213,7 @@ namespace Game.Simulation
             SpareParts = spareParts;
             CryoExplosionSplashDamage = cryoExplosionSplashDamage;
             CriticalCountdownSeconds = criticalCountdownSeconds;
+            TurretAmmo = turretAmmo;
         }
 
         /// <summary>Varsayılan Kokpit (<see cref="ModuleKind.Hull"/>) tanımı üretir. O(1).</summary>
@@ -256,11 +266,17 @@ namespace Game.Simulation
         /// <summary>Süren baskında vagona gelen korsan isabeti; <c>ShipChain.RegisterRaiderHit</c> sayar, baskın bitince sıfırlanır.</summary>
         public int RaiderHits;
 
-        /// <summary>Bir taret vagonunun şarjör kapasitesi.</summary>
+        /// <summary>Kapasitesi yazılmamış taretin şarjörü; oyunda <c>TurretModuleDef</c> asset'indeki sayı geçerlidir.</summary>
         public const int TurretAmmoCapacity = 60;
 
+        /// <summary>Tanımdan gelen şarjör kapasitesi; 0 = yazılmamış.</summary>
+        public int TurretAmmo;
+
+        /// <summary>Dolu şarjördeki mermi. O(1).</summary>
+        public int AmmoCapacity => TurretAmmo > 0 ? TurretAmmo : TurretAmmoCapacity;
+
         /// <summary>Tarette kalan mermi. O(1).</summary>
-        public int AmmoLeft => ShotsFired >= TurretAmmoCapacity ? 0 : TurretAmmoCapacity - ShotsFired;
+        public int AmmoLeft => ShotsFired >= AmmoCapacity ? 0 : AmmoCapacity - ShotsFired;
 
         public float BaseDecaySeconds;
         public float RemainingDecaySeconds;

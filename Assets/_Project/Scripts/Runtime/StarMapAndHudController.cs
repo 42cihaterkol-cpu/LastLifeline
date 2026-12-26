@@ -101,7 +101,7 @@ namespace Game.Runtime
         private TelegraphBanner _telegraphBanner;
         private HudTexts _hudTexts;
         private FlightHudScreen _flightHud;
-        private readonly SystemAlerts _systemAlerts = new SystemAlerts();
+        private SystemAlerts _systemAlerts;
         private readonly int[] _hopCounts = new int[RouteMapView.StationCount];
         private string _suggestionText = string.Empty;
         private string _suggestionButtonText = SuggestLabel;
@@ -218,12 +218,19 @@ namespace Game.Runtime
             _stationScreen = GetComponent<StationScreenController>();
             _starMap = Map;
             _tracks = Tracks;
+            if (chainController != null)
+            {
+                chainController.StartingCargoValuePerUnit = Economy.FallbackValuePerUnit;
+            }
+
             _trackPanel = new TrackMapPanel(Economy);
             BuildVoyageTexts();
             _planner = new RoutePlanner(_starMap, Economy, _tracks);
             CreateWorldEvents();
-            _flightHud = new FlightHudScreen(_hudTexts, new WagonBar(_hudTexts, LoadSilhouettes()),
-                new AlertBanners(WagonTexts.BuildKindLabels()), _telegraphBanner, Economy.RewindPrice);
+            AlertTuning alerts = rules.Alerts;
+            _systemAlerts = new SystemAlerts(in alerts);
+            _flightHud = new FlightHudScreen(_hudTexts, new WagonBar(_hudTexts, LoadSilhouettes(), Turret.Ammo),
+                new AlertBanners(WagonTexts.BuildKindLabels(), in alerts), _telegraphBanner, Economy.RewindPrice);
             _routePlan = new RoutePlan(_starMap, startNodeId: StartStation, initialCapacity: 32, isDocked: true);
             _voyage = new Voyage(_routePlan);
             _history = new RouteEditHistory(initialCapacity: 64);
@@ -236,9 +243,9 @@ namespace Game.Runtime
             _wallet = new CreditWallet(rules.StartingCredits);
             _victory = new VictoryRules(rules.GoalStations, rules.GoalEarnings);
             RefreshGoalText();
-            _wrecks = new WreckSchedule((uint)System.Environment.TickCount * 0x85EBCA6Bu);
+            _wrecks = new WreckSchedule((uint)System.Environment.TickCount * 0x85EBCA6Bu, rules.Wreck);
             _camera = Camera.main;
-            _rescue = new FuelRescue(rules.TankerPrice, rules.TankerFillRatio);
+            _rescue = new FuelRescue(rules.TankerPrice, rules.TankerFillRatio, rules.Tanker);
             _pauseScreen = new PauseScreen(_menuWindow);
             _gameOverScreen = new GameOverScreen(_menuWindow);
             _victoryScreen = new VictoryScreen(_menuWindow);
@@ -257,7 +264,8 @@ namespace Game.Runtime
             }
 
             _timeCompass = new GameObject("TimeCompass").AddComponent<TimeCompassController>();
-            _timeCompass.Initialize(this, shipController, chainController, defenseController, Economy.RewindPrice);
+            _timeCompass.Initialize(this, shipController, chainController, defenseController, Economy.RewindPrice,
+                rules.RewindHoldSeconds, rules.RewindSpeed);
             _audio = new GameObject("AudioFeedback").AddComponent<AudioFeedback>();
         }
 
@@ -288,8 +296,29 @@ namespace Game.Runtime
             }
         }
 
+        /// <summary>Taretin satılan vagon asset'indeki değerleri. O(vagon türü), 0 GC.</summary>
+        private TurretSpec Turret
+        {
+            get
+            {
+                ModuleDefinition definition = _stationScreen.FindPurchasable(ModuleKind.Turret);
+                return definition != null ? definition.Turret : TurretSpec.Default;
+            }
+        }
+
         private void Start()
         {
+            // Zincir ve savaş kendi Awake'lerinde kurulur; asset değerleri ilk adımdan önce burada verilir
+            if (chainController != null)
+            {
+                chainController.Chain.ConfigureService(rules.RepairSeconds, rules.Salvage);
+            }
+
+            if (defenseController != null)
+            {
+                defenseController.ConfigureTurrets(Turret);
+            }
+
             SetStationPresence(true);
             BuildTanker();
         }
@@ -570,7 +599,7 @@ namespace Game.Runtime
             bool tankerMoving = !_isGameOver && !_routePlan.IsDocked && !_timeCompass.IsRewinding
                 && (_rescue.Phase == FuelRescuePhase.Approaching || _rescue.Phase == FuelRescuePhase.Leaving);
             float tankerProximity = tankerMoving
-                ? 1f - Mathf.Clamp01(Mathf.Abs(_rescue.TankerOffset) / FuelRescue.ExitDistance)
+                ? _rescue.Proximity
                 : 0f;
             _audio.UpdateTankerEngineLoop(tankerMoving, tankerProximity, _isPaused);
         }

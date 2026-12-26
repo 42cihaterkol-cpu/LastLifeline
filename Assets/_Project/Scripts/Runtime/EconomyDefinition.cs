@@ -24,6 +24,10 @@ namespace Game.Runtime
         [SerializeField, Range(0, 100)] private int wrongStationPercent = 40;
         [Tooltip("Biyo yük bozulunca.")]
         [SerializeField, Range(0, 100)] private int spoiledCargoPercent = 25;
+        [Tooltip("Vega yolcusu ve Helios biyo yükü bu kadar fazla öder (yüzde).")]
+        [SerializeField, Range(0, 200)] private int specialtyBonusPercent = StationContracts.SpecialtyBonusPercent;
+        [Tooltip("Değeri yazılmamış yükün (enkazdan gelen, başlangıç yükü) birim ücreti (kr).")]
+        [SerializeField, Min(0)] private int fallbackValuePerUnit = 30;
 
         [Header("Hat Satın Alma (kr, alınma sırasıyla)")]
         [SerializeField, Min(0)] private int firstTrackPrice = 400;
@@ -33,6 +37,6 @@ namespace Game.Runtime
         /// <summary>Değerleri simülasyonun okuduğu değişmez kurallara çevirir; oyun açılırken bir kez çağrılır. O(1).</summary>
         public EconomyRules ToRules() => new EconomyRules(
             repairKitPrice, rewindPrice, sellRatePercent, scrapRatePercent, wrongStationPercent, spoiledCargoPercent,
-            firstTrackPrice, secondTrackPrice, thirdTrackPrice);
+            firstTrackPrice, secondTrackPrice, thirdTrackPrice, specialtyBonusPercent, fallbackValuePerUnit);
     }
 }

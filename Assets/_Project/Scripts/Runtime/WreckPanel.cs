@@ -55,7 +55,7 @@ namespace Game.Runtime
             switch (chain.CheckSalvage(speed))
             {
                 case SalvageBlock.InProgress:
-                    float done = 1f - (wreck.Value.SalvageRemaining / ShipChain.SalvageSeconds);
+                    float done = 1f - (wreck.Value.SalvageRemaining / chain.Salvage.PullSeconds);
                     Fill(action, Navy);
                     Fill(new Rect(action.x, action.yMax - 6f, action.width * Mathf.Clamp01(done), 6f), Turquoise);
                     Text(action, "Enkaz çekiliyor", _textStyle, Turquoise);

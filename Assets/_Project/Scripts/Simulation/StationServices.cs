@@ -211,7 +211,7 @@ namespace Game.Simulation
             {
                 if (node.Value.Kind == ModuleKind.Turret)
                 {
-                    missing += ShipModuleState.TurretAmmoCapacity - node.Value.AmmoLeft;
+                    missing += node.Value.AmmoCapacity - node.Value.AmmoLeft;
                 }
             }
 
@@ -275,8 +275,8 @@ namespace Game.Simulation
                     continue;
                 }
 
-                int add = Math.Min(remaining, ShipModuleState.TurretAmmoCapacity - node.Value.AmmoLeft);
-                node.Value.ShotsFired = ShipModuleState.TurretAmmoCapacity - node.Value.AmmoLeft - add;
+                int add = Math.Min(remaining, node.Value.AmmoCapacity - node.Value.AmmoLeft);
+                node.Value.ShotsFired = node.Value.AmmoCapacity - node.Value.AmmoLeft - add;
                 remaining -= add;
             }
 

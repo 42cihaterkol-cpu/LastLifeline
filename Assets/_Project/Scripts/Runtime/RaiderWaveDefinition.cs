@@ -19,6 +19,10 @@ namespace Game.Runtime
         [SerializeField, Min(0.2f)] private float warningSeconds = 1.2f;
         [SerializeField, Min(0f)] private float shipStaggerSeconds = 0.6f;
         [SerializeField, Min(1f)] private float durationSeconds = 20f;
+        [Tooltip("Baskın yolun en erken bu oranında başlar.")]
+        [SerializeField, Range(0f, 1f)] private float earliestStart = 0.1f;
+        [Tooltip("Baskın yolun en geç bu oranında başlar.")]
+        [SerializeField, Range(0f, 1f)] private float latestStart = 0.45f;
 
         [Header("TOPLU BASKIN (kestirme ve fırtınalı hat)")]
         [Tooltip("Bu hatlarda başlayan baskının toplu olma olasılığı. Güvenli hattaki baskınlar hiç toplu olmaz.")]
@@ -45,6 +49,7 @@ namespace Game.Runtime
         [SerializeField, Min(1f)] private float hunterSpeedFactor = 1.9f;
         [SerializeField, Min(0.1f)] private float heavyScale = 1.25f;
         [SerializeField, Min(0.1f)] private float hunterScale = 0.85f;
+        [SerializeField] private RaiderFlight flight = RaiderFlight.Default;
 
         public float SafeRaidChance => safeRaidChance;
         public float ShortcutRaidChance => shortcutRaidChance;
@@ -72,6 +77,8 @@ namespace Game.Runtime
         public float HunterSpeedFactor => hunterSpeedFactor;
         public float HeavyScale => heavyScale;
         public float HunterScale => hunterScale;
+        public float EarliestStart => earliestStart;
+        public float LatestStart => latestStart;
 
         /// <summary>
         /// Simülasyon ayarını kurar. Hız sınırları trenin o anki seyir hızıyla (<paramref name="cruise"/>) ölçeklenir.
@@ -94,6 +101,7 @@ namespace Game.Runtime
             HeavySizeScale = heavyScale,
             HunterSizeScale = hunterScale,
             HitsToDetach = massRaid ? massHitsToDetach : hitsToDetach,
+            Flight = flight,
         };
     }
 }

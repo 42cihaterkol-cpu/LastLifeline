@@ -30,6 +30,7 @@ namespace Game.Simulation
     /// </summary>
     public sealed partial class ShipChain
     {
+        // Bu dört sayı yalnızca varsayılandır; oyunda asset'ten gelen SalvageTuning geçerlidir
         public const float SalvageSeconds = 3f;
 
         /// <summary>Enkaz şeridinin tren eksenine uzaklığı (m). Alt taraftadır; yakıt tankeri üst taraftan gelir.</summary>
@@ -42,8 +43,29 @@ namespace Game.Simulation
         public const float WreckLeaveDistance = 60f;
 
         private const float StationarySpeed = 0.05f;
-        private const float DockSeconds = 1f;
-        private const float LaneReturnSpeed = 4f;
+
+        private SalvageTuning _salvage = SalvageTuning.Default;
+
+        /// <summary>Enkaz çekmenin geçerli süreleri ve mesafeleri. O(1).</summary>
+        public SalvageTuning Salvage => _salvage;
+
+        /// <summary>Bir tamirin süresi (sn). O(1).</summary>
+        public float RepairSeconds { get; private set; } = RepairDurationSeconds;
+
+        /// <summary>Tamir ve enkaz çekme değerlerini asset'ten alır; oyun açılırken bir kez çağrılır. O(1), 0 GC.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Süre, can veya hız pozitif değilse ya da mesafe negatifse.</exception>
+        public void ConfigureService(float repairSeconds, in SalvageTuning salvage)
+        {
+            if (!(repairSeconds > 0f && salvage.PullSeconds > 0f && salvage.DockSeconds > 0f && salvage.DockSeconds <= salvage.PullSeconds
+                && salvage.AlignMargin >= 0f && salvage.LeaveDistance > 0f && salvage.LaneReturnSpeed > 0f)
+                || salvage.HealthPercent < 1 || salvage.HealthPercent > 100 || salvage.RepairKits < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(salvage), "Tamir veya enkaz ayarları geçersiz.");
+            }
+
+            RepairSeconds = repairSeconds;
+            _salvage = salvage;
+        }
 
         /// <summary>Henüz bağlanmamış enkaz; yoksa <c>null</c>. O(S), 0 GC.</summary>
         public DLNode<ShipModuleState> FreeWreck
@@ -68,7 +90,7 @@ namespace Game.Simulation
 
             var position = new FlightVector2(
                 hullPosition.X + (MathF.Sin(hullHeadingRadians) * ahead),
-                hullPosition.Z + (MathF.Cos(hullHeadingRadians) * ahead) - SalvageLaneOffset);
+                hullPosition.Z + (MathF.Cos(hullHeadingRadians) * ahead) - _salvage.LaneOffset);
             DLNode<ShipModuleState> node = SpawnDerelictWagon(in spec, position, hullHeadingRadians, outcome, hint);
             if (node != null)
             {
@@ -93,7 +115,7 @@ namespace Game.Simulation
                 return SalvageBlock.InProgress;
             }
 
-            if (AheadOf(_attached.Head, wreck) > SalvageAlignMargin || AheadOf(_attached.Tail, wreck) < -SalvageAlignMargin)
+            if (AheadOf(_attached.Head, wreck) > _salvage.AlignMargin || AheadOf(_attached.Tail, wreck) < -_salvage.AlignMargin)
             {
                 return SalvageBlock.NotAligned;
             }
@@ -106,13 +128,13 @@ namespace Game.Simulation
             return HasRoomForModule ? SalvageBlock.None : SalvageBlock.TrainFull;
         }
 
-        /// <summary>Engel yoksa <see cref="SalvageSeconds"/> süren çekmeyi başlatır. O(S), 0 GC.</summary>
+        /// <summary>Engel yoksa <see cref="SalvageTuning.PullSeconds"/> süren çekmeyi başlatır. O(S), 0 GC.</summary>
         public SalvageBlock TryStartSalvage(float shipSpeed)
         {
             SalvageBlock block = CheckSalvage(shipSpeed);
             if (block == SalvageBlock.None)
             {
-                FreeWreck.Value.SalvageRemaining = SalvageSeconds;
+                FreeWreck.Value.SalvageRemaining = _salvage.PullSeconds;
             }
 
             return block;
@@ -140,14 +162,14 @@ namespace Game.Simulation
             ref ShipModuleState state = ref wreck.Value;
             if (state.SalvageRemaining <= 0f)
             {
-                if (AheadOf(_attached.Tail, wreck) < -WreckLeaveDistance)
+                if (AheadOf(_attached.Tail, wreck) < -_salvage.LeaveDistance)
                 {
                     RemoveFreeWreck();
                     return SalvageStep.None;
                 }
 
-                float lane = _attached.Head.Value.Position.Z - SalvageLaneOffset;
-                float step = LaneReturnSpeed * deltaTime;
+                float lane = _attached.Head.Value.Position.Z - _salvage.LaneOffset;
+                float step = _salvage.LaneReturnSpeed * deltaTime;
                 float gap = Math.Clamp(lane - state.Position.Z, -step, step);
                 state.Position = new FlightVector2(state.Position.X, state.Position.Z + gap);
                 return SalvageStep.None;
@@ -165,8 +187,8 @@ namespace Game.Simulation
                 tail.Position.X - (forward.X * state.Spacing), tail.Position.Z - (forward.Z * state.Spacing));
 
             // Kalan süreye bölmek, adım boyu ne olursa olsun hedefe tam zamanında ulaştırır
-            float alongShare = Share(deltaTime, state.SalvageRemaining - DockSeconds);
-            float acrossShare = state.SalvageRemaining - deltaTime < DockSeconds ? Share(deltaTime, state.SalvageRemaining) : 0f;
+            float alongShare = Share(deltaTime, state.SalvageRemaining - _salvage.DockSeconds);
+            float acrossShare = state.SalvageRemaining - deltaTime < _salvage.DockSeconds ? Share(deltaTime, state.SalvageRemaining) : 0f;
             state.Position = new FlightVector2(
                 state.Position.X + ((target.X - state.Position.X) * alongShare),
                 state.Position.Z + ((target.Z - state.Position.Z) * acrossShare));

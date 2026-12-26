@@ -30,6 +30,9 @@ namespace Game.Runtime
         private bool _rewinding;
         private bool _held;
 
+        /// <summary>Kokpitin asset'teki değerleri; bileşenlerin uyanma sırası önemli değildir. O(1), 0 GC.</summary>
+        public ModuleSpec HullSpec => flightConfig != null ? flightConfig.ToHullSpec() : ModuleSpec.CreateHull();
+
         /// <summary>Mekiğin anlık saf C# koridor uçuş durumu. O(1).</summary>
         public ShipFlightState CurrentState => _simulation != null ? _simulation.State : default;
 

@@ -15,7 +15,6 @@ namespace Game.Runtime
         private const float Height = 26f;
         private const float Gap = 3f;
         private const string MassRaidText = "TOPLU BASKIN: Korsan filosu yaklaşıyor!";
-        private const string FuelLowText = "YAKIT KRİTİK: %25 altı!";
 
         // Kırmızı uyarı paleti (sarı yok)
         private static readonly Color BackDim = new Color(0.28f, 0.04f, 0.06f, 0.90f);
@@ -27,6 +26,7 @@ namespace Game.Runtime
         private readonly string[] _detachedTexts;
         private readonly string[] _destroyedTexts;
         private readonly string[,] _couplingTexts;
+        private readonly string _fuelLowText;
         private readonly string[,] _healthTexts;
         private readonly string[,] _bioTexts;
         private readonly string[,] _ammoTexts;
@@ -35,7 +35,15 @@ namespace Game.Runtime
 
         /// <param name="kindLabels">Sırası <see cref="ModuleKind"/> değeri olan kısa vagon adları.</param>
         public AlertBanners(string[] kindLabels)
+            : this(kindLabels, AlertTuning.Default)
         {
+        }
+
+        /// <param name="kindLabels">Sırası <see cref="ModuleKind"/> değeri olan kısa vagon adları.</param>
+        /// <param name="tuning">Yazılarda geçen eşikler; <see cref="SystemAlerts"/> ile aynı olmalıdır.</param>
+        public AlertBanners(string[] kindLabels, in AlertTuning tuning)
+        {
+            _fuelLowText = "YAKIT KRİTİK: %" + tuning.LowFuelPercent + " altı!";
             int kinds = kindLabels.Length;
             _detachedTexts = new string[kinds];
             _destroyedTexts = new string[kinds];
@@ -52,9 +60,9 @@ namespace Game.Runtime
                 {
                     string prefix = w == 0 ? label : "#" + w + " " + label;
                     _couplingTexts[w, k] = "Bağlantı tehlikede: " + prefix;
-                    _healthTexts[w, k] = prefix + ": Can %30 altı!";
-                    _bioTexts[w, k] = prefix + ": Süre 20 sn altı!";
-                    _ammoTexts[w, k] = prefix + ": Mermi %20 altı!";
+                    _healthTexts[w, k] = prefix + ": Can %" + tuning.LowHealthPercent + " altı!";
+                    _bioTexts[w, k] = prefix + ": Süre " + tuning.LowBioSeconds + " sn altı!";
+                    _ammoTexts[w, k] = prefix + ": Mermi %" + tuning.LowAmmoPercent + " altı!";
                 }
             }
         }
@@ -74,7 +82,7 @@ namespace Game.Runtime
             return alert.Kind switch
             {
                 SystemAlertKind.MassRaid => MassRaidText,
-                SystemAlertKind.FuelLow => FuelLowText,
+                SystemAlertKind.FuelLow => _fuelLowText,
                 SystemAlertKind.WagonDetached => _detachedTexts[kind],
                 SystemAlertKind.WagonDestroyed => _destroyedTexts[kind],
                 SystemAlertKind.CouplingAtRisk => _couplingTexts[wagon, kind],

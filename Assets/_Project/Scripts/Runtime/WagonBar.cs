@@ -21,7 +21,7 @@ namespace Game.Runtime
         private static readonly Color EmptySilhouette = new Color(0.45f, 0.48f, 0.58f, 0.4f);
 
         private readonly WagonTelemetryEntry[] _slots = new WagonTelemetryEntry[MaxSlots];
-        private readonly WagonTexts _texts = new WagonTexts(MaxSlots);
+        private readonly WagonTexts _texts;
         private readonly HudTexts _numbers;
         private readonly Texture2D[] _silhouettes;
         private GUIStyle _labelStyle;
@@ -29,8 +29,10 @@ namespace Game.Runtime
 
         /// <param name="numbers">Tamir geri sayımının hazır sayıları.</param>
         /// <param name="silhouettes">Sırası <see cref="ModuleKind"/> değeri olan vagon siluetleri.</param>
-        public WagonBar(HudTexts numbers, Texture2D[] silhouettes)
+        /// <param name="turretAmmo">Dolu şarjördeki mermi.</param>
+        public WagonBar(HudTexts numbers, Texture2D[] silhouettes, int turretAmmo)
         {
+            _texts = new WagonTexts(MaxSlots, turretAmmo);
             _numbers = numbers;
             _silhouettes = silhouettes;
         }
@@ -96,7 +98,7 @@ namespace Game.Runtime
             DrawSilhouette(silhouette, (int)slot.Kind, repairing ? 1f : health, color);
             if (repairing)
             {
-                DrawCountdown(silhouette, chain.RepairRemainingSeconds);
+                DrawCountdown(silhouette, chain.RepairRemainingSeconds, chain.RepairSeconds);
             }
 
             float nameY = layout.GaugeY + layout.GaugeHeight + 1f;
@@ -126,9 +128,9 @@ namespace Game.Runtime
         public static Color HealthColor(ModuleHealthStage stage, float health)
             => stage == ModuleHealthStage.Malfunctioning ? Faulty : health > 0.6f ? Turquoise : Warning;
 
-        private void DrawCountdown(Rect rect, float remainingSeconds)
+        private void DrawCountdown(Rect rect, float remainingSeconds, float repairSeconds)
         {
-            string text = _numbers.Whole(Mathf.Clamp(Mathf.CeilToInt(remainingSeconds), 1, (int)ShipChain.RepairDurationSeconds));
+            string text = _numbers.Whole(Mathf.Clamp(Mathf.CeilToInt(remainingSeconds), 1, Mathf.CeilToInt(repairSeconds)));
             _countdownStyle.fontSize = Mathf.Clamp(Mathf.RoundToInt(rect.height * 0.85f), 11, 20);
             Text(new Rect(rect.x + 1f, rect.y + 1f, rect.width, rect.height), text, _countdownStyle, Navy);
             Text(rect, text, _countdownStyle, OffWhite);

@@ -1569,7 +1569,7 @@ namespace Game.Simulation
         /// <summary>
         /// <b>Sabit Durarak Tamir Başlatma:</b> Yalnızca mekik dururken (<c>|currentSpeed| &lt;= 0.05</c>) ve
         /// başka bir tamir sürmüyorken bağlı vagonlar içindeki <b>en hasarlı</b> (can oranı en düşük, <c>%30</c> şartı
-        /// olmadan) vagon için <see cref="RepairDurationSeconds"/> saniyelik tamir başlatır. Kit tamir bitince harcanır.
+        /// olmadan) vagon için <see cref="RepairSeconds"/> saniyelik tamir başlatır. Kit tamir bitince harcanır.
         /// O(n), 0 GC.
         /// </summary>
         public RepairResult TryStartRepair(float currentSpeed, int sparePartCost = 1)
@@ -1601,7 +1601,7 @@ namespace Game.Simulation
             }
 
             _repairTarget = target;
-            _repairRemainingSeconds = RepairDurationSeconds;
+            _repairRemainingSeconds = RepairSeconds;
             _repairKitCost = sparePartCost;
 
             return new RepairResult(
@@ -1613,7 +1613,7 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// Devam eden <see cref="RepairDurationSeconds"/> saniyelik tamir sayacını ilerletir.
+        /// Devam eden <see cref="RepairSeconds"/> saniyelik tamir sayacını ilerletir.
         /// Tren hareket ederse veya hedef vagon koparsa/patlarsa tamir kit harcanmadan iptal edilir;
         /// süre dolduğunda 1 kit harcanır ve vagon <c>%100</c> onarılır. O(n), 0 GC.
         /// </summary>
@@ -1789,8 +1789,9 @@ namespace Game.Simulation
                 Kind = spec.Kind,
                 Mass = spec.Mass,
                 CargoCapacity = spec.CargoCapacity,
+                TurretAmmo = spec.TurretAmmo,
                 CurrentLoad = 0,
-                Integrity = spec.MaxIntegrity * 0.8f,
+                Integrity = spec.MaxIntegrity * (_salvage.HealthPercent / 100f),
                 MaxIntegrity = spec.MaxIntegrity,
                 FuelCapacity = spec.FuelCapacity,
                 BaseDecaySeconds = spec.BaseDecaySeconds,
@@ -1856,7 +1857,7 @@ namespace Game.Simulation
                         n.Value.IsCriticalLost = false;
                         break;
                     case DerelictRevealOutcome.SparePartsFreight:
-                        _repairKits = Math.Min(MaxRepairKits, _repairKits + WreckRepairKits);
+                        _repairKits = Math.Min(MaxRepairKits, _repairKits + _salvage.RepairKits);
                         break;
                 }
 
@@ -2146,6 +2147,7 @@ namespace Game.Simulation
                 Kind = spec.Kind,
                 Mass = spec.Mass,
                 CargoCapacity = spec.CargoCapacity,
+                TurretAmmo = spec.TurretAmmo,
                 CurrentLoad = 0,
                 Integrity = spec.MaxIntegrity,
                 MaxIntegrity = spec.MaxIntegrity,

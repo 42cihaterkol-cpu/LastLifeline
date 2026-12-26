@@ -10,9 +10,6 @@ namespace Game.Simulation
     /// </summary>
     public static class TripEconomy
     {
-        /// <summary>Teklif değeri bilinmeyen yük (ör. enkazdan gelen) için birim başı kredi.</summary>
-        public const float FallbackValuePerUnit = 30f;
-
         /// <summary>Tek vagonun hedefteki şu anki ve hasarsız geliri; yük yoksa 0. O(1), 0 GC.</summary>
         public static void EstimateWagon(
             in ShipModuleState state, out float current, out float full, EconomyRules economy = null)
@@ -24,8 +21,9 @@ namespace Game.Simulation
                 return;
             }
 
-            full = state.CargoValue > 0f ? state.CargoValue : state.CurrentLoad * FallbackValuePerUnit;
-            current = full * ConditionFactor(in state, economy ?? EconomyRules.Default);
+            economy ??= EconomyRules.Default;
+            full = state.CargoValue > 0f ? state.CargoValue : state.CurrentLoad * economy.FallbackValuePerUnit;
+            current = full * ConditionFactor(in state, economy);
         }
 
         /// <summary>Bağlı vagonların hedeflerindeki şu anki (<paramref name="current"/>) ve hasarsız (<paramref name="full"/>) geliri. O(n), 0 GC.</summary>

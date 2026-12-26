@@ -4,7 +4,7 @@ namespace Game.Simulation
 {
     /// <summary>
     /// Oyunun genel fiyat ve ödeme oranları: tamir kiti, geri sarma, vagon satışı ve hurdası, yanlış istasyonda bırakılan ve
-    /// bozulmuş yük, satın alınan hatlar. Değerler asset'ten bir kez okunur, sonra değişmez. Katman: <c>Game.Simulation</c> (saf C#). O(1), 0 GC.
+    /// bozulmuş yük, çıkış primi, satın alınan hatlar. Değerler asset'ten bir kez okunur, sonra değişmez. Katman: <c>Game.Simulation</c> (saf C#). O(1), 0 GC.
     /// </summary>
     public sealed class EconomyRules
     {
@@ -26,10 +26,13 @@ namespace Game.Simulation
         /// <param name="firstTrackPrice">İlk satın alınan hattın ücreti (kr).</param>
         /// <param name="secondTrackPrice">İkinci hattın ücreti (kr).</param>
         /// <param name="thirdTrackPrice">Üçüncü ve sonraki hatların ücreti (kr).</param>
+        /// <param name="specialtyBonusPercent">Vega yolcusu ve Helios biyo yükünün primi (yüzde).</param>
+        /// <param name="fallbackValuePerUnit">Değeri yazılmamış yükün birim ücreti (kr).</param>
         /// <exception cref="ArgumentOutOfRangeException">Fiyat negatifse veya yüzde 0-100 dışındaysa.</exception>
         public EconomyRules(
             int repairKitPrice, int rewindPrice, int sellRatePercent, int scrapRatePercent, int wrongStationPercent, int spoiledCargoPercent,
-            int firstTrackPrice = 400, int secondTrackPrice = 700, int thirdTrackPrice = 1000)
+            int firstTrackPrice = 400, int secondTrackPrice = 700, int thirdTrackPrice = 1000,
+            int specialtyBonusPercent = StationContracts.SpecialtyBonusPercent, int fallbackValuePerUnit = 30)
         {
             RepairKitPrice = InRange(repairKitPrice, int.MaxValue, nameof(repairKitPrice));
             RewindPrice = InRange(rewindPrice, int.MaxValue, nameof(rewindPrice));
@@ -41,6 +44,9 @@ namespace Game.Simulation
             _firstTrackPrice = InRange(firstTrackPrice, int.MaxValue, nameof(firstTrackPrice));
             _secondTrackPrice = InRange(secondTrackPrice, int.MaxValue, nameof(secondTrackPrice));
             _thirdTrackPrice = InRange(thirdTrackPrice, int.MaxValue, nameof(thirdTrackPrice));
+            SpecialtyBonusPercent = InRange(specialtyBonusPercent, 1000, nameof(specialtyBonusPercent));
+            SpecialtyFactor = (100 + specialtyBonusPercent) / 100f;
+            FallbackValuePerUnit = InRange(fallbackValuePerUnit, int.MaxValue, nameof(fallbackValuePerUnit));
         }
 
         public int RepairKitPrice { get; }
@@ -54,6 +60,14 @@ namespace Game.Simulation
 
         /// <summary>Bozulmuş biyo yükün ödenen oranı (0..1).</summary>
         public float SpoiledValueFactor { get; }
+
+        public int SpecialtyBonusPercent { get; }
+
+        /// <summary>Primli yükün ücreti bununla çarpılır.</summary>
+        public float SpecialtyFactor { get; }
+
+        /// <summary>Teklif değeri bilinmeyen yük (ör. enkazdan gelen) için birim başı kredi.</summary>
+        public float FallbackValuePerUnit { get; }
 
         /// <summary>Sıradaki hattın ücreti (kr). O(1), 0 GC.</summary>
         /// <param name="boughtCount">Daha önce alınan hat sayısı.</param>

@@ -15,13 +15,14 @@ namespace Game.Runtime
     public sealed class StationDockController : MonoBehaviour
     {
         [SerializeField, Min(1)] private int initialCapacity = 16;
-        [Tooltip("Mühendis grubunun peronda bekleme süresi (sn); diğer gruplar buna oranlanır.")]
-        [SerializeField, Min(1f)] private float groupPatienceSeconds = 120f;
 
         private ObjectPool<PassengerTicket> _ticketPool;
         private DockQueue _dockQueue;
         private PassengerTicket[] _issuedTickets;
         private int _issuedCount;
+
+        /// <summary>Yolcu gruplarının bekleme süreleri; istasyon ekranı <c>Awake</c> içinde asset'ten verir. O(1).</summary>
+        public PassengerPatience Patience { get; set; } = PassengerPatience.Default;
 
         /// <summary>Peron kuyruğu; ilk erişimde kurulur, böylece bileşenlerin uyanma sırası önemli değildir. O(1).</summary>
         public DockQueue Queue
@@ -49,7 +50,7 @@ namespace Game.Runtime
 
         /// <summary>Yolcu grubunu sıranın sonuna ekler; sabır süresi role göredir. Kapasite içinde O(1), 0 GC.</summary>
         public PassengerTicket EnqueueGroup(int offerId, PassengerRole role)
-            => Enqueue(offerId, role, groupPatienceSeconds * PassengerTicket.PatienceFactor(role), priority: false);
+            => Enqueue(offerId, role, Patience.SecondsFor(role), priority: false);
 
         /// <summary>VIP'yi sıranın başına ekler. Kalan süresini olay saati tuttuğu için bileti kendiliğinden dolmaz. O(1), 0 GC.</summary>
         public PassengerTicket EnqueueVip(int offerId)

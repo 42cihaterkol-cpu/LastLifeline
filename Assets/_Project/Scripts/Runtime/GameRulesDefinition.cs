@@ -4,7 +4,8 @@ using Game.Simulation;
 namespace Game.Runtime
 {
     /// <summary>
-    /// Oyunun genel kuralları: başlangıç, kazanma hedefi, harita, yakıt tankeri, enkaz, fırtına ve VIP yolcu.
+    /// Oyunun genel kuralları: başlangıç, kazanma hedefi, harita, tamir, yakıt tankeri, enkaz, fırtına, yolcular, uyarılar ve
+    /// Zaman Pusulası.
     /// Katman: <c>Game.Runtime</c>. Çalışma zamanında yalnızca okunur; oyun durumu burada tutulmaz. O(1), 0 GC.
     /// </summary>
     [CreateAssetMenu(fileName = "GameRules", menuName = "Last Lifeline/Game Rules")]
@@ -31,12 +32,20 @@ namespace Game.Runtime
         [SerializeField, Min(0)] private int tankerPrice = 500;
         [Tooltip("Tankerin doldurduğu depo oranı; 1 = tam depo.")]
         [SerializeField, Range(0.05f, 1f)] private float tankerFillRatio = 1f;
+        [SerializeField] private TankerTuning tanker = TankerTuning.Default;
+
+        [Header("Tamir")]
+        [Tooltip("Durarak yapılan bir tamirin süresi (sn).")]
+        [SerializeField, Min(0.1f)] private float repairSeconds = ShipChain.RepairDurationSeconds;
 
         [Header("Enkaz Avcılığı")]
         [Tooltip("Güvenli etapta yan şeritte enkaz çıkma olasılığı; 0 = hiç, 1 = her etap.")]
         [SerializeField, Range(0f, 1f)] private float safeWreckChance = 0.2f;
         [Tooltip("Kestirme etapta yan şeritte enkaz çıkma olasılığı; 0 = hiç, 1 = her etap.")]
         [SerializeField, Range(0f, 1f)] private float shortcutWreckChance = 0.6f;
+        [Tooltip("Yeri ve içeriği; yüzdelerin 100'e kalanı boş vagondur.")]
+        [SerializeField] private WreckTuning wreck = WreckTuning.Default;
+        [SerializeField] private SalvageTuning salvage = SalvageTuning.Default;
 
         [Header("Güneş Fırtınası (sn)")]
         [Tooltip("Oyun başından ilk fırtına uyarısına kadar.")]
@@ -58,6 +67,19 @@ namespace Game.Runtime
         [Tooltip("VIP yolcu, Diplomatik Heyet ücretinin bu kadar katını öder.")]
         [SerializeField, Min(1f)] private float vipRewardFactor = 1.5f;
 
+        [Header("Yolcu Grupları")]
+        [Tooltip("Peronda bekleme: temel süre (sn) çarpı grubun katsayısı.")]
+        [SerializeField] private PassengerPatience passengerPatience = PassengerPatience.Default;
+
+        [Header("Kırmızı Uyarılar")]
+        [SerializeField] private AlertTuning alerts = AlertTuning.Default;
+
+        [Header("Zaman Pusulası")]
+        [Tooltip("Geri sarma, Z bu kadar basılı tutulunca başlar (sn).")]
+        [SerializeField, Min(0f)] private float rewindHoldSeconds = 0.25f;
+        [Tooltip("Sarma hızı: 1 saniyede kaç saniyelik kayıt geri alınır.")]
+        [SerializeField, Min(1)] private int rewindSpeed = 3;
+
         public float StartingReputation => startingReputation;
         public int StartingCredits => startingCredits;
         public int GoalStations => goalStations;
@@ -68,6 +90,14 @@ namespace Game.Runtime
         public float TankerFillRatio => tankerFillRatio;
         public float StormRouteCostFactor => stormRouteCostFactor;
         public float VipRewardFactor => vipRewardFactor;
+        public TankerTuning Tanker => tanker;
+        public float RepairSeconds => repairSeconds;
+        public WreckTuning Wreck => wreck;
+        public SalvageTuning Salvage => salvage;
+        public PassengerPatience PassengerPatience => passengerPatience;
+        public AlertTuning Alerts => alerts;
+        public float RewindHoldSeconds => rewindHoldSeconds;
+        public int RewindSpeed => rewindSpeed;
 
         /// <summary>Etapta enkaz çıkma olasılığı. O(1), 0 GC.</summary>
         public float WreckChance(bool shortcut) => shortcut ? shortcutWreckChance : safeWreckChance;

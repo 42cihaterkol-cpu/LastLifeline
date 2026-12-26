@@ -193,6 +193,8 @@ namespace Game.Simulation
         /// <summary>Kamera yokken veya mesafe verilmediğinde kullanılan güvenli ekran dışı doğuş mesafesi.</summary>
         public const float DefaultLateralSpawnDistance = 28f;
 
+        // Aşağıdaki sayılar yalnızca varsayılandır; oyunda AsteroidTuning ile asset'ten gelenler geçerlidir
+
         /// <summary>Asteroid yağmuru <c>OffsetX</c> yayılım çarpanı (~1.8x daha geniş koridor bandı).</summary>
         public const float ShowerSpreadMultiplier = 1.8f;
 
@@ -217,10 +219,6 @@ namespace Game.Simulation
         /// <summary>Karşılıklı çarpışma hasarı için minimum göreli yaklaşma hızı eşiği.</summary>
         public const float CollisionDamageSpeedThreshold = 2.5f;
 
-        private const float CollisionDamagePerSpeed = 4.5f;
-        private const float CollisionRestitution = 0.85f;
-        private const float FragmentSizeScale = 0.55f;
-        private const float FragmentHitRadius = 0.65f;
         private const float MaxThreatLifetimeSeconds = 30f;
         private const float MaxHorizontalCullDistance = 150f;
         private const float LateralCullMargin = 18f;
@@ -239,9 +237,10 @@ namespace Game.Simulation
         private readonly SideThreatState[] _threats;
         private readonly DetachedCollisionTarget[] _detachedTargets;
         private float[] _turretCooldownsByModuleId;
-        private readonly float _turretRange;
-        private readonly float _turretDamage;
-        private readonly float _turretFireInterval;
+        private AsteroidTuning _tuning = AsteroidTuning.Default;
+        private float _turretRange;
+        private float _turretDamage;
+        private float _turretFireInterval;
         private float _topSpawnDistance;
         private float _bottomSpawnDistance;
         private float _topVisibleDistance;
@@ -296,6 +295,37 @@ namespace Game.Simulation
             }
 
             _showerScaling = scaling;
+        }
+
+        /// <summary>Sonraki asteroitlerin hız, boy, hasar ve parçalanma değerlerini ayarlar. O(1), 0 GC.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Boy, can, yarıçap, hız veya süre pozitif değilse.</exception>
+        public void ConfigureAsteroids(in AsteroidTuning tuning)
+        {
+            if (!(tuning.TopSpeedScale > 0f && tuning.BottomSpeedScale > 0f && tuning.ShowerSpread > 0f && tuning.ShowerSpeedScale > 0f
+                && tuning.SizeBase > 0f && tuning.HitPointsBase > 0f && tuning.HitRadius > 0f && tuning.RadiusBase > 0f
+                && tuning.SpeedMin > 0f && tuning.SpeedMax >= tuning.SpeedMin && tuning.SpawnDelayMax >= 0f
+                && tuning.TopWarningSeconds >= 0f && tuning.DamageBase >= 0f && tuning.FragmentDamageMin >= 0f
+                && tuning.FragmentSize > 0f && tuning.FragmentRadius > 0f && tuning.FragmentHitPointsMin > 0f
+                && tuning.FragmentLifeMin > 0f && tuning.FragmentLifeMax > 0f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(tuning), "Asteroit ayarları geçersiz.");
+            }
+
+            _tuning = tuning;
+        }
+
+        /// <summary>Bütün taretlerin menzilini, hasarını ve atış aralığını ayarlar. O(1), 0 GC.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Değerlerden biri pozitif değilse.</exception>
+        public void ConfigureTurrets(in TurretSpec turret)
+        {
+            if (!(turret.Range > 0f && turret.Damage > 0f && turret.FireInterval > 0f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(turret), "Taret menzili, hasarı ve atış aralığı pozitif olmalıdır.");
+            }
+
+            _turretRange = turret.Range;
+            _turretDamage = turret.Damage;
+            _turretFireInterval = turret.FireInterval;
         }
 
         public CorridorCombatSimulation(
@@ -425,15 +455,15 @@ namespace Game.Simulation
             {
                 // Geniş görünür üst alan: kısa ön uyarı + daha hızlı yaklaşma
                 pacedWarningSeconds = baseWarningSeconds > 0f
-                    ? MathF.Min(baseWarningSeconds, AsymmetricTopWarningSeconds)
-                    : AsymmetricTopWarningSeconds;
-                speedMultiplier = AsymmetricTopSpeedScale;
+                    ? MathF.Min(baseWarningSeconds, _tuning.TopWarningSeconds)
+                    : _tuning.TopWarningSeconds;
+                speedMultiplier = _tuning.TopSpeedScale;
             }
             else
             {
                 // Dar görünür alt alan: uzun ekran kenarı uyarısı + daha yavaş yaklaşma
-                pacedWarningSeconds = MathF.Max(baseWarningSeconds, AsymmetricBottomWarningSeconds);
-                speedMultiplier = AsymmetricBottomSpeedScale;
+                pacedWarningSeconds = MathF.Max(baseWarningSeconds, _tuning.BottomWarningSeconds);
+                speedMultiplier = _tuning.BottomSpeedScale;
             }
         }
 
@@ -565,7 +595,7 @@ namespace Game.Simulation
                 SizeScale = sizeScale,
                 SpawnDelay = spawnDelay,
                 SpawnDelayRemaining = spawnDelay,
-                CanFragment = canFragment && isAsteroid && sizeScale >= FragmentationMinSizeScale,
+                CanFragment = canFragment && isAsteroid && sizeScale >= _tuning.FragmentMinSize,
             };
 
             _threats[freeIndex] = state;
@@ -634,13 +664,13 @@ namespace Game.Simulation
             float gapScale = isShortcutRoute ? _showerScaling.ShortcutGapScale : 1f;
             float waveGap = MathF.Max(_showerScaling.MinWaveGapSeconds, (baseWaveGapSeconds * gapScale) / MathF.Sqrt(hazardFactor));
 
-            float effectiveBaseSpeed = asteroidSpeed * ShowerSpeedScale * sideSpeedMult;
+            float effectiveBaseSpeed = asteroidSpeed * _tuning.ShowerSpeedScale * sideSpeedMult;
 
             // Dinamik +X önleme payı: sabit hızla giden trenin yağmur kümesinden kaçıp gitmesini önler
             float leadX = 0f;
             if (trainSpeed > 0.1f)
             {
-                float avgSpawnDelay = MathF.Min(0.6f, waveGap * 0.35f) * 0.5f;
+                float avgSpawnDelay = MathF.Min(_tuning.SpawnDelayMax, waveGap * _tuning.SpawnDelayGapShare) * 0.5f;
                 float showerEta = effectiveWarningSeconds + avgSpawnDelay + (effectiveLaneOffsetZ / MathF.Max(1f, effectiveBaseSpeed));
                 leadX = trainSpeed * showerEta * TrainSpeedLeadFactor;
                 if (leadX > MaxTrainSpeedLeadX)
@@ -655,7 +685,7 @@ namespace Game.Simulation
                 ZoneCenterX = zoneCenterX + leadX,
                 ZoneCenterZ = zoneCenterZ,
                 LaneEdgeOffsetZ = effectiveLaneOffsetZ,
-                ZoneHalfWidth = zoneHalfWidth * ShowerSpreadMultiplier,
+                ZoneHalfWidth = zoneHalfWidth * _tuning.ShowerSpread,
                 TotalWaves = totalWaves,
                 WavesSpawned = 0,
                 AsteroidsPerWave = asteroidsPerWave,
@@ -952,14 +982,14 @@ namespace Game.Simulation
 
         private void SpawnShowerWave(in AsteroidWave wave)
         {
-            const float maxAngleJitterRadians = 10f * (MathF.PI / 180f); // ±10° dar çapraz akış
+            float maxAngleJitterRadians = _tuning.AngleJitterDegrees * (MathF.PI / 180f);
             const float spawnSeparationPadding = 0.45f;
             const int maxPlacementAttempts = 8;
 
             _shower.WavesSpawned = wave.Number;
             ThreatSide side = _shower.Side;
             float sideSign = side == ThreatSide.Top ? 1f : -1f;
-            float maxDelay = MathF.Min(0.6f, _shower.WaveGapSeconds * 0.35f);
+            float maxDelay = MathF.Min(_tuning.SpawnDelayMax, _shower.WaveGapSeconds * _tuning.SpawnDelayGapShare);
             int count = wave.AsteroidCount;
 
             for (int i = 0; i < count; i++)
@@ -969,10 +999,10 @@ namespace Game.Simulation
 
                 // 2. Boyut ve can (HP) çeşitliliği: küçük-hızlı çakıllar ile büyük-dayanıklı kayalar
                 float sizeRoll = _showerRng.NextFloat01();
-                float sizeScale = 0.65f + (sizeRoll * 0.80f); // [0.65, 1.45]
-                float stoneHp = _shower.HitPoints * (0.55f + (sizeRoll * 1.15f));
-                float stoneDamage = _shower.Damage * (0.75f + (sizeRoll * 0.50f));
-                float hitRadius = 1.2f * (0.70f + (sizeRoll * 0.55f));
+                float sizeScale = _tuning.SizeBase + (sizeRoll * _tuning.SizeGrowth);
+                float stoneHp = _shower.HitPoints * (_tuning.HitPointsBase + (sizeRoll * _tuning.HitPointsGrowth));
+                float stoneDamage = _shower.Damage * (_tuning.DamageBase + (sizeRoll * _tuning.DamageGrowth));
+                float hitRadius = _tuning.HitRadius * (_tuning.RadiusBase + (sizeRoll * _tuning.RadiusGrowth));
 
                 // 3. Merkez yoğunluklu geniş OffsetX + doğuşta çakışma ayrıştırması (rA + rB + güvenlik payı)
                 float z = _shower.ZoneCenterZ + (sideSign * _shower.LaneEdgeOffsetZ);
@@ -993,21 +1023,21 @@ namespace Game.Simulation
                     effectiveWarning = _shower.WarningSeconds + spawnDelay;
                 }
 
-                // 4. Ana küme hızına göre ±%15–25 SpeedJitter (küçük taşlar biraz daha hızlı eğilimli)
-                float sizeSpeedBias = (0.5f - sizeRoll) * 0.14f;
-                float speedMult = 1f + sizeSpeedBias + _showerRng.NextRange(-0.15f, 0.15f);
-                if (speedMult < 0.78f)
+                // 4. Ana küme hızına göre SpeedJitter (küçük taşlar biraz daha hızlı eğilimli)
+                float sizeSpeedBias = (0.5f - sizeRoll) * _tuning.SizeSpeedBias;
+                float speedMult = 1f + sizeSpeedBias + _showerRng.NextRange(-_tuning.SpeedJitter, _tuning.SpeedJitter);
+                if (speedMult < _tuning.SpeedMin)
                 {
-                    speedMult = 0.78f;
+                    speedMult = _tuning.SpeedMin;
                 }
-                else if (speedMult > 1.22f)
+                else if (speedMult > _tuning.SpeedMax)
                 {
-                    speedMult = 1.22f;
+                    speedMult = _tuning.SpeedMax;
                 }
 
                 float stoneSpeed = _shower.AsteroidSpeed * speedMult;
 
-                // 5. Dar ±10° AngleJitter (çapraz akış hız bileşeni)
+                // 5. Dar AngleJitter (çapraz akış hız bileşeni)
                 float angleJitter = _showerRng.NextRange(-maxAngleJitterRadians, maxAngleJitterRadians);
                 float vx = MathF.Sin(angleJitter) * stoneSpeed;
                 float vz = -sideSign * MathF.Cos(angleJitter) * stoneSpeed;
@@ -1028,7 +1058,7 @@ namespace Game.Simulation
                     hitRadius,
                     sizeScale,
                     spawnDelay,
-                    canFragment: sizeScale >= FragmentationMinSizeScale);
+                    canFragment: sizeScale >= _tuning.FragmentMinSize);
             }
 
             AsteroidShowerWaveSpawned?.Invoke(wave.Number);
@@ -1129,7 +1159,7 @@ namespace Game.Simulation
 
                     if (velAlongNormal < 0f)
                     {
-                        float impulse = -(1f + CollisionRestitution) * velAlongNormal / totalInvMass;
+                        float impulse = -(1f + _tuning.CollisionBounce) * velAlongNormal / totalInvMass;
                         float ix = impulse * nx;
                         float iz = impulse * nz;
                         a.Velocity = new FlightVector2(a.Velocity.X - (ix * invMassA), a.Velocity.Z - (iz * invMassA));
@@ -1137,9 +1167,9 @@ namespace Game.Simulation
 
                         // 3. Göreli çarpışma hızı eşiği aşarsa karşılıklı çarpışma hasarı
                         float impactSpeed = -velAlongNormal;
-                        if (impactSpeed > CollisionDamageSpeedThreshold)
+                        if (impactSpeed > _tuning.CollisionSpeed)
                         {
-                            float baseDamage = (impactSpeed - CollisionDamageSpeedThreshold) * CollisionDamagePerSpeed;
+                            float baseDamage = (impactSpeed - _tuning.CollisionSpeed) * _tuning.CollisionDamagePerSpeed;
                             float dmgA = baseDamage * MathF.Max(0.5f, massB / massA);
                             float dmgB = baseDamage * MathF.Max(0.5f, massA / massB);
                             a.HitPoints -= dmgA;
@@ -1179,17 +1209,18 @@ namespace Game.Simulation
 
         private void TrySpawnFragments(in SideThreatState parent, float scatterNormalX, float scatterNormalZ)
         {
-            if (!parent.CanFragment || parent.SizeScale < FragmentationMinSizeScale)
+            if (!parent.CanFragment || parent.SizeScale < _tuning.FragmentMinSize)
             {
                 return;
             }
 
             float tangentX = -scatterNormalZ;
             float tangentZ = scatterNormalX;
-            float baseSpeed = MathF.Max(3.5f, parent.Velocity.Length * 0.9f);
-            float fragHp = MathF.Max(8f, parent.MaxHitPoints * 0.25f);
-            float fragDamage = MathF.Max(6f, parent.Damage * 0.35f);
-            float fragLifetime = MathF.Min(6f, MathF.Max(2.5f, parent.RemainingLifetime * 0.8f));
+            float baseSpeed = MathF.Max(_tuning.FragmentSpeedMin, parent.Velocity.Length * _tuning.FragmentSpeedShare);
+            float fragHp = MathF.Max(_tuning.FragmentHitPointsMin, parent.MaxHitPoints * _tuning.FragmentHitPointsShare);
+            float fragDamage = MathF.Max(_tuning.FragmentDamageMin, parent.Damage * _tuning.FragmentDamageShare);
+            float fragLifetime = MathF.Min(
+                _tuning.FragmentLifeMax, MathF.Max(_tuning.FragmentLifeMin, parent.RemainingLifetime * _tuning.FragmentLifeShare));
 
             for (int f = 0; f < 2; f++)
             {
@@ -1213,8 +1244,8 @@ namespace Game.Simulation
                 float rotZ = (dirX * sin) + (dirZ * cos);
 
                 var fragPos = new FlightVector2(
-                    parent.Position.X + (rotX * (FragmentHitRadius + 0.15f)),
-                    parent.Position.Z + (rotZ * (FragmentHitRadius + 0.15f)));
+                    parent.Position.X + (rotX * (_tuning.FragmentRadius + 0.15f)),
+                    parent.Position.Z + (rotZ * (_tuning.FragmentRadius + 0.15f)));
                 var fragVel = new FlightVector2(rotX * baseSpeed * speedScale, rotZ * baseSpeed * speedScale);
 
                 int spawnedId = SpawnSideThreat(
@@ -1226,8 +1257,8 @@ namespace Game.Simulation
                     lifetimeSeconds: fragLifetime,
                     hitPoints: fragHp,
                     damage: fragDamage,
-                    hitRadius: FragmentHitRadius,
-                    sizeScale: FragmentSizeScale,
+                    hitRadius: _tuning.FragmentRadius,
+                    sizeScale: _tuning.FragmentSize,
                     spawnDelay: 0f,
                     canFragment: false);
 
@@ -1264,7 +1295,7 @@ namespace Game.Simulation
                 if ((dx * dx) + (dz * dz) <= hitRadiusSq)
                 {
                     FlightVector2 forward = n.Value.Forward;
-                    FlightVector2 drift = new FlightVector2(-forward.X * 1.5f, -forward.Z * 1.5f);
+                    FlightVector2 drift = new FlightVector2(-forward.X * _tuning.CouplingDrift, -forward.Z * _tuning.CouplingDrift);
 
                     // Ön/arka %20 uç bağlantı bölgesi darbesi mi yoksa merkez %60 gövde darbesi mi?
                     float halfLength = n.Value.Spacing * 0.5f;
@@ -1275,14 +1306,14 @@ namespace Game.Simulation
                     bool detached = false;
                     float appliedDamage = threat.Damage;
 
-                    if (normalizedAlong >= 0.6f && n.Prev != null)
+                    if (normalizedAlong >= _tuning.CouplingZone && n.Prev != null)
                     {
                         // Ön %20 bağlantı noktası -> patlama olmadan SplitAfter kopması
                         hitZone = ModuleHitZone.FrontCoupling;
                         appliedDamage = 0f;
                         detached = chain.TryBreakAfter(n.Prev, drift);
                     }
-                    else if (normalizedAlong <= -0.6f && n.Next != null)
+                    else if (normalizedAlong <= -_tuning.CouplingZone && n.Next != null)
                     {
                         // Arka %20 bağlantı noktası -> patlama olmadan SplitAfter kopması
                         hitZone = ModuleHitZone.RearCoupling;

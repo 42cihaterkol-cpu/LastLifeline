@@ -18,3 +18,11 @@ MonoBehaviour:
   maxSpeed: 20
   linearDrag: 1.5
   boostMultiplier: 1.5
+  fuelBurnPerSecond: 2.5
+  boostFuelMultiplier: 2
+  idleFuelBurnPerSecond: 0.4
+  referenceMass: 25
+  hullMass: 25
+  hullIntegrity: 200
+  hullFuelCapacity: 100
+  hullSpacing: 2.5

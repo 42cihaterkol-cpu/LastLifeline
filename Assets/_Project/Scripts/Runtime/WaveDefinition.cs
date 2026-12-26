@@ -41,6 +41,19 @@ namespace Game.Runtime
         [SerializeField, Min(0.1f)] private float shortcutGapScale = 0.75f;
         [SerializeField, Min(0.1f)] private float minWaveGapSeconds = 0.8f;
 
+        [Header("Zaman ve yer")]
+        [Tooltip("Yağmur yolun en erken bu oranında başlar.")]
+        [SerializeField, Range(0f, 1f)] private float showerEarliestStart = 0.2f;
+        [Tooltip("Yağmur yolun en geç bu oranında başlar.")]
+        [SerializeField, Range(0f, 1f)] private float showerLatestStart = 0.6f;
+        [Tooltip("Her kaçıncı tekil asteroit sırası boş geçilir.")]
+        [SerializeField, Min(1)] private int skippedTurn = 3;
+        [Tooltip("İstasyona bu kadar yol kala sahadaki tehditler parçalanır.")]
+        [SerializeField, Min(0f)] private float stationShatterDistance = 60f;
+
+        [Header("Taşların hızı, boyu, çarpışması ve parçalanması")]
+        [SerializeField] private AsteroidTuning asteroid = AsteroidTuning.Default;
+
         public float SpawnIntervalSeconds => spawnIntervalSeconds;
         public float WarningSeconds => warningSeconds;
         public float ThreatSpeed => threatSpeed;
@@ -65,6 +78,11 @@ namespace Game.Runtime
         public int HighHazardExtraAsteroids => highHazardExtraAsteroids;
         public float ShortcutGapScale => shortcutGapScale;
         public float MinWaveGapSeconds => minWaveGapSeconds;
+        public float ShowerEarliestStart => showerEarliestStart;
+        public float ShowerLatestStart => showerLatestStart;
+        public int SkippedTurn => skippedTurn;
+        public float StationShatterDistance => stationShatterDistance;
+        public AsteroidTuning Asteroid => asteroid;
 
         /// <summary>Simülasyona aktarılacak yoğunlaşma değerleri. O(1), 0 GC.</summary>
         public ShowerScaling Scaling => new ShowerScaling

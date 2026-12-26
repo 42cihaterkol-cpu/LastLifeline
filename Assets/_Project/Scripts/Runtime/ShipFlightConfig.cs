@@ -18,6 +18,22 @@ namespace Game.Runtime
         [SerializeField, Min(0f)] private float linearDrag = 1.5f;
         [SerializeField, Min(1f)] private float boostMultiplier = 1.5f;
 
+        [Header("Yakıt")]
+        [Tooltip("Tam gazda saniyede yakılan yakıt.")]
+        [SerializeField, Min(0f)] private float fuelBurnPerSecond = 2.5f;
+        [Tooltip("Shift'te tüketim bu kadar katına çıkar.")]
+        [SerializeField, Min(1f)] private float boostFuelMultiplier = 2f;
+        [Tooltip("Gaza basmadan saniyede yakılan yakıt.")]
+        [SerializeField, Min(0f)] private float idleFuelBurnPerSecond = 0.4f;
+        [Tooltip("İtki ve tüketimin ölçüldüğü kütle; tren bundan ağırsa yavaşlar.")]
+        [SerializeField, Min(0.1f)] private float referenceMass = 25f;
+
+        [Header("Kokpit")]
+        [SerializeField, Min(0.1f)] private float hullMass = 25f;
+        [SerializeField, Min(1f)] private float hullIntegrity = 200f;
+        [SerializeField, Min(0f)] private float hullFuelCapacity = 100f;
+        [SerializeField, Min(0.5f)] private float hullSpacing = 2.5f;
+
         public float MainThrust => mainThrust;
         public float ReverseThrust => reverseThrust;
         public float TurnSpeedDegrees => turnSpeedDegrees;
@@ -32,6 +48,13 @@ namespace Game.Runtime
             turnSpeedDegrees * Mathf.Deg2Rad,
             maxSpeed,
             linearDrag,
-            boostMultiplier);
+            boostMultiplier,
+            fuelBurnPerSecond,
+            boostFuelMultiplier,
+            referenceMass,
+            idleFuelBurnPerSecond);
+
+        /// <summary>Kokpitin kütlesini, canını, deposunu ve aralığını simülasyonun tanımına çevirir. O(1), 0 GC.</summary>
+        public ModuleSpec ToHullSpec() => ModuleSpec.CreateHull(hullMass, hullIntegrity, hullFuelCapacity, hullSpacing);
     }
 }

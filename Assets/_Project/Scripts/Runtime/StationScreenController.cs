@@ -138,9 +138,14 @@ namespace Game.Runtime
                 }
             }
 
+            if (dockController != null)
+            {
+                dockController.Patience = hudController.Rules.PassengerPatience;
+            }
+
             _market = dockController != null
-                ? new StationMarket(dockController.Queue, dockController.EnqueueGroup, dockController.EnqueueVip)
-                : new StationMarket();
+                ? new StationMarket(dockController.Queue, dockController.EnqueueGroup, dockController.EnqueueVip, hudController.Economy)
+                : new StationMarket(economy: hudController.Economy);
 
             for (int i = 0; i < _silhouettes.Length; i++)
             {

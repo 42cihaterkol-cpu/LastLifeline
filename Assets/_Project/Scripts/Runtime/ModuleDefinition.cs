@@ -31,6 +31,8 @@ namespace Game.Runtime
         [Tooltip("Alış fiyatı; satış ve hurda bedeli de bundan hesaplanır (kr). 0 = alınıp satılmaz.")]
         [SerializeField, Min(0)] private int basePrice;
         [SerializeField, Min(0.5f)] private float spacing = 2.5f;
+        [Tooltip("Yalnız taret vagonunda kullanılır.")]
+        [SerializeField] private TurretSpec turret = TurretSpec.Default;
         [SerializeField] private GameObject prefab;
 
         public string DisplayName => displayName;
@@ -51,6 +53,9 @@ namespace Game.Runtime
         public float Spacing => spacing;
         public GameObject Prefab => prefab;
 
+        /// <summary>Taretin menzili, hasarı, atış aralığı ve şarjörü; yalnız taret vagonunda kullanılır.</summary>
+        public TurretSpec Turret => turret;
+
         /// <summary>Statik varlık verisini saf C# <see cref="ModuleSpec"/> değer tipine dönüştürür. O(1), 0 GC.</summary>
         public ModuleSpec ToSpec(int definitionId) => new ModuleSpec(
             definitionId,
@@ -67,6 +72,7 @@ namespace Game.Runtime
             fuelBurnMultiplier,
             spareParts,
             cryoExplosionSplashDamage,
-            criticalCountdownSeconds);
+            criticalCountdownSeconds,
+            turret.Ammo);
     }
 }

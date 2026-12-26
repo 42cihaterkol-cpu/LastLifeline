@@ -56,6 +56,9 @@ namespace Game.Runtime
         /// <summary>Arka plandaki saf C# modüler vagon zinciri. O(1).</summary>
         public ShipChain Chain => _chain;
 
+        /// <summary>Oyuna yüklü başlayan vagonun birim ücreti; HUD, <c>Awake</c> içinde ekonomi asset'inden verir. O(1).</summary>
+        public float StartingCargoValuePerUnit { get; set; } = EconomyRules.Default.FallbackValuePerUnit;
+
         /// <summary>Son sabit durarak tamir işleminin kullanıcıya dönen mesajı.</summary>
         public string LastRepairMessage { get; private set; } = string.Empty;
 
@@ -78,7 +81,7 @@ namespace Game.Runtime
                 : _shipTransform.eulerAngles.y * Mathf.Deg2Rad;
 
             _chain = new ShipChain(
-                ModuleSpec.CreateHull(),
+                shipController != null ? shipController.HullSpec : ModuleSpec.CreateHull(),
                 recoupleDistance,
                 recoupleCooldown,
                 new FlightVector2(startPos.x, startPos.z),
@@ -122,7 +125,7 @@ namespace Game.Runtime
                         {
                             startingCargoLoaded = true;
                             _chain.LoadPayload(node, node.Value.CargoCapacity);
-                            node.Value.CargoValue = node.Value.CurrentLoad * TripEconomy.FallbackValuePerUnit;
+                            node.Value.CargoValue = node.Value.CurrentLoad * StartingCargoValuePerUnit;
                             node.Value.CargoDestinationId = StationContracts.CeresOutpost;
                             node.Value.CargoOriginId = StationContracts.AlphaDock;
                             node.Value.CargoOriginValue = node.Value.CargoValue;

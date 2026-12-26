@@ -12,15 +12,17 @@ namespace Game.Runtime
 
         private readonly string[] _fuel = new string[NumberCount];
         private readonly string[] _seconds = new string[NumberCount];
-        private readonly string[] _ammo = new string[ShipModuleState.TurretAmmoCapacity + 1];
+        private readonly string[] _ammo;
         private readonly string[,] _names = new string[StationPrices.KindCount, 101]; // [tür, can yüzdesi]
         private readonly string[] _unknown = new string[StationPrices.KindCount];
         private readonly int[] _loadKeys;
         private readonly string[] _loads;
 
         /// <param name="maxWagons">Çubukta en fazla kaç vagon görünür.</param>
-        public WagonTexts(int maxWagons)
+        /// <param name="turretAmmo">Dolu şarjördeki mermi.</param>
+        public WagonTexts(int maxWagons, int turretAmmo = ShipModuleState.TurretAmmoCapacity)
         {
+            _ammo = new string[turretAmmo + 1];
             _loadKeys = new int[maxWagons];
             _loads = new string[maxWagons];
             for (int i = 0; i < NumberCount; i++)

@@ -15,11 +15,6 @@ namespace Game.Runtime
     [DefaultExecutionOrder(100)]
     public sealed class TimeCompassController : MonoBehaviour
     {
-        // 10 saniyelik kayıt yaklaşık 3,3 saniyede sarılır
-        private const int RecordsPerStep = 3;
-        // Yanlışlıkla dokunuş kredi harcatmasın
-        private const float HoldSeconds = 0.25f;
-
         private static readonly Color ScreenTint = new Color(0.10f, 0.38f, 0.95f, 0.26f);
         private static readonly Color PanelNavy = new Color(0.05f, 0.08f, 0.16f, 0.88f);
         private static readonly Color Slate = new Color(0.17f, 0.23f, 0.36f, 1f);
@@ -28,6 +23,11 @@ namespace Game.Runtime
 
         private readonly BlackBoxRecorder _recorder = new BlackBoxRecorder();
         private RewindCharge _charge = new RewindCharge();
+        // Yanlışlıkla dokunuş kredi harcatmasın
+        private float _holdSeconds;
+
+        // 3 iken 10 saniyelik kayıt yaklaşık 3,3 saniyede sarılır
+        private int _recordsPerStep = 1;
         private string _noCreditsText = string.Empty;
         private readonly string[] _countdownTexts = new string[(BlackBoxRecorder.Seconds * 10) + 1];
 
@@ -52,8 +52,10 @@ namespace Game.Runtime
         /// <summary>Sahne bileşenlerini bağlar; HUD, <c>Awake</c> içinde bir kez çağırır. O(1).</summary>
         public void Initialize(
             StarMapAndHudController hud, ShipController ship, ShipChainController chain, CorridorDefenseController defense,
-            int rewindPrice)
+            int rewindPrice, float holdSeconds, int recordsPerStep)
         {
+            _holdSeconds = holdSeconds;
+            _recordsPerStep = Mathf.Max(1, recordsPerStep);
             _hud = hud;
             _ship = ship;
             _chain = chain;
@@ -122,7 +124,7 @@ namespace Game.Runtime
             if (_holding)
             {
                 _heldFor += Time.deltaTime;
-                if (_heldFor >= HoldSeconds)
+                if (_heldFor >= _holdSeconds)
                 {
                     _holding = false;
                     _startRequested = true;
@@ -198,7 +200,7 @@ namespace Game.Runtime
         private void StepRewind()
         {
             if (!_recorder.TryRewind(
-                _chain.Chain, RecordsPerStep, out ShipFlightState flight, out float progress, _hud.WorldEvents))
+                _chain.Chain, _recordsPerStep, out ShipFlightState flight, out float progress, _hud.WorldEvents))
             {
                 EndRewind();
                 return;

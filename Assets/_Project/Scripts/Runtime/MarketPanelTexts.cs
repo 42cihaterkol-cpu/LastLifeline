@@ -96,8 +96,9 @@ namespace Game.Runtime
             _economy = economy ?? EconomyRules.Default;
             _tracks = tracks;
             string wrongStation = "%" + _economy.WrongStationPercent + ".";
-            _vegaHint = "Yük almak bedava. Vega yolcuları +%25 öder; hedef dışı istasyon " + wrongStation;
-            _heliosHint = "Yük almak bedava. Helios biyo yükü +%25 öder; hedef dışı istasyon " + wrongStation;
+            string bonus = "+%" + _economy.SpecialtyBonusPercent;
+            _vegaHint = "Yük almak bedava. Vega yolcuları " + bonus + " öder; hedef dışı istasyon " + wrongStation;
+            _heliosHint = "Yük almak bedava. Helios biyo yükü " + bonus + " öder; hedef dışı istasyon " + wrongStation;
             _hint = "Yük almak bedava. Hedefte tam ücret, başka istasyonda " + wrongStation;
             KitPriceText = _economy.RepairKitPrice + " kr";
             _items = new CargoItem[maxCargo + 1];

@@ -24,6 +24,7 @@ namespace Game.Simulation
     /// </summary>
     public sealed class FuelRescue
     {
+        // Bu sayılar yalnızca varsayılandır; oyunda asset'ten gelen TankerTuning geçerlidir
         public const float ApproachSeconds = 4f;
         public const float RefuelSeconds = 2f;
         public const float LeaveSeconds = 3f;
@@ -32,11 +33,28 @@ namespace Game.Simulation
         public const float StartDistance = 42f;
         public const float ExitDistance = 55f;
 
+        private readonly TankerTuning _tuning;
         private float _elapsed;
 
+        /// <summary>Varsayılan süre ve mesafelerle kurar. O(1).</summary>
         /// <exception cref="ArgumentOutOfRangeException">Ücret negatifse veya dolum oranı 0-1 dışındaysa.</exception>
         public FuelRescue(int price, float fillRatio)
+            : this(price, fillRatio, TankerTuning.Default)
         {
+        }
+
+        /// <param name="price">Tankerin ücreti (kr).</param>
+        /// <param name="fillRatio">Azami yakıtın doldurulan oranı (0..1].</param>
+        /// <param name="tuning">Asset'ten gelen süreler ve mesafeler.</param>
+        /// <exception cref="ArgumentOutOfRangeException">Ücret negatifse, oran 0-1 dışındaysa veya süre/mesafe pozitif değilse.</exception>
+        public FuelRescue(int price, float fillRatio, in TankerTuning tuning)
+        {
+            if (!(tuning.ApproachSeconds > 0f && tuning.RefuelSeconds > 0f && tuning.LeaveSeconds > 0f
+                && tuning.StartDistance > 0f && tuning.ExitDistance > 0f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(tuning), "Tankerin süreleri ve mesafeleri pozitif olmalıdır.");
+            }
+
             if (price < 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(price), price, "Tanker ücreti negatif olamaz.");
@@ -49,12 +67,16 @@ namespace Game.Simulation
 
             Price = price;
             FillRatio = fillRatio;
+            _tuning = tuning;
         }
 
         public int Price { get; }
 
         /// <summary>Azami yakıtın doldurulan oranı (0..1].</summary>
         public float FillRatio { get; }
+
+        /// <summary>Tankerin yakınlığı (0..1): yanımızdayken 1, kaybolduğu uzaklıkta 0. Motor sesi buna göre kısılır.</summary>
+        public float Proximity => 1f - Math.Clamp(Math.Abs(TankerOffset) / _tuning.ExitDistance, 0f, 1f);
 
         public FuelRescuePhase Phase { get; private set; }
 
@@ -71,11 +93,11 @@ namespace Game.Simulation
                 switch (Phase)
                 {
                     case FuelRescuePhase.Approaching:
-                        float left = 1f - (_elapsed / ApproachSeconds);
-                        return -StartDistance * left * left;
+                        float left = 1f - (_elapsed / _tuning.ApproachSeconds);
+                        return -_tuning.StartDistance * left * left;
                     case FuelRescuePhase.Leaving:
-                        float gone = _elapsed / LeaveSeconds;
-                        return ExitDistance * gone * gone;
+                        float gone = _elapsed / _tuning.LeaveSeconds;
+                        return _tuning.ExitDistance * gone * gone;
                     default:
                         return 0f;
                 }
@@ -141,12 +163,12 @@ namespace Game.Simulation
             _elapsed += deltaTime;
             if (Phase == FuelRescuePhase.Approaching)
             {
-                if (_elapsed < ApproachSeconds)
+                if (_elapsed < _tuning.ApproachSeconds)
                 {
                     return 0f;
                 }
 
-                deltaTime = _elapsed -= ApproachSeconds;
+                deltaTime = _elapsed -= _tuning.ApproachSeconds;
                 Phase = FuelRescuePhase.Refueling;
             }
 
@@ -154,17 +176,17 @@ namespace Game.Simulation
             if (Phase == FuelRescuePhase.Refueling)
             {
                 float before = _elapsed - deltaTime;
-                fuel = (Math.Min(_elapsed, RefuelSeconds) - before) / RefuelSeconds * FillRatio * maxFuel;
-                if (_elapsed < RefuelSeconds)
+                fuel = (Math.Min(_elapsed, _tuning.RefuelSeconds) - before) / _tuning.RefuelSeconds * FillRatio * maxFuel;
+                if (_elapsed < _tuning.RefuelSeconds)
                 {
                     return fuel;
                 }
 
-                _elapsed -= RefuelSeconds;
+                _elapsed -= _tuning.RefuelSeconds;
                 Phase = FuelRescuePhase.Leaving;
             }
 
-            if (_elapsed >= LeaveSeconds)
+            if (_elapsed >= _tuning.LeaveSeconds)
             {
                 Phase = FuelRescuePhase.None;
                 _elapsed = 0f;

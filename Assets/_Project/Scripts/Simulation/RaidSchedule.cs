@@ -44,11 +44,10 @@ namespace Game.Simulation
     /// </summary>
     public sealed class RaidSchedule
     {
-        private const float EarliestStart = 0.1f;
-        private const float LatestStart = 0.45f;
-
         private const uint MassSeedMask = 0xA5C31E97u;
 
+        private readonly float _earliestStart;
+        private readonly float _latestStart;
         private XorShift32 _rng;
         private XorShift32 _massRng;
         private float _startsAt;
@@ -57,8 +56,12 @@ namespace Game.Simulation
         private bool _firstFromTop;
 
         /// <param name="seed">Rastgele sayı tohumu.</param>
-        public RaidSchedule(uint seed)
+        /// <param name="earliestStart">Baskın yolun en erken bu oranında başlar (0..1).</param>
+        /// <param name="latestStart">Baskın yolun en geç bu oranında başlar (0..1).</param>
+        public RaidSchedule(uint seed, float earliestStart = 0.1f, float latestStart = 0.45f)
         {
+            _earliestStart = earliestStart;
+            _latestStart = Math.Max(earliestStart, latestStart);
             _rng = new XorShift32(seed);
             _massRng = new XorShift32(seed ^ MassSeedMask);
         }
@@ -73,7 +76,7 @@ namespace Game.Simulation
         public void BeginLeg(bool shortcut, in RaidSettings settings)
         {
             IsPending = _rng.NextFloat01() < (shortcut ? settings.ShortcutChance : settings.SafeChance);
-            _startsAt = _rng.NextRange(EarliestStart, LatestStart);
+            _startsAt = _rng.NextRange(_earliestStart, _latestStart);
             IsMassRaid = false;
         }
 

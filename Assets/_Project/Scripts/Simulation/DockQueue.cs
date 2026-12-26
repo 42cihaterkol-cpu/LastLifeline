@@ -56,14 +56,8 @@ namespace Game.Simulation
             WaiterIndex = -1;
         }
 
-        /// <summary>Rolün bekleme süresi katsayısı: sağlıkçı en az, kolonist en çok bekler. O(1).</summary>
-        public static float PatienceFactor(PassengerRole role) => role switch
-        {
-            PassengerRole.Medic => 0.75f,
-            PassengerRole.Scientist => 1.25f,
-            PassengerRole.Colonist => 1.5f,
-            _ => 1f,
-        };
+        /// <summary>Rolün varsayılan katsayısı: sağlıkçı en az, kolonist en çok bekler. Oyunda asset'teki sayı geçerlidir. O(1).</summary>
+        public static float PatienceFactor(PassengerRole role) => PassengerPatience.Default.FactorOf(role);
 
         internal bool AdvancePatience(float deltaTime)
         {

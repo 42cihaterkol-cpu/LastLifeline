@@ -218,19 +218,22 @@ namespace Game.Runtime
                 card.Name = KindLabel(definition.Kind);
                 card.Price = status == StationServiceStatus.ChainFull ? price + " kr  (tren dolu)" : price + " kr";
                 card.Capacity = CapacityText(
-                    definition.Kind, definition.CargoCapacity, definition.FuelCapacity, definition.MaxSpeedBonus);
+                    definition.Kind, definition.CargoCapacity, definition.FuelCapacity, definition.MaxSpeedBonus,
+                    definition.Turret.Ammo);
                 card.Description = DescriptionText(definition.Kind);
                 card.CanBuy = status == StationServiceStatus.Success;
             }
         }
 
         /// <summary>Vagonun ne kadar taşıdığı veya ne kazandırdığı.</summary>
-        public static string CapacityText(ModuleKind kind, int cargoCapacity, float fuelCapacity, float speedBonus) => kind switch
+        public static string CapacityText(
+            ModuleKind kind, int cargoCapacity, float fuelCapacity, float speedBonus,
+            int turretAmmo = ShipModuleState.TurretAmmoCapacity) => kind switch
         {
             ModuleKind.BioCargo => "Kapasite: " + cargoCapacity + " birim",
             ModuleKind.Passenger => "Kapasite: " + cargoCapacity + " yolcu",
             ModuleKind.Freight => "Kapasite: " + cargoCapacity + " birim",
-            ModuleKind.Turret => "Kapasite: " + ShipModuleState.TurretAmmoCapacity + " mermi",
+            ModuleKind.Turret => "Kapasite: " + turretAmmo + " mermi",
             ModuleKind.FuelCryo => "Kapasite: " + Mathf.RoundToInt(fuelCapacity) + " yakıt",
             ModuleKind.Thruster => "Hız bonusu: +" + Mathf.RoundToInt(speedBonus),
             _ => string.Empty,

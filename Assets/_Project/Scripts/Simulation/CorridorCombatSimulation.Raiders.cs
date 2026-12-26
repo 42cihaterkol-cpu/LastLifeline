@@ -54,6 +54,9 @@ namespace Game.Simulation
         /// <summary>Aynı vagona bu kadar isabet gelince vagon arkasındakilerle kopar.</summary>
         public int HitsToDetach;
 
+        /// <summary>Geminin ivmesi, süzülmesi ve çekilmesi.</summary>
+        public RaiderFlight Flight;
+
         /// <summary>Varsayılan baskın ayarları. O(1).</summary>
         public static RaiderSettings Default => new RaiderSettings
         {
@@ -72,6 +75,7 @@ namespace Game.Simulation
             HeavySizeScale = 1.25f,
             HunterSizeScale = 0.85f,
             HitsToDetach = ShipChain.DefaultRaiderHitLimit,
+            Flight = RaiderFlight.Default,
         };
     }
 
@@ -100,12 +104,6 @@ namespace Game.Simulation
     /// </summary>
     public sealed partial class CorridorCombatSimulation
     {
-        private const float RaiderAcceleration = 14f;
-        private const float RaiderPatrolSeconds = 16f;
-        private const float RaiderLostDistance = 5f;
-        private const float RaiderFirstShotDelay = 0.5f;
-        private const float RaiderWithdrawTimeout = 6f;
-
         private RaiderSettings _raiderSettings = RaiderSettings.Default;
         private float _lastHullX;
         private bool _hasLastHullX;
@@ -131,7 +129,8 @@ namespace Game.Simulation
         {
             if (settings.TurretHitsToKill < 1 || settings.HitPauseSeconds < 0f || settings.LaneGap < 0f || settings.ShotDamage < 0f || settings.FireInterval <= 0f
                 || settings.DurationSeconds <= 0f || settings.HeavySizeScale <= 0f || settings.HunterSizeScale <= 0f
-                || settings.HitsToDetach < 1)
+                || settings.HitsToDetach < 1 || !(settings.Flight.PatrolSeconds > 0f && settings.Flight.WithdrawSeconds > 0f
+                    && settings.Flight.Acceleration > 0f))
             {
                 throw new ArgumentOutOfRangeException(nameof(settings), "Korsan ayarları geçersiz.");
             }
@@ -203,7 +202,7 @@ namespace Game.Simulation
 
                 // İkinci sıradaki gemi trenin öbür ucuna doğru süzülür; aynı yandakiyle üst üste binmez
                 raider.Lane = lane;
-                raider.PatrolTime = lane * RaiderPatrolSeconds * 0.5f;
+                raider.PatrolTime = lane * _raiderSettings.Flight.PatrolSeconds * 0.5f;
                 break;
             }
 
@@ -285,12 +284,12 @@ namespace Game.Simulation
             }
         }
 
-        private static void BeginWithdraw(ref SideThreatState raider)
+        private void BeginWithdraw(ref SideThreatState raider)
         {
             if (raider.Stage != RaiderStage.Withdraw)
             {
                 raider.Stage = RaiderStage.Withdraw;
-                raider.StageTimer = RaiderWithdrawTimeout;
+                raider.StageTimer = _raiderSettings.Flight.WithdrawSeconds;
             }
         }
 
@@ -338,7 +337,8 @@ namespace Game.Simulation
             raider.StageTimer -= deltaTime;
             raider.HitPause = MathF.Max(0f, raider.HitPause - deltaTime);
 
-            if (raider.Stage != RaiderStage.Withdraw && (raider.StageTimer <= 0f || raider.Position.X < minX - RaiderLostDistance))
+            ref readonly RaiderFlight flight = ref _raiderSettings.Flight;
+            if (raider.Stage != RaiderStage.Withdraw && (raider.StageTimer <= 0f || raider.Position.X < minX - flight.LostDistance))
             {
                 BeginWithdraw(ref raider);
             }
@@ -350,8 +350,8 @@ namespace Game.Simulation
 
             if (raider.Stage == RaiderStage.Withdraw)
             {
-                desiredX = _trainVelocityX * 0.6f;
-                desiredZ = sideSign * approach * 1.3f;
+                desiredX = _trainVelocityX * flight.WithdrawForwardScale;
+                desiredZ = sideSign * approach * flight.WithdrawSideScale;
                 float edge = raider.Side == ThreatSide.Top ? _topSpawnDistance : _bottomSpawnDistance;
                 if (raider.StageTimer <= 0f || MathF.Abs(raider.Position.Z - hull.Z) >= edge)
                 {
@@ -363,7 +363,7 @@ namespace Game.Simulation
             {
                 // Trenin boyunca yavaşça ileri geri süzülür; böylece taretlerin menziline de girer
                 raider.PatrolTime += deltaTime;
-                float along = 0.5f + (0.5f * MathF.Sin(raider.PatrolTime * (2f * MathF.PI / RaiderPatrolSeconds)));
+                float along = 0.5f + (0.5f * MathF.Sin(raider.PatrolTime * (2f * MathF.PI / flight.PatrolSeconds)));
                 float targetX = minX + ((maxX - minX) * along);
                 desiredX = _trainVelocityX + Clamp((targetX - raider.Position.X) * 1.5f, approach);
 
@@ -372,11 +372,11 @@ namespace Game.Simulation
                 if (raider.Stage == RaiderStage.Approach && MathF.Abs(gapZ) < 0.5f)
                 {
                     raider.Stage = RaiderStage.Escort;
-                    raider.FireCooldown = RaiderFirstShotDelay;
+                    raider.FireCooldown = flight.FirstShotDelay;
                 }
             }
 
-            float maxDelta = RaiderAcceleration * deltaTime;
+            float maxDelta = flight.Acceleration * deltaTime;
             float velocityX = raider.Velocity.X + Clamp(desiredX - raider.Velocity.X, maxDelta);
             float velocityZ = raider.Velocity.Z + Clamp(desiredZ - raider.Velocity.Z, maxDelta);
             raider.Velocity = new FlightVector2(Clamp(velocityX, maxSpeed), velocityZ);
@@ -424,7 +424,8 @@ namespace Game.Simulation
             int moduleId = target.Value.ModuleId;
             FlightVector2 targetPosition = target.Value.Position;
             FlightVector2 forward = target.Value.Forward;
-            var drift = new FlightVector2(-forward.X * 1.5f, -forward.Z * 1.5f);
+            float driftSpeed = _raiderSettings.Flight.CutDrift;
+            var drift = new FlightVector2(-forward.X * driftSpeed, -forward.Z * driftSpeed);
             ModuleDamageResult result = chain.ApplyDamage(target, _raiderSettings.ShotDamage, drift);
             bool cut = !result.Destroyed && chain.RegisterRaiderHit(target, _raiderSettings.HitsToDetach, drift);
             RaiderFired?.Invoke(new RaiderShotEvent(raider.ThreatId, moduleId, raider.Position, targetPosition, result.Detached || cut));

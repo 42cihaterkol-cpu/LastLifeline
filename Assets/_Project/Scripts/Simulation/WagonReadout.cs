@@ -68,7 +68,7 @@ namespace Game.Simulation
 
             if (state.Kind == ModuleKind.Turret && state.IsOperational)
             {
-                return new WagonReadout(WagonInfo.Ammo, state.AmmoLeft, state.AmmoLeft / (float)ShipModuleState.TurretAmmoCapacity);
+                return new WagonReadout(WagonInfo.Ammo, state.AmmoLeft, state.AmmoLeft / (float)state.AmmoCapacity);
             }
 
             if (state.HasDecayTimer && state.HasPayload)

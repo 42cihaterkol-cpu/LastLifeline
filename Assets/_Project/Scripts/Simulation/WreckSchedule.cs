@@ -8,6 +8,8 @@ namespace Game.Simulation
     /// </summary>
     public sealed class WreckSchedule
     {
+        // Bu iki sayı yalnızca varsayılandır; oyunda asset'ten gelen WreckTuning geçerlidir
+
         /// <summary>Enkaz trenin bu kadar önünde, ekran dışında belirir (m).</summary>
         public const float SpawnAhead = 40f;
 
@@ -17,12 +19,30 @@ namespace Game.Simulation
         private const float FrameSlack = 5f;
         private const int NoModule = -1; // 0 kokpitindir
 
+        private readonly WreckTuning _tuning;
         private XorShift32 _rng;
         private float _position;
         private bool _spawned;
 
+        /// <summary>Varsayılan değerlerle kurar. O(1).</summary>
         public WreckSchedule(uint seed)
+            : this(seed, WreckTuning.Default)
         {
+        }
+
+        /// <param name="seed">Rastgele sayı tohumu.</param>
+        /// <param name="tuning">Asset'ten gelen mesafeler ve içerik olasılıkları.</param>
+        /// <exception cref="ArgumentOutOfRangeException">Mesafe veya yüzde negatifse ya da yüzdeler 100'ü aşıyorsa.</exception>
+        public WreckSchedule(uint seed, in WreckTuning tuning)
+        {
+            if (!(tuning.SpawnAhead >= 0f && tuning.StationMargin >= 0f) || tuning.IntactBioPercent < 0 || tuning.SpoiledBioPercent < 0
+                || tuning.PassengersPercent < 0 || tuning.SparePartsPercent < 0
+                || tuning.IntactBioPercent + tuning.SpoiledBioPercent + tuning.PassengersPercent + tuning.SparePartsPercent > 100)
+            {
+                throw new ArgumentOutOfRangeException(nameof(tuning), "Enkaz ayarları geçersiz.");
+            }
+
+            _tuning = tuning;
             _rng = new XorShift32(seed);
         }
 
@@ -41,18 +61,20 @@ namespace Game.Simulation
         {
             _spawned = false;
             ModuleId = NoModule;
-            HasWreck = _rng.NextFloat01() < chance && legLength >= 2f * StationMargin;
+            HasWreck = _rng.NextFloat01() < chance && legLength >= 2f * _tuning.StationMargin;
             if (!HasWreck)
             {
                 return;
             }
 
-            _position = _rng.NextRange(StationMargin, legLength - StationMargin);
+            _position = _rng.NextRange(_tuning.StationMargin, legLength - _tuning.StationMargin);
             float roll = _rng.NextFloat01();
-            Outcome = roll < 0.25f ? DerelictRevealOutcome.IntactBioCargo
-                : roll < 0.45f ? DerelictRevealOutcome.SpoiledBioCargo
-                : roll < 0.65f ? DerelictRevealOutcome.SurvivingPassengers
-                : roll < 0.85f ? DerelictRevealOutcome.SparePartsFreight
+            int spoiled = _tuning.IntactBioPercent + _tuning.SpoiledBioPercent;
+            int passengers = spoiled + _tuning.PassengersPercent;
+            Outcome = roll < _tuning.IntactBioPercent / 100f ? DerelictRevealOutcome.IntactBioCargo
+                : roll < spoiled / 100f ? DerelictRevealOutcome.SpoiledBioCargo
+                : roll < passengers / 100f ? DerelictRevealOutcome.SurvivingPassengers
+                : roll < (passengers + _tuning.SparePartsPercent) / 100f ? DerelictRevealOutcome.SparePartsFreight
                 : DerelictRevealOutcome.None;
         }
 
@@ -61,7 +83,7 @@ namespace Game.Simulation
         public bool TrySpawn(float progress, out float ahead)
         {
             ahead = _position - progress;
-            if (!HasWreck || _spawned || ahead > SpawnAhead)
+            if (!HasWreck || _spawned || ahead > _tuning.SpawnAhead)
             {
                 return false;
             }
@@ -77,7 +99,7 @@ namespace Game.Simulation
         /// <param name="wreckPresent">Enkaz geri yüklenen kayıtta bağlı veya boşta duruyorsa <c>true</c>.</param>
         public void Rewind(float progress, bool wreckPresent)
         {
-            _spawned = wreckPresent || progress > _position - SpawnAhead + FrameSlack;
+            _spawned = wreckPresent || progress > _position - _tuning.SpawnAhead + FrameSlack;
         }
 
         /// <summary>İçeriğin geldiği vagon türü; boş enkaz yük vagonudur.</summary>
