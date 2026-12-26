@@ -2,8 +2,21 @@ using System;
 
 namespace Game.Simulation
 {
+    /// <summary>Oyuncunun görevleri; hepsi bitince oyun kazanılır. Katman: <c>Game.Simulation</c>.</summary>
+    public enum Mission
+    {
+        /// <summary>Kilitli istasyonlara ilk kez varmak.</summary>
+        OpenStations = 0,
+
+        /// <summary>Farklı istasyonlara yük teslim etmek.</summary>
+        ServeStations = 1,
+
+        /// <summary>Teslimatlardan kredi kazanmak.</summary>
+        EarnCredits = 2,
+    }
+
     /// <summary>
-    /// Oyunun kazanma hedefi: yeterli sayıda farklı istasyona teslimat ve teslimatlardan yeterli kazanç.
+    /// Oyunun görevleri ve kazanma hedefi: açılan kilitli istasyonlar, teslimat yapılan farklı istasyonlar ve teslimat kazancı.
     /// Katman: <c>Game.Simulation</c> (saf C#).
     /// <para>
     /// Yalnızca hedef istasyonda ücreti ödenen yük teslimat sayılır; yarı yolda bırakılan yük sayılmaz.
@@ -15,11 +28,17 @@ namespace Game.Simulation
         /// <summary>Verilebilecek en büyük istasyon kimliği.</summary>
         public const int MaxStationId = 63;
 
+        /// <summary><see cref="Mission"/> değerlerinin sayısı.</summary>
+        public const int MissionCount = 3;
+
         private ulong _visited;
 
         /// <summary>Hedefi kurar. O(1).</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Sayılardan biri pozitif değilse veya istasyon sayısı çok büyükse.</exception>
-        public VictoryRules(int requiredStations, int requiredEarnings)
+        /// <param name="requiredStations">Teslimat yapılması gereken farklı istasyon sayısı.</param>
+        /// <param name="requiredEarnings">Teslimatlardan kazanılması gereken kredi.</param>
+        /// <param name="requiredOpenings">Açılması gereken kilitli istasyon sayısı; 0 ise bu görev baştan bitmiştir.</param>
+        /// <exception cref="ArgumentOutOfRangeException">Sayılardan biri aralık dışındaysa.</exception>
+        public VictoryRules(int requiredStations, int requiredEarnings, int requiredOpenings = 0)
         {
             if (requiredStations <= 0 || requiredStations > MaxStationId)
             {
@@ -32,13 +51,25 @@ namespace Game.Simulation
                 throw new ArgumentOutOfRangeException(nameof(requiredEarnings), requiredEarnings, "Kazanç hedefi pozitif olmalıdır.");
             }
 
+            if (requiredOpenings < 0 || requiredOpenings > MaxStationId)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(requiredOpenings), requiredOpenings, "Açılacak istasyon sayısı 0 ile 63 arasında olmalıdır.");
+            }
+
+            RequiredOpenings = requiredOpenings;
             RequiredStations = requiredStations;
             RequiredEarnings = requiredEarnings;
         }
 
+        public int RequiredOpenings { get; }
+
         public int RequiredStations { get; }
 
         public int RequiredEarnings { get; }
+
+        /// <summary>İlk kez varılıp açılan kilitli istasyon sayısı.</summary>
+        public int StationsOpened { get; private set; }
 
         /// <summary>En az bir teslimat yapılan farklı istasyon sayısı.</summary>
         public int StationsServed { get; private set; }
@@ -46,8 +77,36 @@ namespace Game.Simulation
         /// <summary>Teslimatlardan kazanılan toplam kredi.</summary>
         public int Earnings { get; private set; }
 
-        /// <summary>İki hedef de dolduysa <c>true</c>.</summary>
-        public bool IsComplete => StationsServed >= RequiredStations && Earnings >= RequiredEarnings;
+        /// <summary>Görevlerin hepsi bittiyse <c>true</c>.</summary>
+        public bool IsComplete => IsDone(Mission.OpenStations) && IsDone(Mission.ServeStations) && IsDone(Mission.EarnCredits);
+
+        /// <summary>Görevin şu anki değeri; hedefi aşabilir. O(1), 0 GC.</summary>
+        public int ProgressOf(Mission mission) => mission switch
+        {
+            Mission.OpenStations => StationsOpened,
+            Mission.ServeStations => StationsServed,
+            _ => Earnings,
+        };
+
+        /// <summary>Görevin hedefi. O(1), 0 GC.</summary>
+        public int TargetOf(Mission mission) => mission switch
+        {
+            Mission.OpenStations => RequiredOpenings,
+            Mission.ServeStations => RequiredStations,
+            _ => RequiredEarnings,
+        };
+
+        /// <summary>Görev bitti mi. O(1), 0 GC.</summary>
+        public bool IsDone(Mission mission) => ProgressOf(mission) >= TargetOf(mission);
+
+        /// <summary>Kilitli bir istasyonun ilk varışta açıldığını işler; her istasyon için bir kez çağrılır. O(1), 0 GC.</summary>
+        /// <returns>Yalnızca son görevi bitiren açılışta <c>true</c>.</returns>
+        public bool RecordOpening()
+        {
+            bool wasComplete = IsComplete;
+            StationsOpened++;
+            return !wasComplete && IsComplete;
+        }
 
         /// <summary>Teslimatı işler. Ücretsiz (0 kr) teslimat hedefe sayılmaz. O(1), 0 GC.</summary>
         /// <returns>Yalnızca hedefi dolduran teslimatta <c>true</c>; sonraki teslimatlarda yine <c>false</c>.</returns>

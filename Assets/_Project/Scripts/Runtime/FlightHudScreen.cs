@@ -45,7 +45,7 @@ namespace Game.Runtime
     }
 
     /// <summary>
-    /// Uçuş ekranı: kredi paneli, vagon çubuğu, uyarı ve olay şeritleri, hız ve tuş paneli, sefer bilgisi. Yalnızca çizer.
+    /// Uçuş ekranı: kredi paneli, vagon çubuğu, uyarı ve olay şeritleri, alt paneller (tuşlar, hız ve kit, görevler), sefer bilgisi. Yalnızca çizer.
     /// Katman: <c>Game.Runtime</c>. Çizim O(n), yazılar değişmedikçe 0 GC.
     /// </summary>
     public sealed class FlightHudScreen
@@ -54,8 +54,8 @@ namespace Game.Runtime
         public const float CreditPanelWidth = 240f;
 
         private const float CreditPanelBottom = 112f;
-        private const float KeyPanelWidth = 330f;
-        private const float KeyPanelHeight = 190f;
+        private const float DockPanelWidth = 330f;
+        private const float DockPanelHeight = 190f;
         private static readonly Color CreditWhite = new Color(0.9f, 0.92f, 0.95f, 1f);
         private static readonly Color CreditCyan = new Color(0.35f, 0.85f, 0.95f, 1f);
         private static readonly Color LossOrange = new Color(0.95f, 0.55f, 0.3f, 1f);
@@ -72,6 +72,7 @@ namespace Game.Runtime
         private readonly WreckPanel _wreckPanel;
         private readonly AlertBanners _alerts;
         private readonly TelegraphBanner _telegraph;
+        private readonly MissionPanel _missions;
         private readonly string _rewindText;
         private readonly GUIContent _rainOnShortcut = new GUIContent("! ASTEROİT YAĞMURU (KESTİRME) !");
         private readonly GUIContent _rainOnSafeLine = new GUIContent("! ASTEROİT YAĞMURU (GÜVENLİ) !");
@@ -82,15 +83,17 @@ namespace Game.Runtime
         private GUIStyle _creditTitleStyle;
         private GUIStyle _creditValueStyle;
         private GUIStyle _incomeStyle;
+        private GUIStyle _footerStyle;
 
-        public FlightHudScreen(HudTexts texts, WagonBar wagonBar, AlertBanners alerts, TelegraphBanner telegraph, int rewindPrice,
-            int maxWagons)
+        public FlightHudScreen(HudTexts texts, WagonBar wagonBar, AlertBanners alerts, TelegraphBanner telegraph, MissionPanel missions,
+            int rewindPrice, int maxWagons)
         {
             _wreckPanel = new WreckPanel(maxWagons);
             _texts = texts;
             _wagonBar = wagonBar;
             _alerts = alerts;
             _telegraph = telegraph;
+            _missions = missions;
             _rewindText = "Basılı tut: 10 sn geri sar (" + rewindPrice + " kr)";
         }
 
@@ -110,6 +113,9 @@ namespace Game.Runtime
             _creditValueStyle = new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold };
             _incomeStyle = new GUIStyle(GUI.skin.label) { fontSize = 19, fontStyle = FontStyle.Bold };
 
+            _footerStyle = new GUIStyle(_keyStyle) { fontSize = 14, wordWrap = true, alignment = TextAnchor.LowerCenter };
+            _missions.SetStyles(_titleStyle, _keyStyle);
+
             var banner = new GUIStyle(_keyStyle) { fontSize = 15, fontStyle = FontStyle.Bold };
             _telegraph.SetStyles(banner, new GUIStyle(banner) { alignment = TextAnchor.MiddleRight }, _smallStyle);
             _alerts.SetStyles(_smallStyle, banner);
@@ -123,7 +129,7 @@ namespace Game.Runtime
         /// <returns>Oyuncu enkazı çekmek istediyse <c>true</c>.</returns>
         public bool Draw(in FlightHudState state)
         {
-            float scale = Mathf.Max(1f, Screen.height / 900f);
+            float scale = FlightHudLayout.ScaleFor(Screen.height);
             Matrix4x4 oldMatrix = GUI.matrix;
             int oldBox = GUI.skin.box.fontSize;
             int oldLabel = GUI.skin.label.fontSize;
@@ -145,6 +151,7 @@ namespace Game.Runtime
         private bool DrawContent(in FlightHudState state, float screenWidth, float screenHeight)
         {
             DrawCreditPanel(in state, screenWidth);
+            var layout = new FlightHudLayout(screenWidth, screenHeight);
 
             // İstasyon paneli ve harita açıkken tren, tuşlar ve şeritler gizlenir
             bool showFlight = state.Screen != GameScreen.StarMapEditor && state.Screen != GameScreen.Station;
@@ -158,7 +165,16 @@ namespace Game.Runtime
                     alertBottom = _alerts.Draw(state.Alerts, screenWidth, trainBottom);
                 }
 
-                DrawKeyPanel(in state, screenHeight);
+                if (state.IsDocked)
+                {
+                    DrawDockPanel(in state, screenHeight);
+                }
+                else
+                {
+                    DrawKeyPanel(layout.Keys, state.IsRewindReady);
+                    DrawSpeedPanel(layout.Center, in state);
+                    _missions.Draw(layout.Missions);
+                }
             }
 
             float bannerY = Mathf.Max(trainBottom, CreditPanelBottom) + 8f;
@@ -202,7 +218,14 @@ namespace Game.Runtime
 
             if (state.Screen != GameScreen.StarMapEditor && !string.IsNullOrEmpty(state.Footer))
             {
-                GUI.Label(new Rect(356f, screenHeight - 30f, screenWidth - 366f, 24f), state.Footer);
+                if (state.IsDocked)
+                {
+                    GUI.Label(new Rect(356f, screenHeight - 30f, screenWidth - 366f, 24f), state.Footer);
+                }
+                else
+                {
+                    Text(layout.Footer, state.Footer, _footerStyle, OffWhite);
+                }
             }
 
             return salvage;
@@ -247,43 +270,63 @@ namespace Game.Runtime
             GUI.color = Color.white;
         }
 
-        /// <summary>Sol alttaki durum ve tuş paneli; T menüsündeki kart ve satır görünümü.</summary>
-        private void DrawKeyPanel(in FlightHudState state, float screenHeight)
+        /// <summary>İstasyondayken sol alttaki durum ve tuş paneli; T menüsündeki kart ve satır görünümü.</summary>
+        private void DrawDockPanel(in FlightHudState state, float screenHeight)
         {
-            var panel = new Rect(10f, screenHeight - KeyPanelHeight - 8f, KeyPanelWidth, KeyPanelHeight);
+            var panel = new Rect(10f, screenHeight - DockPanelHeight - 8f, DockPanelWidth, DockPanelHeight);
             Panel(panel);
             float x = panel.x + 18f;
             float w = panel.width - 28f;
-
-            ShipChain chain = state.Chain;
-            Text(new Rect(x, panel.y + 7f, 140f, 22f), state.IsDocked ? "İSTASYONDA" : "SEFERDE", _titleStyle, Turquoise);
+            Text(new Rect(x, panel.y + 7f, 140f, 22f), "İSTASYONDA", _titleStyle, Turquoise);
 
             // Yan şeritteki enkaz bizden kopan bir vagon değildir
+            ShipChain chain = state.Chain;
             int detached = chain != null ? chain.TotalDetachedModuleCount - (chain.FreeWreck != null ? 1 : 0) : 0;
             if (detached > 0)
             {
                 Text(new Rect(x + w - 110f, panel.y + 7f, 110f, 22f), _texts.Detached(detached), _keyStyle, Warning);
             }
 
-            float cardW = (w - 6f) * 0.5f;
-            float cardY = panel.y + 33f;
-            DrawStatCard(new Rect(x, cardY, cardW, 42f), "HIZ", _texts.Speed(Mathf.Abs(state.Speed)), OffWhite);
-            int kits = chain != null ? chain.RepairKits : 0;
-            DrawStatCard(new Rect(x + cardW + 6f, cardY, cardW, 42f), "KİT", _texts.Kits(kits), kits > 0 ? OffWhite : Muted);
+            DrawStatCards(new Rect(x, panel.y + 33f, w, 42f), in state);
+            DrawKeys(x, panel.y + 84f, w, state.IsRewindReady);
+        }
 
+        /// <summary>Seferde sol alttaki tuş listesi.</summary>
+        private void DrawKeyPanel(Rect panel, bool isRewindReady)
+        {
+            Panel(panel);
+            DrawKeys(panel.x + 18f, panel.y + 11f, panel.width - 28f, isRewindReady);
+        }
+
+        /// <summary>Seferde orta alttaki hız ve tamir kiti.</summary>
+        private void DrawSpeedPanel(Rect panel, in FlightHudState state)
+        {
+            Panel(panel);
+            DrawStatCards(new Rect(panel.x + 14f, panel.y + 8f, panel.width - 22f, 42f), in state);
+        }
+
+        private void DrawStatCards(Rect row, in FlightHudState state)
+        {
+            float cardW = (row.width - 6f) * 0.5f;
+            int kits = state.Chain != null ? state.Chain.RepairKits : 0;
+            DrawStatCard(new Rect(row.x, row.y, cardW, row.height), "HIZ", _texts.Speed(Mathf.Abs(state.Speed)), OffWhite);
+            DrawStatCard(new Rect(row.x + cardW + 6f, row.y, cardW, row.height), "KİT", _texts.Kits(kits), kits > 0 ? OffWhite : Muted);
+        }
+
+        private void DrawKeys(float x, float y, float width, bool isRewindReady)
+        {
             for (int i = 0; i < KeyNames.Length; i++)
             {
-                float keyX = x + ((i % 2) * 150f);
-                float keyY = panel.y + 84f + ((i / 2) * 20f);
+                float keyX = x + ((i % 2) * width * 0.5f);
+                float keyY = y + ((i / 2) * 20f);
                 Text(new Rect(keyX, keyY, 48f, 20f), KeyNames[i], _keyStyle, Turquoise);
-                Text(new Rect(keyX + 49f, keyY, 103f, 20f), KeyActions[i], _keyStyle, OffWhite);
+                Text(new Rect(keyX + 49f, keyY, (width * 0.5f) - 49f, 20f), KeyActions[i], _keyStyle, OffWhite);
             }
 
-            bool ready = state.IsRewindReady;
-            float rewindY = panel.y + 164f;
-            Text(new Rect(x, rewindY, 48f, 20f), "Z", _keyStyle, ready ? Turquoise : Muted);
-            Text(new Rect(x + 49f, rewindY, w - 49f, 20f),
-                ready ? _rewindText : "Geri sarma kullanıldı", _keyStyle, ready ? OffWhite : Muted);
+            float rewindY = y + 80f;
+            Text(new Rect(x, rewindY, 48f, 20f), "Z", _keyStyle, isRewindReady ? Turquoise : Muted);
+            Text(new Rect(x + 49f, rewindY, width - 49f, 20f),
+                isRewindReady ? _rewindText : "Geri sarma kullanıldı", _keyStyle, isRewindReady ? OffWhite : Muted);
         }
 
         private void DrawStatCard(Rect rect, string title, string value, Color valueColor)

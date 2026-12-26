@@ -8,7 +8,7 @@ namespace Game.Runtime
     /// </summary>
     public sealed class PauseScreen
     {
-        private const float Height = 418f;
+        private const float Height = 482f;
 
         private readonly MenuWindow _window;
 
@@ -34,12 +34,17 @@ namespace Game.Runtime
                 action = MenuAction.OpenMap;
             }
 
-            if (_window.Button(content, 232f, AudioLabel(muted), true, Slate))
+            if (_window.Button(content, 232f, "Liderlik Tablosu", true, Slate))
+            {
+                action = MenuAction.OpenLeaderboard;
+            }
+
+            if (_window.Button(content, 296f, AudioLabel(muted), true, Slate))
             {
                 action = MenuAction.ToggleAudio;
             }
 
-            if (_window.Button(content, 296f, "Çıkış", true, Slate))
+            if (_window.Button(content, 360f, "Çıkış", true, Slate))
             {
                 action = MenuAction.Quit;
             }

@@ -12,7 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 24537f5adcfcbf64ebffccfe7b5edd6b, type: 3}
   m_Name: DefaultShipFlightConfig
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.ShipFlightConfig
-  mainThrust: 18
+  mainThrust: 10
   reverseThrust: 10
   turnSpeedDegrees: 160
   maxSpeed: 20

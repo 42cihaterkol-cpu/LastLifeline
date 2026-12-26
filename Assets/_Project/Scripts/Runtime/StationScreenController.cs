@@ -270,7 +270,7 @@ namespace Game.Runtime
                 if (IsDockMenuVisible())
                 {
                     EnsureStyles();
-                    HandleDockAction(_dockMenu.Draw(hudController.GoalText));
+                    HandleDockAction(_dockMenu.Draw());
                 }
 
                 DrawRailOnRouteScreen();
@@ -314,7 +314,6 @@ namespace Game.Runtime
             float contentW = w - 48f;
 
             Text(new Rect(x, y, contentW, 40f), StationRail.Title(_activeTab), _titleStyle, Turquoise);
-            Text(new Rect(x + contentW - 360f, y + 8f, 360f, 24f), hudController.GoalText, _smallStyle, Turquoise);
             string storm = hudController.StormText;
             if (storm != null)
             {
@@ -561,9 +560,6 @@ namespace Game.Runtime
                 case DockAction.ToggleRoute:
                     hudController.ToggleStarMapScreen();
                     break;
-                case DockAction.OpenLeaderboard:
-                    hudController.OpenLeaderboard();
-                    break;
             }
         }
 
@@ -632,7 +628,7 @@ namespace Game.Runtime
             _cardNoteStyle = new GUIStyle(_textStyle) { fontSize = 16 };
             var smallCentered = new GUIStyle(_smallStyle) { alignment = TextAnchor.MiddleCenter };
             _buttonStyle = new GUIStyle(_textStyle) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            _dockMenu.SetStyles(titleCentered, smallCentered, _buttonStyle);
+            _dockMenu.SetStyles(titleCentered, _buttonStyle);
             _rail.SetStyles(_buttonStyle);
             _marketPanel.SetStyles(_textStyle, _smallStyle, smallCentered, _cardNoteStyle, _buttonStyle);
             _wagonPanel.SetStyles(_textStyle, _smallStyle, _cardNoteStyle, _buttonStyle);

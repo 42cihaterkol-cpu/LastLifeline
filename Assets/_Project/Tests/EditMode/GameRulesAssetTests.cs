@@ -24,11 +24,12 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void Goal_IsSixStationsAndFiveThousandCredits()
+        public void Goal_IsThreeOpenings_SixStations_AndTenThousandCredits()
         {
             GameRulesDefinition rules = Load();
             Assert.That(rules.GoalStations, Is.EqualTo(6));
-            Assert.That(rules.GoalEarnings, Is.EqualTo(5000));
+            Assert.That(rules.GoalEarnings, Is.EqualTo(10000));
+            Assert.That(rules.GoalOpenedStations, Is.EqualTo(3));
         }
 
         [Test]

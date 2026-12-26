@@ -15,11 +15,13 @@ namespace Game.Runtime
         [SerializeField, Range(ReputationModel.MinReputation, ReputationModel.MaxReputation)] private float startingReputation = 100f;
         [SerializeField, Min(0)] private int startingCredits = 500;
 
-        [Header("Kazanma Hedefi")]
+        [Header("Görevler (üçü de bitince zafer)")]
         [Tooltip("En az bir teslimat yapılması gereken farklı istasyon sayısı.")]
         [SerializeField, Range(1, StationContracts.StationCount)] private int goalStations = StationContracts.StationCount;
         [Tooltip("Teslimatlardan kazanılması gereken toplam kredi.")]
-        [SerializeField, Min(1)] private int goalEarnings = 5000;
+        [SerializeField, Min(1)] private int goalEarnings = 10000;
+        [Tooltip("Hattı alınıp ilk kez varılması gereken kilitli istasyon sayısı.")]
+        [SerializeField, Range(0, StationContracts.StationCount)] private int goalOpenedStations = 3;
 
         [Header("Harita")]
         [Tooltip("Haritadaki 1 birimin sefer mesafesi. İstasyon konumları Data/Stations asset'lerindedir.")]
@@ -88,6 +90,7 @@ namespace Game.Runtime
         public int StartingCredits => startingCredits;
         public int GoalStations => goalStations;
         public int GoalEarnings => goalEarnings;
+        public int GoalOpenedStations => goalOpenedStations;
         public float UnitsPerMapUnit => unitsPerMapUnit;
         public float ShortcutHazard => shortcutHazard;
         public TankerPricing TankerPricing => tankerPricing;

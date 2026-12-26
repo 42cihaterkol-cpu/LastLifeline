@@ -15,12 +15,10 @@ namespace Game.Runtime
 
         /// <summary>Rota haritasını açar veya kapatır.</summary>
         ToggleRoute,
-        OpenLeaderboard,
     }
 
     /// <summary>
-    /// İstasyonda hiçbir menü açık değilken alt ortada duran PAZAR, ROTA, VAGON ve LİDERLİK düğmeleri ile hedef yazısı.
-    /// Yalnızca çizer ve basılan düğmeyi bildirir. Katman: <c>Game.Runtime</c>.
+    /// İstasyonda hiçbir menü açık değilken alt ortada duran PAZAR, ROTA ve VAGON düğmeleri. Yalnızca çizer ve basılan düğmeyi bildirir. Katman: <c>Game.Runtime</c>.
     /// <para>Çizim O(1), 0 GC; daire dokusu ilk çizimde bir kez üretilir ve <see cref="Release"/> ile silinir.</para>
     /// </summary>
     public sealed class DockMenuScreen
@@ -28,11 +26,9 @@ namespace Game.Runtime
         private const string LabelMarket = "PAZAR";
         private const string LabelRoute = "ROTA";
         private const string LabelWagons = "VAGON ve\nGELİŞTİRME";
-        private const string LabelScores = "LİDERLİK\nTABLOSU";
         private const float RouteSize = 150f;
         private const float SideWidth = 210f;
         private const float SideHeight = 84f;
-        private const float ScoreWidth = 150f;
         private const float Gap = 18f;
         private const float BottomMargin = 56f;
         private const float ReferenceHeight = 1080f;
@@ -41,19 +37,16 @@ namespace Game.Runtime
 
         private Texture2D _circleTexture;
         private GUIStyle _routeStyle;
-        private GUIStyle _goalStyle;
         private GUIStyle _buttonStyle;
 
         /// <summary>Yazı stillerini verir; ilk çizimden önce bir kez çağrılır.</summary>
-        public void SetStyles(GUIStyle route, GUIStyle goal, GUIStyle button)
+        public void SetStyles(GUIStyle route, GUIStyle button)
         {
             _routeStyle = route;
-            _goalStyle = goal;
             _buttonStyle = button;
         }
 
-        /// <param name="goalText">Kazanma hedefinin hazır yazısı.</param>
-        public DockAction Draw(string goalText)
+        public DockAction Draw()
         {
             EnsureCircleTexture();
 
@@ -76,15 +69,6 @@ namespace Game.Runtime
             {
                 action = DockAction.OpenWagons;
             }
-
-            if (BorderButton(new Rect(centerX + sideOffset + SideWidth + Gap, sideY, ScoreWidth, SideHeight), LabelScores, Navy, _buttonStyle))
-            {
-                action = DockAction.OpenLeaderboard;
-            }
-
-            var goalRect = new Rect(centerX - 170f, centerY - (RouteSize * 0.5f) - 46f, 340f, 32f);
-            Fill(goalRect, Navy);
-            Text(goalRect, goalText, _goalStyle, Turquoise);
 
             if (RoundButton(new Vector2(centerX, centerY), RouteSize, LabelRoute))
             {

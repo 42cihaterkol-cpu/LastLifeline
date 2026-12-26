@@ -15,7 +15,8 @@ MonoBehaviour:
   startingReputation: 100
   startingCredits: 500
   goalStations: 6
-  goalEarnings: 5000
+  goalEarnings: 10000
+  goalOpenedStations: 3
   unitsPerMapUnit: 22
   shortcutHazard: 2.3
   tankerPricing:

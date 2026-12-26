@@ -612,6 +612,9 @@ namespace Game.Runtime
             float planeY = shipController != null ? shipController.FlightPlaneY : 0f;
             int focusedId = _combat.FocusedThreatId;
 
+            // Uyarı yazıları alttaki panellerin arkasında kalmasın
+            float lowestY = FlightHudLayout.TopInPixels(Screen.width, Screen.height) - 30f;
+
             for (int i = 0; i < _combat.MaxThreats; i++)
             {
                 ref readonly SideThreatState t = ref _combat.GetThreatSlot(i);
@@ -620,7 +623,7 @@ namespace Game.Runtime
                     continue;
                 }
 
-                // Alt kenar uyarıları dar görüş mesafesi nedeniyle SpawnDelay sırasında da alt sınırda net gösterilir
+                // Alt kenar uyarıları dar görüş mesafesi nedeniyle SpawnDelay sırasında da alt panellerin üstünde net gösterilir
                 if (t.IsPendingSpawnDelay && t.Side != ThreatSide.Bottom)
                 {
                     continue;
@@ -634,8 +637,8 @@ namespace Game.Runtime
 
                 float guiX = Mathf.Clamp(screenPos.x - 45f, 10f, Screen.width - 110f);
                 float guiY = t.Phase == ThreatPhase.Warning && t.Side == ThreatSide.Bottom
-                    ? Screen.height - 62f
-                    : Mathf.Clamp(Screen.height - screenPos.y - 24f, 106f, Screen.height - 62f);
+                    ? lowestY
+                    : Mathf.Clamp(Screen.height - screenPos.y - 24f, 106f, lowestY);
 
                 if (t.Raider != RaiderType.None)
                 {

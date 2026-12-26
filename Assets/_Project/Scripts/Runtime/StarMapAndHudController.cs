@@ -77,7 +77,7 @@ namespace Game.Runtime
         private VictoryScreen _victoryScreen;
         private LeaderboardScreen _leaderboardScreen;
         private VictoryRules _victory;
-        private string _goalText = string.Empty;
+        private MissionPanel _missions;
         private float _lastCorridorDistance;
         private string _voyageText = string.Empty;
         // [hedef istasyon][kalan metre]; Awake içinde haritadaki en uzun hatta göre kurulur
@@ -145,9 +145,6 @@ namespace Game.Runtime
         }
         public bool IsGameOver => _isGameOver;
 
-        /// <summary>Kazanma hedefinin ilerlemesi; yalnızca teslimatta yenilenen hazır yazı. O(1), 0 GC.</summary>
-        public string GoalText => _goalText;
-
         /// <summary>Mekik iki istasyon arasındaysa <c>true</c>. O(1).</summary>
         public bool IsVoyageActive => _voyage.IsActive;
 
@@ -201,8 +198,6 @@ namespace Game.Runtime
             CreateWorldEvents();
             AlertTuning alerts = rules.Alerts;
             _systemAlerts = new SystemAlerts(in alerts);
-            _flightHud = new FlightHudScreen(_hudTexts, new WagonBar(_hudTexts, LoadSilhouettes(), Turret.Ammo),
-                new AlertBanners(WagonTexts.BuildKindLabels(), in alerts), _telegraphBanner, Economy.RewindPrice, rules.Wagons.MaxWagons);
             _routePlan = new RoutePlan(_starMap, startNodeId: StartStation, initialCapacity: 32, isDocked: true);
             _voyage = new Voyage(_routePlan);
             _history = new RouteEditHistory(initialCapacity: 64);
@@ -213,8 +208,10 @@ namespace Game.Runtime
 
             _reputationModel = new ReputationModel(rules.StartingReputation);
             _wallet = new CreditWallet(rules.StartingCredits);
-            _victory = new VictoryRules(rules.GoalStations, rules.GoalEarnings);
-            RefreshGoalText();
+            _victory = new VictoryRules(rules.GoalStations, rules.GoalEarnings, rules.GoalOpenedStations);
+            _missions = new MissionPanel(_victory);
+            _flightHud = new FlightHudScreen(_hudTexts, new WagonBar(_hudTexts, LoadSilhouettes(), Turret.Ammo),
+                new AlertBanners(WagonTexts.BuildKindLabels(), in alerts), _telegraphBanner, _missions, Economy.RewindPrice, rules.Wagons.MaxWagons);
             _wrecks = new WreckSchedule((uint)System.Environment.TickCount * 0x85EBCA6Bu, rules.Wreck);
             _camera = Camera.main;
             _rescues = new RescueShips(rules, _menuWindow, _wallet, shipController, chainController, defenseController);
@@ -501,7 +498,7 @@ namespace Game.Runtime
 
         private void LateUpdate()
         {
-            ApplyPause(IsPauseMenuOpen() || IsRescueOfferOpen());
+            ApplyPause(IsPauseMenuOpen() || IsRescueOfferOpen() || (IsLeaderboardOpen() && !_isGameOver));
             UpdateRouteMap();
         }
 
@@ -811,7 +808,7 @@ namespace Game.Runtime
             _voyageText = HudTexts.Pick(_voyageTexts[_voyage.DestinationNodeId], Mathf.CeilToInt(_voyage.Remaining));
         }
 
-        /// <summary>İstasyona yanaşır: enkazları açar, buraya gelen yükü teslim eder. Varışta ve geri dönüşte aynıdır. O(n).</summary>
+        /// <summary>İstasyona yanaşır: enkazları açar, buraya gelen yükü teslim eder, görevleri işler; hepsi bittiyse zafer ekranını bir kez açar. Varışta ve geri dönüşte aynıdır. O(n).</summary>
         /// <param name="station">Yanaşılan istasyon.</param>
         /// <param name="opened">İstasyon bu varışla ilk kez mi açıldı.</param>
         private void DockAt(int station, bool opened)
@@ -820,6 +817,7 @@ namespace Game.Runtime
             SetStationPresence(true);
             int inspected = RevealWrecks();
             _statusNotice = (opened ? _openedTexts : _arrivalTexts)[station, Mathf.Clamp(inspected, 0, ShipChain.MaxChainLength)];
+            bool won = opened && _victory.RecordOpening();
             if (chainController != null && chainController.Chain != null)
             {
                 int pay = TripEconomy.Deliver(
@@ -830,8 +828,15 @@ namespace Game.Runtime
                     _deliveryNotice = _statusNotice;
                     _deliveryNoticePay = pay;
                     Telegraph(SignalPriority.Trade, TelegraphKind.Delivery, pay, station);
-                    RecordDelivery(station, pay);
+                    won |= _victory.RecordDelivery(station, pay);
                 }
+            }
+
+            _missions.Refresh(_victory);
+            if (won)
+            {
+                _victoryScreen.SetEarnings(_victory.Earnings);
+                _screenStack.Push(GameScreen.Victory);
             }
         }
 
@@ -1491,32 +1496,14 @@ namespace Game.Runtime
 
         private bool IsVictoryOpen() => _screenStack.TryPeek(out GameScreen top) && top == GameScreen.Victory;
 
-        /// <summary>Teslimatı kazanma hedefine işler; hedef o an dolduysa zafer ekranını bir kez açar. O(1).</summary>
-        private void RecordDelivery(int stationId, int pay)
-        {
-            bool won = _victory.RecordDelivery(stationId, pay);
-            RefreshGoalText();
-            if (won)
-            {
-                _victoryScreen.SetEarnings(_victory.Earnings);
-                _screenStack.Push(GameScreen.Victory);
-            }
-        }
-
-        private void RefreshGoalText()
-        {
-            _goalText = "İstasyon " + _victory.StationsServed + "/" + _victory.RequiredStations
-                + " · " + _victory.Earnings + "/" + _victory.RequiredEarnings + " kr";
-        }
-
         private bool IsLeaderboardOpen() => _screenStack.TryPeek(out GameScreen top) && top == GameScreen.Leaderboard;
 
         /// <summary>
-        /// Liderlik tablosunu oyuncunun şu anki kazancıyla açar. Ortalama O(n log n); çizim 0 GC.
+        /// Liderlik tablosunu oyuncunun şu anki kazancıyla açık menünün üstüne açar; kapanınca o menüye dönülür. Ortalama O(n log n); çizim 0 GC.
         /// </summary>
         public void OpenLeaderboard()
         {
-            if ((!_routePlan.IsDocked && !_isGameOver) || IsLeaderboardOpen())
+            if (IsLeaderboardOpen())
             {
                 return;
             }
