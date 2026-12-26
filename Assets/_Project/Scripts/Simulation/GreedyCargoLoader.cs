@@ -89,8 +89,12 @@ namespace Game.Simulation
         /// Verilirse yolcular oranına göre değil peron sırasıyla biner; baştaki grup sığmıyorsa arkadakiler de bekler.
         /// Biyo ve ağır yük etkilenmez.
         /// </param>
+        /// <param name="tracks">
+        /// Verilirse açık olmayan istasyona giden teklifler atlanır; böyle bir yolcu grubu peronda baştaysa arkadakiler bekler.
+        /// </param>
         public GreedyLoadResult AutoLoad(
-            ShipChain chain, MarketBoard board, CargoOffer[] loadedOffersOut = null, DockQueue platform = null)
+            ShipChain chain, MarketBoard board, CargoOffer[] loadedOffersOut = null, DockQueue platform = null,
+            TrackNetwork tracks = null)
         {
             if (chain == null)
             {
@@ -116,7 +120,7 @@ namespace Game.Simulation
             }
 
             board.CopyOffersTo(_workOffers);
-            return ExecuteGreedyLoad(chain, offerCount, loadedOffersOut, board, platform);
+            return ExecuteGreedyLoad(chain, offerCount, loadedOffersOut, board, platform, tracks);
         }
 
         /// <summary>
@@ -156,11 +160,12 @@ namespace Game.Simulation
             }
 
             Array.Copy(offers, 0, _workOffers, 0, offerCount);
-            return ExecuteGreedyLoad(chain, offerCount, loadedOffersOut, board: null, platform: null);
+            return ExecuteGreedyLoad(chain, offerCount, loadedOffersOut, board: null, platform: null, tracks: null);
         }
 
         private GreedyLoadResult ExecuteGreedyLoad(
-            ShipChain chain, int offerCount, CargoOffer[] loadedOffersOut, MarketBoard board, DockQueue platform)
+            ShipChain chain, int offerCount, CargoOffer[] loadedOffersOut, MarketBoard board, DockQueue platform,
+            TrackNetwork tracks)
         {
             if (offerCount > 1)
             {
@@ -183,7 +188,7 @@ namespace Game.Simulation
                 }
 
                 CargoOffer offer = _workOffers[i];
-                if (!IsAtFront(in offer, platform))
+                if (!IsAtFront(in offer, platform) || (tracks != null && !tracks.IsOpen(offer.DestinationNodeId)))
                 {
                     continue;
                 }

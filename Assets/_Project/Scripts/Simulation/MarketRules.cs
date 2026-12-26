@@ -70,6 +70,28 @@ namespace Game.Simulation
             return fullValue > 0f ? reputation.CalculateReward(current) / fullValue : 0f;
         }
 
+        /// <summary>
+        /// Şu an alınabilecek ama açık olmayan bir istasyona giden teklif var mı; otomatik yükleme bunları atlar.
+        /// O(t × n), 0 GC.
+        /// </summary>
+        /// <param name="chain">Tren.</param>
+        /// <param name="board">Pazardaki teklifler.</param>
+        /// <param name="platform">Yolcu peronu; yoksa sıra beklenmez.</param>
+        /// <param name="tracks">Kilitli istasyonlar; <c>null</c> ise hepsi açıktır.</param>
+        public static bool HasLockedCargo(ShipChain chain, MarketBoard board, DockQueue platform, TrackNetwork tracks)
+        {
+            for (int i = 0; tracks != null && i < board.Count; i++)
+            {
+                CargoOffer offer = board[i];
+                if (!tracks.IsOpen(offer.DestinationNodeId) && CheckFit(chain, null, in offer, platform) == CargoFit.Ok)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>Haritadaki istasyonun adı; yoksa boş yazı. O(1).</summary>
         public static string GetStationName(StarMap map, int nodeId)
             => map.TryGetNode(nodeId, out StarNode node) ? node.Name : string.Empty;

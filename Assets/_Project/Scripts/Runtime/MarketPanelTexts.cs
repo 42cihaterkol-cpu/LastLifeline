@@ -12,6 +12,9 @@ namespace Game.Runtime
         public string Name;
         public string Reward;
         public string Target;
+
+        /// <summary>Hedef henüz açılmadı; panel adın altına not düşer.</summary>
+        public bool IsTargetLocked;
         public string Mass;
         public string Ratio;
         public string Crisis;
@@ -65,6 +68,7 @@ namespace Game.Runtime
         private readonly string[] _stripNumbers = new string[ShipChain.MaxChainLength];
         private readonly string[] _stripLoads = new string[ShipChain.MaxChainLength];
         private readonly EconomyRules _economy;
+        private readonly TrackNetwork _tracks;
         private readonly string _vegaHint;
         private readonly string _heliosHint;
         private readonly string _hint;
@@ -78,9 +82,10 @@ namespace Game.Runtime
         /// <param name="platform">Yolcu peronu; yoksa <c>null</c>.</param>
         /// <param name="silhouettes">Adı bilinmeyen yükün ikonu için vagon siluetleri.</param>
         /// <param name="economy">Tamir kiti fiyatı ve ödeme oranları.</param>
+        /// <param name="tracks">Kilitli istasyonlar; <c>null</c> ise hepsi açıktır.</param>
         public MarketPanelTexts(
             StationMarket market, OfferLabels labels, CargoManifest<CargoLabel> cargo, int maxCargo, WagonPanelTexts wagons,
-            DockQueue platform, Texture2D[] silhouettes, EconomyRules economy = null)
+            DockQueue platform, Texture2D[] silhouettes, EconomyRules economy = null, TrackNetwork tracks = null)
         {
             _market = market;
             _labels = labels;
@@ -89,6 +94,7 @@ namespace Game.Runtime
             _platform = platform;
             _silhouettes = silhouettes;
             _economy = economy ?? EconomyRules.Default;
+            _tracks = tracks;
             string wrongStation = "%" + _economy.WrongStationPercent + ".";
             _vegaHint = "Yük almak bedava. Vega yolcuları +%25 öder; hedef dışı istasyon " + wrongStation;
             _heliosHint = "Yük almak bedava. Helios biyo yükü +%25 öder; hedef dışı istasyon " + wrongStation;
@@ -209,7 +215,7 @@ namespace Game.Runtime
 
             float rate = MarketRules.GetRewardRate(in state, reputation, out float restValue, _economy);
             ItemTarget = state.CargoDestinationId == 0 ? "her istasyon"
-                : MarketRules.GetStationName(map, state.CargoDestinationId);
+                : TargetName(map, state.CargoDestinationId, _tracks);
 
             int restUnits = state.CurrentLoad;
             for (int i = 0; i < _cargo.Count; i++)
@@ -268,6 +274,7 @@ namespace Game.Runtime
                     Name = _labels.NameOf(in offer),
                     Reward = Mathf.RoundToInt(offer.Value) + " kr",
                     Target = MarketRules.GetStationName(map, offer.DestinationNodeId),
+                    IsTargetLocked = _tracks != null && !_tracks.IsOpen(offer.DestinationNodeId),
                     Mass = offer.Mass.ToString("F1"),
                     Ratio = offer.ValuePerMass.ToString("F0"),
                     Crisis = offer.OfferId == StationMarket.VipOfferId ? string.Empty : CrisisLabel(offer.CrisisTag),
@@ -277,6 +284,13 @@ namespace Game.Runtime
                     BuyLabel = wagon != null && fit == CargoFit.NoWagon ? "Arızalı" : FitLabel(fit),
                 };
             }
+        }
+
+        /// <summary>Hedef istasyonun adı; istasyon henüz açılmadıysa yanında "kilitli" yazar.</summary>
+        public static string TargetName(StarMap map, int nodeId, TrackNetwork tracks)
+        {
+            string station = MarketRules.GetStationName(map, nodeId);
+            return tracks == null || tracks.IsOpen(nodeId) ? station : station + " (kilitli)";
         }
 
         /// <summary>Al düğmesinin yazısı; alınamıyorsa nedeni.</summary>

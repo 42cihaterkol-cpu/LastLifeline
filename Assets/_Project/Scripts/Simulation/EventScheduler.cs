@@ -283,6 +283,7 @@ namespace Game.Simulation
         private readonly int[] _lineTo;
         private readonly int _lineCount;
         private readonly int[] _stations;
+        private readonly TrackNetwork _tracks;
         private XorShift32 _rng;
 
         private int _playerStationId;
@@ -303,7 +304,14 @@ namespace Game.Simulation
         /// <summary>VIP'nin süresi dolup gidince tetiklenir; trene binerse tetiklenmez.</summary>
         public event Action VipLeft;
 
-        public WorldEvents(StarMap map, in WorldEventSettings settings, uint seed)
+        /// <param name="map">Fırtına hatlarının ve VIP hedeflerinin okunduğu harita.</param>
+        /// <param name="settings">Süreler.</param>
+        /// <param name="seed">Rastgele sayı tohumu.</param>
+        /// <param name="tracks">
+        /// Verilirse fırtına ve VIP yalnızca açık istasyonları seçer; diğerleri için rastgele sayı çekilmez.
+        /// </param>
+        /// <exception cref="ArgumentNullException"><paramref name="map"/> null ise.</exception>
+        public WorldEvents(StarMap map, in WorldEventSettings settings, uint seed, TrackNetwork tracks = null)
         {
             if (map == null)
             {
@@ -311,6 +319,7 @@ namespace Game.Simulation
             }
 
             _settings = settings;
+            _tracks = tracks;
             _rng = new XorShift32(seed);
             _stations = new int[map.NodeCount];
             for (int i = 0; i < _stations.Length; i++)
@@ -486,12 +495,19 @@ namespace Game.Simulation
 
         private void ArriveVip()
         {
+            // Keşif seferinde varılacak istasyon henüz açık değildir; VIP bir sonraki sefere kalır
+            if (!IsOpen(_playerStationId))
+            {
+                _scheduler.Schedule(VipArriveEvent, NextGap(_settings.VipGapMin, _settings.VipGapMax));
+                return;
+            }
+
             int target = 0;
             int choices = 0;
             for (int i = 0; i < _stations.Length; i++)
             {
                 // Tek geçişte eşit olasılıklı seçim
-                if (_stations[i] != _playerStationId && _rng.NextFloat01() * ++choices < 1f)
+                if (_stations[i] != _playerStationId && IsOpen(_stations[i]) && _rng.NextFloat01() * ++choices < 1f)
                 {
                     target = _stations[i];
                 }
@@ -499,6 +515,11 @@ namespace Game.Simulation
 
             if (target == 0)
             {
+                if (_tracks != null)
+                {
+                    _scheduler.Schedule(VipArriveEvent, NextGap(_settings.VipGapMin, _settings.VipGapMax));
+                }
+
                 return;
             }
 
@@ -511,6 +532,8 @@ namespace Game.Simulation
             VipArrived?.Invoke();
         }
 
+        private bool IsOpen(int nodeId) => _tracks == null || _tracks.IsOpen(nodeId);
+
         private int PickStormLine()
         {
             int picked = -1;
@@ -519,7 +542,7 @@ namespace Game.Simulation
             {
                 bool busy = (_lineFrom[i] == _busyFrom && _lineTo[i] == _busyTo)
                     || (_lineFrom[i] == _busyTo && _lineTo[i] == _busyFrom);
-                if (!busy && _rng.NextFloat01() * ++choices < 1f)
+                if (!busy && IsOpen(_lineFrom[i]) && IsOpen(_lineTo[i]) && _rng.NextFloat01() * ++choices < 1f)
                 {
                     picked = i;
                 }

@@ -14,6 +14,7 @@ namespace Game.Runtime
         private readonly StationMarket _market;
         private readonly OfferLabels _labels;
         private readonly DockQueue _platform;
+        private readonly TrackNetwork _tracks;
         private readonly GreedyCargoLoader _loader = new GreedyCargoLoader(StationMarket.MaxOffers);
         private readonly CargoOffer[] _loadedOffers = new CargoOffer[StationMarket.MaxOffers];
         private readonly CargoLabel[] _loadedLabels = new CargoLabel[StationMarket.MaxOffers];
@@ -22,25 +23,33 @@ namespace Game.Runtime
         /// <param name="labels">Tekliflerin adı ve ikonu.</param>
         /// <param name="cargo">Vagonlardaki yük kalemlerinin kaydı.</param>
         /// <param name="platform">Yolcu peronu; yoksa <c>null</c>.</param>
-        public MarketActions(StationMarket market, OfferLabels labels, CargoManifest<CargoLabel> cargo, DockQueue platform)
+        /// <param name="tracks">Kilitli istasyonlar; <c>null</c> ise hepsi açıktır.</param>
+        public MarketActions(
+            StationMarket market, OfferLabels labels, CargoManifest<CargoLabel> cargo, DockQueue platform, TrackNetwork tracks = null)
         {
             _market = market;
             _labels = labels;
             Cargo = cargo;
             _platform = platform;
+            _tracks = tracks;
         }
 
         /// <summary>Vagonlardaki yük kalemleri; ad ve ikon yalnızca ekranda göstermek için iliştirilir.</summary>
         public CargoManifest<CargoLabel> Cargo { get; }
 
-        /// <summary>Boş yerlere en kârlı teklifleri yükler. O(t log t + t × n), t = teklif, n = vagon.</summary>
+        /// <summary>Boş yerlere en kârlı teklifleri yükler; kilitli istasyona gidenleri oyuncuya bırakır. O(t log t + t × n), t = teklif, n = vagon.</summary>
         /// <param name="chain">Tren.</param>
         /// <param name="events">VIP alındıysa haber verilir.</param>
         public string AutoLoad(ShipChain chain, WorldEvents events)
         {
             Cargo.BeginLoading(chain);
-            GreedyLoadResult result = _loader.AutoLoad(chain, _market.Board, _loadedOffers, _platform);
+            GreedyLoadResult result = _loader.AutoLoad(chain, _market.Board, _loadedOffers, _platform, _tracks);
             Record(chain, Mathf.Min(result.LoadedOfferCount, _loadedOffers.Length), events);
+            if (result.LoadedOfferCount == 0 && MarketRules.HasLockedCargo(chain, _market.Board, _platform, _tracks))
+            {
+                return "Yalnız kilitli istasyonlara giden yük var. İstersen Al düğmesiyle kendin yükle.";
+            }
+
             return result.LoadedOfferCount > 0
                 ? "Otomatik yükleme: " + result.LoadedOfferCount + " teklif yüklendi (" + result.TotalLoadedUnits + " birim, "
                     + Mathf.RoundToInt(result.TotalLoadedValue) + " kr teslim ücreti)."
@@ -74,7 +83,7 @@ namespace Game.Runtime
             _loadedOffers[0] = offer;
             Record(chain, 1, events);
             return _labels.NameOf(in offer) + " yüklendi. Hedef: "
-                + MarketRules.GetStationName(map, offer.DestinationNodeId) + ".";
+                + MarketPanelTexts.TargetName(map, offer.DestinationNodeId, _tracks) + ".";
         }
 
         /// <summary>Yükü bulunulan istasyonda bırakır. O(n).</summary>

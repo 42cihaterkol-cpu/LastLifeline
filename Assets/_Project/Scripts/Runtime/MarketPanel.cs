@@ -41,8 +41,10 @@ namespace Game.Runtime
         private const string LabelNoOffersForWagon = "Bu istasyonda bu vagona uygun yük yok.";
         private const string LabelKit = "Tamir Kiti";
         private const string LabelKitTarget = "Envanter";
+        private const string LabelLocked = "kilitli";
         private const string LabelKitNote = "Özel • Durunca R: %100";
         private const int ColumnCount = 8;
+        private const int TargetColumn = 2;
         private const int CrisisColumn = 5;
         private const int RarityColumn = 6;
         private const float BuyColumnWidth = 0.10f;
@@ -319,12 +321,17 @@ namespace Game.Runtime
             {
                 float width = innerWidth * ColumnWidths[c];
                 float indent = IndentOf(c);
-                bool raised = ticket != null && c == CrisisColumn;
+                bool locked = offer.IsTargetLocked && c == TargetColumn;
+                bool raised = locked || (ticket != null && c == CrisisColumn);
                 Text(new Rect(x + indent, rowY + (raised ? -3f : 6f), width - indent - 2f, 36f), offer.Cell(c),
                     c == CrisisColumn || c == RarityColumn ? _smallStyle : _textStyle, isVip ? Turquoise : OffWhite);
                 if (c == CrisisColumn)
                 {
                     DrawWaitTime(x + indent, rowY, width - indent, ticket, isVip, events);
+                }
+                else if (locked)
+                {
+                    Text(new Rect(x + indent, rowY + 25f, width - indent - 2f, 20f), LabelLocked, _noteStyle, Muted);
                 }
 
                 x += width;
