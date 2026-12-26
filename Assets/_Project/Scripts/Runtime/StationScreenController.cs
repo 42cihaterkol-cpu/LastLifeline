@@ -83,8 +83,6 @@ namespace Game.Runtime
         [SerializeField] private CargoDefinition[] cargoCatalog;
         [Tooltip("İş listeleri bu asset'lerden okunur (Data/Stations).")]
         [SerializeField] private StationDefinition[] stations;
-        [Tooltip("VIP yolcu, Diplomatik Heyet ücretinin bu kadar katını öder.")]
-        [SerializeField, Min(1f)] private float vipRewardFactor = 1.5f;
 
         private readonly DLNode<ShipModuleState>[] _wagonNodes = new DLNode<ShipModuleState>[ShipChain.MaxChainLength];
         private readonly string[] _wagonNames = new string[ShipChain.MaxChainLength];
@@ -364,7 +362,8 @@ namespace Game.Runtime
             }
 
             if (_market.SyncVip(
-                events.IsVipWaiting, events.VipStationId, events.VipDestinationId, VipName, vipRewardFactor, in _vipCargo))
+                events.IsVipWaiting, events.VipStationId, events.VipDestinationId, VipName, hudController.Rules.VipRewardFactor,
+                in _vipCargo))
             {
                 _marketDirty = true;
             }

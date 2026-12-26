@@ -1,0 +1,68 @@
+using System.IO;
+using NUnit.Framework;
+using UnityEditor;
+using Game.Runtime;
+using Game.Simulation;
+using Is = NUnit.Framework.Is;
+
+namespace Game.Tests.EditMode
+{
+    /// <summary>
+    /// Katman: <c>Game.Tests.EditMode</c>. Oyun kuralları asset'i: ekran sınıflarından taşınan değerler aynı mı ve asset
+    /// sahneye bağlı mı.
+    /// </summary>
+    public class GameRulesAssetTests
+    {
+        private const string RulesPath = "Assets/_Project/Data/GameRules.asset";
+        private const string ScenePath = "Assets/_Project/Scenes/SectorFlight.unity";
+
+        private static GameRulesDefinition Load()
+        {
+            GameRulesDefinition rules = AssetDatabase.LoadAssetAtPath<GameRulesDefinition>(RulesPath);
+            Assert.That(rules != null, Is.True, RulesPath + " bulunamadı");
+            return rules;
+        }
+
+        [Test]
+        public void Goal_IsSixStationsAndFiveThousandCredits()
+        {
+            GameRulesDefinition rules = Load();
+            Assert.That(rules.GoalStations, Is.EqualTo(6));
+            Assert.That(rules.GoalEarnings, Is.EqualTo(5000));
+        }
+
+        [Test]
+        public void Asset_KeepsTheOldValues()
+        {
+            GameRulesDefinition rules = Load();
+            float[] actual =
+            {
+                rules.StartingReputation, rules.StartingCredits, rules.UnitsPerMapUnit, rules.ShortcutHazard,
+                rules.TankerPrice, rules.TankerFillRatio, rules.WreckChance(false), rules.WreckChance(true),
+                rules.StormRouteCostFactor, rules.VipRewardFactor,
+            };
+            float[] expected = { 100f, 1000f, 22f, 2.3f, 500f, 1f, 0.2f, 0.6f, 8f, 1.5f };
+            Assert.That(actual, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void StormAndVipTimes_KeepTheOldValues()
+        {
+            WorldEventSettings settings = Load().ToWorldEvents();
+            float[] storm =
+            {
+                settings.FirstStormDelay, settings.StormWarning, settings.StormDuration, settings.StormGapMin, settings.StormGapMax,
+            };
+            float[] vip = { settings.FirstVipDelay, settings.VipStay, settings.VipGapMin, settings.VipGapMax };
+            Assert.That(storm, Is.EqualTo(new[] { 60f, 20f, 75f, 60f, 120f }));
+            Assert.That(vip, Is.EqualTo(new[] { 30f, 90f, 60f, 120f }));
+        }
+
+        [Test]
+        public void Scene_ReferencesTheRules()
+        {
+            string scene = File.ReadAllText(ScenePath);
+            Assert.That(scene.Contains("rules: {fileID: 11400000, guid: " + AssetDatabase.AssetPathToGUID(RulesPath)), Is.True);
+        }
+    }
+}

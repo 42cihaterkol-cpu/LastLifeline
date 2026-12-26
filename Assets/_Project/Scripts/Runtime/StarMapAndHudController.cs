@@ -35,51 +35,9 @@ namespace Game.Runtime
         [SerializeField] private CorridorDefenseController defenseController;
         [Tooltip("Boşsa sahnede bulunur.")]
         [SerializeField] private RadioSignalFeed radioFeed;
-        [SerializeField] private float startingReputation = 100f;
-        [SerializeField, Min(0)] private int startingCredits = CreditWallet.DefaultStartingCredits;
+        [Tooltip("Hedef, tanker, enkaz, fırtına ve VIP ayarları (Data/GameRules).")]
+        [SerializeField] private GameRulesDefinition rules;
         [SerializeField] private bool showOverlay = true;
-
-        [Header("Kazanma Hedefi")]
-        [Tooltip("En az bir teslimat yapılması gereken farklı istasyon sayısı.")]
-        [SerializeField, Range(1, StationContracts.StationCount)] private int goalStations = StationContracts.StationCount;
-        [Tooltip("Teslimatlardan kazanılması gereken toplam kredi.")]
-        [SerializeField, Min(1)] private int goalEarnings = 5000;
-
-        [Header("Harita")]
-        [Tooltip("Haritadaki 1 birimin sefer mesafesi. İstasyon konumları Data/Stations asset'lerindedir.")]
-        [SerializeField, Min(1f)] private float unitsPerMapUnit = 22f;
-        [Tooltip("Rota önerisi kestirme hattı bu kadar kat uzun sayar.")]
-        [SerializeField, Min(1f)] private float shortcutHazard = 2.3f;
-
-        [Header("Acil Yakıt Tankeri")]
-        [Tooltip("Seferde yakıt bitince çağrılan tankerin ücreti (kr).")]
-        [SerializeField, Min(0)] private int tankerPrice = 500;
-        [Tooltip("Tankerin doldurduğu depo oranı; 1 = tam depo.")]
-        [SerializeField, Range(0.05f, 1f)] private float tankerFillRatio = 1f;
-
-        [Header("Enkaz Avcılığı")]
-        [Tooltip("Güvenli etapta yan şeritte enkaz çıkma olasılığı; 0 = hiç, 1 = her etap.")]
-        [SerializeField, Range(0f, 1f)] private float safeWreckChance = 0.2f;
-        [Tooltip("Kestirme etapta yan şeritte enkaz çıkma olasılığı; 0 = hiç, 1 = her etap.")]
-        [SerializeField, Range(0f, 1f)] private float shortcutWreckChance = 0.6f;
-
-        [Header("Güneş Fırtınası (sn)")]
-        [Tooltip("Oyun başından ilk fırtına uyarısına kadar.")]
-        [SerializeField, Min(0f)] private float firstStormDelay = 60f;
-        [Tooltip("Uyarı, fırtınadan bu kadar önce çıkar.")]
-        [SerializeField, Min(0f)] private float stormWarningSeconds = 20f;
-        [SerializeField, Min(1f)] private float stormDurationSeconds = 75f;
-        [SerializeField, Min(1f)] private float stormGapMin = 60f;
-        [SerializeField, Min(1f)] private float stormGapMax = 120f;
-        [Tooltip("Önerilen rota fırtınalı hattı bu kadar kat uzun sayar.")]
-        [SerializeField, Min(1f)] private float stormRouteCostFactor = 8f;
-
-        [Header("VIP Yolcu (sn)")]
-        [SerializeField, Min(0f)] private float firstVipDelay = 30f;
-        [Tooltip("VIP pazarda bu kadar bekler.")]
-        [SerializeField, Min(1f)] private float vipStaySeconds = 90f;
-        [SerializeField, Min(1f)] private float vipGapMin = 60f;
-        [SerializeField, Min(1f)] private float vipGapMax = 120f;
 
         private StarMap _starMap;
         private RoutePlan _routePlan;
@@ -246,6 +204,8 @@ namespace Game.Runtime
         private AudioFeedback _audio;
         private readonly StringBuilder _hudBuilder = new StringBuilder(320);
 
+        /// <summary>Oyunun asset'teki genel kuralları. O(1).</summary>
+        public GameRulesDefinition Rules => rules;
         public StarMap Map => _starMap;
         public RoutePlan Plan => _routePlan;
         public RouteEditHistory History => _history;
@@ -306,6 +266,11 @@ namespace Game.Runtime
 
         private void Awake()
         {
+            if (rules == null)
+            {
+                throw new System.InvalidOperationException("Oyun kuralları asset'i bağlı değil (Data/GameRules).");
+            }
+
             for (int i = 0; i < _wagonSilhouettes.Length; i++)
             {
                 _wagonSilhouettes[i] = Resources.Load<Texture2D>("Hud/Silhouette_" + ((ModuleKind)i).ToString());
@@ -327,7 +292,7 @@ namespace Game.Runtime
 
             // Aynı nesnedeki bileşen: istasyon ve fiyat asset'leri oradadır
             _stationScreen = GetComponent<StationScreenController>();
-            _starMap = StarMap.CreateRing(_stationScreen.BuildMapNodes(), unitsPerMapUnit, shortcutHazard);
+            _starMap = StarMap.CreateRing(_stationScreen.BuildMapNodes(), rules.UnitsPerMapUnit, rules.ShortcutHazard);
             BuildVoyageTexts();
             _planner = new RoutePlanner(_starMap);
             CreateWorldEvents();
@@ -335,22 +300,22 @@ namespace Game.Runtime
             _voyage = new Voyage(_routePlan);
             _history = new RouteEditHistory(initialCapacity: 64);
             _draft = new RouteDraft(_routePlan, _history);
-            _advisor = new RouteAdvisor(_routePlan, _draft, _history, _planner, stormRouteCostFactor);
+            _advisor = new RouteAdvisor(_routePlan, _draft, _history, _planner, rules.StormRouteCostFactor);
             _screenStack = new UIScreenStack<GameScreen>(8);
             _screenStack.Push(GameScreen.FlightHud);
 
-            _reputationModel = new ReputationModel(startingReputation);
-            _wallet = new CreditWallet(startingCredits);
-            _victory = new VictoryRules(goalStations, goalEarnings);
+            _reputationModel = new ReputationModel(rules.StartingReputation);
+            _wallet = new CreditWallet(rules.StartingCredits);
+            _victory = new VictoryRules(rules.GoalStations, rules.GoalEarnings);
             RefreshGoalText();
             _wrecks = new WreckSchedule((uint)System.Environment.TickCount * 0x85EBCA6Bu);
             _camera = Camera.main;
-            _rescue = new FuelRescue(tankerPrice, tankerFillRatio);
+            _rescue = new FuelRescue(rules.TankerPrice, rules.TankerFillRatio);
             _pauseScreen = new PauseScreen(_menuWindow);
             _gameOverScreen = new GameOverScreen(_menuWindow);
             _victoryScreen = new VictoryScreen(_menuWindow);
             _leaderboardScreen = new LeaderboardScreen(_menuWindow);
-            _fuelOfferScreen = new FuelOfferScreen(_menuWindow, tankerPrice);
+            _fuelOfferScreen = new FuelOfferScreen(_menuWindow, rules.TankerPrice);
             _tanker = new GameObject("FuelTanker").AddComponent<FuelTankerView>();
             _isGameOver = false;
             _wasDocked = true;
@@ -479,18 +444,7 @@ namespace Game.Runtime
 
         private void CreateWorldEvents()
         {
-            var settings = new WorldEventSettings
-            {
-                FirstStormDelay = firstStormDelay,
-                StormWarning = stormWarningSeconds,
-                StormDuration = stormDurationSeconds,
-                StormGapMin = stormGapMin,
-                StormGapMax = stormGapMax,
-                FirstVipDelay = firstVipDelay,
-                VipStay = vipStaySeconds,
-                VipGapMin = vipGapMin,
-                VipGapMax = vipGapMax,
-            };
+            WorldEventSettings settings = rules.ToWorldEvents();
             _worldEvents = new WorldEvents(_starMap, in settings, (uint)System.Environment.TickCount);
             const int count = RouteMapView.StationCount + 1;
             _stormWarningTexts = new string[count, count];
@@ -1065,7 +1019,7 @@ namespace Game.Runtime
                 defenseController.BeginLeg(firstLeg.Kind == RouteEdgeKind.Shortcut);
             }
 
-            _wrecks.BeginLeg(firstLeg.Kind == RouteEdgeKind.Shortcut ? shortcutWreckChance : safeWreckChance, firstLeg.Distance);
+            _wrecks.BeginLeg(rules.WreckChance(firstLeg.Kind == RouteEdgeKind.Shortcut), firstLeg.Distance);
             _wasDocked = false;
             _statusNotice = "Sefer başladı.";
         }

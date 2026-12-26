@@ -1,0 +1,89 @@
+using UnityEngine;
+using Game.Simulation;
+
+namespace Game.Runtime
+{
+    /// <summary>
+    /// Oyunun genel kuralları: başlangıç, kazanma hedefi, harita, yakıt tankeri, enkaz, fırtına ve VIP yolcu.
+    /// Katman: <c>Game.Runtime</c>. Çalışma zamanında yalnızca okunur; oyun durumu burada tutulmaz. O(1), 0 GC.
+    /// </summary>
+    [CreateAssetMenu(fileName = "GameRules", menuName = "Last Lifeline/Game Rules")]
+    public sealed class GameRulesDefinition : ScriptableObject
+    {
+        [Header("Başlangıç")]
+        [SerializeField, Range(ReputationModel.MinReputation, ReputationModel.MaxReputation)] private float startingReputation = 100f;
+        [SerializeField, Min(0)] private int startingCredits = CreditWallet.DefaultStartingCredits;
+
+        [Header("Kazanma Hedefi")]
+        [Tooltip("En az bir teslimat yapılması gereken farklı istasyon sayısı.")]
+        [SerializeField, Range(1, StationContracts.StationCount)] private int goalStations = StationContracts.StationCount;
+        [Tooltip("Teslimatlardan kazanılması gereken toplam kredi.")]
+        [SerializeField, Min(1)] private int goalEarnings = 5000;
+
+        [Header("Harita")]
+        [Tooltip("Haritadaki 1 birimin sefer mesafesi. İstasyon konumları Data/Stations asset'lerindedir.")]
+        [SerializeField, Min(1f)] private float unitsPerMapUnit = 22f;
+        [Tooltip("Rota önerisi kestirme hattı bu kadar kat uzun sayar.")]
+        [SerializeField, Min(1f)] private float shortcutHazard = 2.3f;
+
+        [Header("Acil Yakıt Tankeri")]
+        [Tooltip("Seferde yakıt bitince çağrılan tankerin ücreti (kr).")]
+        [SerializeField, Min(0)] private int tankerPrice = 500;
+        [Tooltip("Tankerin doldurduğu depo oranı; 1 = tam depo.")]
+        [SerializeField, Range(0.05f, 1f)] private float tankerFillRatio = 1f;
+
+        [Header("Enkaz Avcılığı")]
+        [Tooltip("Güvenli etapta yan şeritte enkaz çıkma olasılığı; 0 = hiç, 1 = her etap.")]
+        [SerializeField, Range(0f, 1f)] private float safeWreckChance = 0.2f;
+        [Tooltip("Kestirme etapta yan şeritte enkaz çıkma olasılığı; 0 = hiç, 1 = her etap.")]
+        [SerializeField, Range(0f, 1f)] private float shortcutWreckChance = 0.6f;
+
+        [Header("Güneş Fırtınası (sn)")]
+        [Tooltip("Oyun başından ilk fırtına uyarısına kadar.")]
+        [SerializeField, Min(0f)] private float firstStormDelay = 60f;
+        [Tooltip("Uyarı, fırtınadan bu kadar önce çıkar.")]
+        [SerializeField, Min(0f)] private float stormWarningSeconds = 20f;
+        [SerializeField, Min(1f)] private float stormDurationSeconds = 75f;
+        [SerializeField, Min(1f)] private float stormGapMin = 60f;
+        [SerializeField, Min(1f)] private float stormGapMax = 120f;
+        [Tooltip("Önerilen rota fırtınalı hattı bu kadar kat uzun sayar.")]
+        [SerializeField, Min(1f)] private float stormRouteCostFactor = 8f;
+
+        [Header("VIP Yolcu (sn)")]
+        [SerializeField, Min(0f)] private float firstVipDelay = 30f;
+        [Tooltip("VIP pazarda bu kadar bekler.")]
+        [SerializeField, Min(1f)] private float vipStaySeconds = 90f;
+        [SerializeField, Min(1f)] private float vipGapMin = 60f;
+        [SerializeField, Min(1f)] private float vipGapMax = 120f;
+        [Tooltip("VIP yolcu, Diplomatik Heyet ücretinin bu kadar katını öder.")]
+        [SerializeField, Min(1f)] private float vipRewardFactor = 1.5f;
+
+        public float StartingReputation => startingReputation;
+        public int StartingCredits => startingCredits;
+        public int GoalStations => goalStations;
+        public int GoalEarnings => goalEarnings;
+        public float UnitsPerMapUnit => unitsPerMapUnit;
+        public float ShortcutHazard => shortcutHazard;
+        public int TankerPrice => tankerPrice;
+        public float TankerFillRatio => tankerFillRatio;
+        public float StormRouteCostFactor => stormRouteCostFactor;
+        public float VipRewardFactor => vipRewardFactor;
+
+        /// <summary>Etapta enkaz çıkma olasılığı. O(1), 0 GC.</summary>
+        public float WreckChance(bool shortcut) => shortcut ? shortcutWreckChance : safeWreckChance;
+
+        /// <summary>Fırtına ve VIP sürelerini simülasyon ayarına çevirir. O(1), 0 GC.</summary>
+        public WorldEventSettings ToWorldEvents() => new WorldEventSettings
+        {
+            FirstStormDelay = firstStormDelay,
+            StormWarning = stormWarningSeconds,
+            StormDuration = stormDurationSeconds,
+            StormGapMin = stormGapMin,
+            StormGapMax = stormGapMax,
+            FirstVipDelay = firstVipDelay,
+            VipStay = vipStaySeconds,
+            VipGapMin = vipGapMin,
+            VipGapMax = vipGapMax,
+        };
+    }
+}

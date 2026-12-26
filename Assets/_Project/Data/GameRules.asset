@@ -1,0 +1,35 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7437e69383ac4253a26cbd7f9986d929, type: 3}
+  m_Name: GameRules
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.GameRulesDefinition
+  startingReputation: 100
+  startingCredits: 1000
+  goalStations: 6
+  goalEarnings: 5000
+  unitsPerMapUnit: 22
+  shortcutHazard: 2.3
+  tankerPrice: 500
+  tankerFillRatio: 1
+  safeWreckChance: 0.2
+  shortcutWreckChance: 0.6
+  firstStormDelay: 60
+  stormWarningSeconds: 20
+  stormDurationSeconds: 75
+  stormGapMin: 60
+  stormGapMax: 120
+  stormRouteCostFactor: 8
+  firstVipDelay: 30
+  vipStaySeconds: 90
+  vipGapMin: 60
+  vipGapMax: 120
+  vipRewardFactor: 1.5
