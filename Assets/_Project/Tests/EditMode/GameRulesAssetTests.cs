@@ -38,11 +38,21 @@ namespace Game.Tests.EditMode
             float[] actual =
             {
                 rules.StartingReputation, rules.StartingCredits, rules.UnitsPerMapUnit, rules.ShortcutHazard,
-                rules.TankerPrice, rules.TankerFillRatio, rules.WreckChance(false), rules.WreckChance(true),
+                rules.WreckChance(false), rules.WreckChance(true),
                 rules.StormRouteCostFactor, rules.VipRewardFactor,
             };
-            float[] expected = { 100f, 1000f, 22f, 2.3f, 250f, 1f, 0.2f, 0.6f, 8f, 1.5f };
+            float[] expected = { 100f, 1000f, 22f, 2.3f, 0.2f, 0.6f, 8f, 1.5f };
             Assert.That(actual, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void Tanker_SellsAPackAndAFullTank()
+        {
+            TankerPricing pricing = Load().TankerPricing;
+            Assert.That(pricing.PackPrice, Is.EqualTo(300));
+            Assert.That(pricing.PackFuel, Is.EqualTo(150f));
+            Assert.That(pricing.FillPricePerUnit, Is.EqualTo(2f));
+            Assert.That(pricing, Is.EqualTo(TankerPricing.Default));
         }
 
         [Test]

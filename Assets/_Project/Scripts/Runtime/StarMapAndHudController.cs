@@ -1470,7 +1470,7 @@ namespace Game.Runtime
                     _screenStack.Push(GameScreen.FuelRescue);
                     break;
                 case RescueEvent.FuelDone:
-                    _statusNotice = "Depo doldu, sefer devam ediyor.";
+                    _statusNotice = _rescues.FuelDoneText;
                     break;
                 case RescueEvent.HullDone:
                     _statusNotice = "Kokpit onarıldı, sefer devam ediyor.";
@@ -1479,9 +1479,9 @@ namespace Game.Runtime
         }
 
         /// <summary>Yardım gemisini çağırır; geri sarma, parası ödenmiş yardımın öncesine dönemez. O(n), 0 GC.</summary>
-        private void AcceptRescue()
+        private void AcceptRescue(TankerOption option)
         {
-            if (_rescues.TryAccept(out string notice))
+            if (_rescues.TryAccept(option, out string notice))
             {
                 _screenStack.TryPop(out _);
                 _timeCompass.ForgetRecords();
@@ -1549,7 +1549,10 @@ namespace Game.Runtime
                     QuitGame();
                     break;
                 case MenuAction.AcceptRescue:
-                    AcceptRescue();
+                    AcceptRescue(TankerOption.FullTank);
+                    break;
+                case MenuAction.AcceptFuelPack:
+                    AcceptRescue(TankerOption.EmergencyPack);
                     break;
                 case MenuAction.DeclineRescue:
                     TriggerGameOver(_rescues.Decline());

@@ -14,12 +14,22 @@ namespace Game.Simulation
         Approaching = 2,
         Refueling = 3,
 
-        /// <summary>Depo doldu; sefer sürerken tanker uzaklaşıyor.</summary>
+        /// <summary>Yakıt verildi; sefer sürerken tanker uzaklaşıyor.</summary>
         Leaving = 4,
     }
 
+    /// <summary>Tankerden alınabilecek yakıt. Katman: <c>Game.Simulation</c>.</summary>
+    public enum TankerOption
+    {
+        /// <summary>Eksik yakıtın tamamı; ücreti eksik yakıta göre değişir.</summary>
+        FullTank = 0,
+
+        /// <summary>Sabit ücretli, sabit miktarlı acil paket.</summary>
+        EmergencyPack = 1,
+    }
+
     /// <summary>
-    /// Seferde yakıt bitince çağrılan ücretli yakıt tankerinin kuralı: teklif, ödeme, yaklaşma, dolum ve ayrılma.
+    /// Seferde yakıt bitince çağrılan ücretli yakıt tankerinin kuralı: iki seçenekli teklif, ödeme, yaklaşma, dolum ve ayrılma.
     /// Geliş ve gidişi <see cref="RescueVisit"/> yürütür; burası ücreti ve yakıtı bilir.
     /// Katman: <c>Game.Simulation</c> (saf C#). Tüm işlemler O(1) zaman ve alan, 0 GC.
     /// </summary>
@@ -35,40 +45,33 @@ namespace Game.Simulation
         public const float ExitDistance = 55f;
 
         private readonly RescueVisit _visit;
+        private readonly TankerPricing _pricing;
+        private float _orderedFuel;
 
-        /// <summary>Varsayılan süre ve mesafelerle kurar. O(1).</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Ücret negatifse veya dolum oranı 0-1 dışındaysa.</exception>
-        public FuelRescue(int price, float fillRatio)
-            : this(price, fillRatio, TankerTuning.Default)
-        {
-        }
-
-        /// <param name="price">Tankerin ücreti (kr).</param>
-        /// <param name="fillRatio">Azami yakıtın doldurulan oranı (0..1].</param>
+        /// <param name="pricing">Asset'ten gelen ücretler ve paket miktarı.</param>
         /// <param name="tuning">Asset'ten gelen süreler ve mesafeler.</param>
-        /// <exception cref="ArgumentOutOfRangeException">Ücret negatifse, oran 0-1 dışındaysa veya süre/mesafe pozitif değilse.</exception>
-        public FuelRescue(int price, float fillRatio, in TankerTuning tuning)
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// Ücretlerden biri negatifse veya paket yakıtı, süre ya da mesafe pozitif değilse.
+        /// </exception>
+        public FuelRescue(in TankerPricing pricing, in TankerTuning tuning)
         {
-            if (price < 0)
+            if (pricing.PackPrice < 0 || !(pricing.FillPricePerUnit >= 0f))
             {
-                throw new ArgumentOutOfRangeException(nameof(price), price, "Tanker ücreti negatif olamaz.");
+                throw new ArgumentOutOfRangeException(nameof(pricing), "Tanker ücretleri negatif olamaz.");
             }
 
-            if (!(fillRatio > 0f && fillRatio <= 1f))
+            if (!(pricing.PackFuel > 0f))
             {
-                throw new ArgumentOutOfRangeException(nameof(fillRatio), fillRatio, "Dolum oranı 0 ile 1 arasında olmalıdır.");
+                throw new ArgumentOutOfRangeException(nameof(pricing), "Acil paketin yakıtı pozitif olmalıdır.");
             }
 
-            Price = price;
-            FillRatio = fillRatio;
+            _pricing = pricing;
             _visit = new RescueVisit(
                 tuning.ApproachSeconds, tuning.RefuelSeconds, tuning.LeaveSeconds, tuning.StartDistance, tuning.ExitDistance);
         }
 
-        public int Price { get; }
-
-        /// <summary>Azami yakıtın doldurulan oranı (0..1].</summary>
-        public float FillRatio { get; }
+        /// <summary>Teklif açıldığında depoda eksik olan yakıt; ücret ve miktar buna göre sabitlenir.</summary>
+        public float MissingFuel { get; private set; }
 
         /// <summary>Tankerin yakınlığı (0..1): yanımızdayken 1, kaybolduğu uzaklıkta 0. Motor sesi buna göre kısılır.</summary>
         public float Proximity => _visit.Proximity;
@@ -85,11 +88,52 @@ namespace Game.Simulation
         public float TankerOffset => _visit.Offset;
 
         /// <summary>Yakıt bittiyse ve süren bir tanker yoksa teklifi açar; yalnızca açtığı çağrıda <c>true</c> döner.</summary>
-        public bool TryOffer(bool isStranded) => _visit.TryOffer(isStranded);
+        /// <param name="isStranded">Tren seferde yakıtsız mı.</param>
+        /// <param name="missingFuel">Deponun dolması için gereken yakıt.</param>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="missingFuel"/> negatifse.</exception>
+        public bool TryOffer(bool isStranded, float missingFuel)
+        {
+            if (!(missingFuel >= 0f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(missingFuel), missingFuel, "Eksik yakıt negatif olamaz.");
+            }
 
-        /// <summary>Ücreti düşer ve tankeri yola çıkarır. Teklif açık değilse veya kredi yetmezse hiçbir şey değişmez.</summary>
+            if (!_visit.TryOffer(isStranded))
+            {
+                return false;
+            }
+
+            MissingFuel = missingFuel;
+            return true;
+        }
+
+        /// <summary>Seçenek bu teklifte sunuluyor mu: acil paket yalnızca eksik yakıt paketten fazlaysa görünür.</summary>
+        public bool IsOffered(TankerOption option)
+            => option == TankerOption.FullTank || MissingFuel > _pricing.PackFuel;
+
+        /// <summary>Seçenekle depoya girecek yakıt.</summary>
+        public float FuelOf(TankerOption option) => option == TankerOption.EmergencyPack ? _pricing.PackFuel : MissingFuel;
+
+        /// <summary>Seçeneğin ücreti (kr); depoyu doldurmanın küsuratı yukarı yuvarlanır.</summary>
+        public int PriceOf(TankerOption option)
+            => option == TankerOption.EmergencyPack ? _pricing.PackPrice : FillPrice(MissingFuel);
+
+        /// <summary>Verilen eksik yakıtı tamamlamanın ücreti (kr).</summary>
+        public int FillPrice(float missingFuel) => (int)MathF.Ceiling(missingFuel * _pricing.FillPricePerUnit);
+
+        /// <summary>Seçeneğin ücretini düşer ve tankeri yola çıkarır. Teklif açık değilse, seçenek sunulmuyorsa veya kredi
+        /// yetmezse hiçbir şey değişmez.</summary>
         /// <exception cref="ArgumentNullException"><paramref name="wallet"/> null ise.</exception>
-        public bool TryAccept(CreditWallet wallet) => _visit.TryAccept(wallet, Price);
+        public bool TryAccept(CreditWallet wallet, TankerOption option)
+        {
+            if (!IsOffered(option) || !_visit.TryAccept(wallet, PriceOf(option)))
+            {
+                return false;
+            }
+
+            _orderedFuel = FuelOf(option);
+            return true;
+        }
 
         /// <summary>Teklifi geri çevirir; açık teklif yoksa etkisizdir.</summary>
         public void Decline() => _visit.Decline();
@@ -97,15 +141,7 @@ namespace Game.Simulation
         /// <summary>
         /// Tankeri ilerletir ve bu adımda depoya eklenecek yakıtı döndürür. Büyük adımda bile yakıt eksik kalmaz.
         /// </summary>
-        /// <exception cref="ArgumentOutOfRangeException">Parametrelerden biri negatifse.</exception>
-        public float Step(float deltaTime, float maxFuel)
-        {
-            if (maxFuel < 0f)
-            {
-                throw new ArgumentOutOfRangeException(nameof(maxFuel), maxFuel, "Azami yakıt negatif olamaz.");
-            }
-
-            return _visit.Step(deltaTime) * FillRatio * maxFuel;
-        }
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="deltaTime"/> negatifse.</exception>
+        public float Step(float deltaTime) => _visit.Step(deltaTime) * _orderedFuel;
     }
 }

@@ -16,6 +16,9 @@ namespace Game.Runtime
 
         /// <summary>Sorulan yardım gemisi (yakıt veya kokpit) çağrılsın.</summary>
         AcceptRescue,
+
+        /// <summary>Yakıt tankeri depoyu doldurmak yerine acil paketi getirsin.</summary>
+        AcceptFuelPack,
         DeclineRescue,
     }
 

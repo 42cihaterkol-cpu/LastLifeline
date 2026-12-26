@@ -171,16 +171,16 @@ namespace Game.Tests.EditMode
             HullRescueTuning tuning = HullRescueTuning.Default;
             tuning.RepairSeconds = TankerTuning.Default.RefuelSeconds;
             var hull = new HullRescue(in tuning);
-            var fuel = new FuelRescue(0, 1f);
+            var fuel = new FuelRescue(TankerPricing.Default, TankerTuning.Default);
             ShipChain chain = BrokenTrain();
             hull.TryOffer(chain, false);
-            fuel.TryOffer(true);
+            fuel.TryOffer(true, 100f);
             hull.TryAccept(new CreditWallet(0));
-            fuel.TryAccept(new CreditWallet(0));
+            fuel.TryAccept(new CreditWallet(200), TankerOption.FullTank);
             for (int i = 0; i < 500; i++)
             {
                 hull.Step(Step, chain);
-                fuel.Step(Step, 100f);
+                fuel.Step(Step);
                 Assert.That((int)fuel.Phase, Is.EqualTo((int)hull.Phase));
                 Assert.That(fuel.TankerOffset, Is.EqualTo(hull.Offset));
                 Assert.That(fuel.Proximity, Is.EqualTo(hull.Proximity));

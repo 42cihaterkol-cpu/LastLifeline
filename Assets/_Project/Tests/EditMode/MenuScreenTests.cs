@@ -58,6 +58,24 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void FuelOffer_NamesBothOptions()
+        {
+            var screen = new FuelOfferScreen(new MenuWindow(), 0);
+            screen.SetPack(150f, 300);
+            screen.SetFullTank(250f, 500);
+            Assert.That(screen.PackText, Is.EqualTo("Acil paket: 150 yakıt (300 kr)"));
+            Assert.That(screen.AcceptText, Is.EqualTo("Depoyu doldur: 250 yakıt (500 kr)"));
+            Assert.That(screen.PriceText, Is.EqualTo("500 kr"));
+
+            string ready = screen.AcceptText;
+            screen.SetFullTank(250f, 500);
+            Assert.That(screen.AcceptText, Is.SameAs(ready), "Değer aynıysa yazı yeniden kurulmaz.");
+            screen.SetFullTank(100f, 200);
+            Assert.That(screen.AcceptText, Is.EqualTo("Depoyu doldur: 100 yakıt (200 kr)"));
+            Assert.That(screen.PriceText, Is.EqualTo("200 kr"));
+        }
+
+        [Test]
         public void Victory_ShowsTheEarnings()
         {
             var screen = new VictoryScreen(new MenuWindow());

@@ -38,6 +38,7 @@ namespace Game.Runtime
         private FuelTankerView _repairView;
         private RepairArm _arm;
         private float _repairShipLead;
+        private readonly string _packDoneText;
 
         /// <param name="rules">Ücret, süre ve mesafeler.</param>
         /// <param name="window">Soruların çizildiği pencere.</param>
@@ -49,13 +50,15 @@ namespace Game.Runtime
             GameRulesDefinition rules, MenuWindow window, CreditWallet wallet, ShipController ship, ShipChainController train,
             CorridorDefenseController defense)
         {
-            _fuel = new FuelRescue(rules.TankerPrice, rules.TankerFillRatio, rules.Tanker);
+            _fuel = new FuelRescue(rules.TankerPricing, rules.Tanker);
             _hull = new HullRescue(rules.HullRescue);
             _wallet = wallet;
             _ship = ship;
             _train = train;
             _defense = defense;
-            _fuelOffer = new FuelOfferScreen(window, rules.TankerPrice);
+            _fuelOffer = new FuelOfferScreen(window, 0);
+            _fuelOffer.SetPack(rules.TankerPricing.PackFuel, rules.TankerPricing.PackPrice);
+            _packDoneText = Mathf.CeilToInt(rules.TankerPricing.PackFuel) + " yakıt alındı, sefer devam ediyor.";
             _hullOffer = new FuelOfferScreen(
                 window, 0, "KOKPİT PARÇALANDI", "Acil yardım gemisi çağrılsın mı?", "Hayır, gemi patlasın");
         }
@@ -80,6 +83,9 @@ namespace Game.Runtime
         /// <summary>Uçuş ekranındaki durum yazısı; gemi yoksa <c>null</c>.</summary>
         public string PhaseText => _hull.IsActive ? HullText(_hull.Phase) : FuelText(_fuel.Phase);
 
+        /// <summary>Tanker işini bitirince gösterilen hazır yazı.</summary>
+        public string FuelDoneText { get; private set; } = string.Empty;
+
         /// <summary>
         /// Modelleri sahne başında bir kez kurar. Vagon modelleri istasyonda satılan vagonlardan gelir; yoksa gemi yalnızca
         /// lokomotiftir.
@@ -97,12 +103,17 @@ namespace Game.Runtime
                 _repairView.transform, new Vector3(0f, _repairView.WagonTop, -_repairShipLead), FuelTankerView.LaneOffset);
         }
 
-        /// <summary>Kalkışta bu seferin acil onarım ücretini belirler; soru yazısı da burada kurulur.</summary>
+        /// <summary>Kalkışta bu seferin acil onarım ücretini belirler; iki sorunun yazıları da burada kurulur.</summary>
         /// <param name="stationRepairPrice">Kalkılan istasyonda bir onarımın ücreti.</param>
         public void BeginLeg(int stationRepairPrice)
         {
             _hull.SetRepairPrice(stationRepairPrice);
             _hullOffer.SetPrice(_hull.Price);
+            if (_ship != null)
+            {
+                float tank = _ship.CurrentState.MaxFuel; // tanker boş depoya gelir
+                _fuelOffer.SetFullTank(tank, _fuel.FillPrice(tank));
+            }
         }
 
         /// <summary>Gerekince soruyu açar, çağrılan gemiyi ilerletir ve işi bitince uğurlar. 0 GC.</summary>
@@ -115,10 +126,7 @@ namespace Game.Runtime
 
             if (!IsActive)
             {
-                return _hull.TryOffer(_train.Chain, isDocked)
-                    || _fuel.TryOffer(GameOverRules.IsStranded(isDocked, _ship.CurrentState.Fuel))
-                        ? RescueEvent.Offered
-                        : RescueEvent.None;
+                return _hull.TryOffer(_train.Chain, isDocked) || TryOfferFuel(isDocked) ? RescueEvent.Offered : RescueEvent.None;
             }
 
             RescueEvent result = _hull.IsActive ? StepHull(deltaTime) : StepFuel(deltaTime);
@@ -141,15 +149,19 @@ namespace Game.Runtime
         public MenuAction Draw()
             => _hull.Phase == RescuePhase.Offer
                 ? _hullOffer.Draw(_wallet.CanAfford(_hull.Price))
-                : _fuelOffer.Draw(_wallet.CanAfford(_fuel.Price));
+                : _fuelOffer.Draw(
+                    _wallet.CanAfford(_fuel.PriceOf(TankerOption.FullTank)),
+                    _fuel.IsOffered(TankerOption.EmergencyPack),
+                    _wallet.CanAfford(_fuel.PriceOf(TankerOption.EmergencyPack)));
 
         /// <summary>Ücreti öder ve gemiyi çağırır; kredi yetmezse soru açık kalır.</summary>
+        /// <param name="option">Tankerden istenen yakıt; kokpit sorusunda etkisizdir.</param>
         /// <param name="notice">Durum satırına yazılacak hazır yazı.</param>
-        public bool TryAccept(out string notice)
+        public bool TryAccept(TankerOption option, out string notice)
         {
             bool isHull = _hull.Phase == RescuePhase.Offer;
             notice = isHull ? "Acil yardım gemisi yolda." : "Acil yakıt tankeri yolda.";
-            if (isHull ? !_hull.TryAccept(_wallet) : !_fuel.TryAccept(_wallet))
+            if (isHull ? !_hull.TryAccept(_wallet) : !_fuel.TryAccept(_wallet, option))
             {
                 return false;
             }
@@ -164,6 +176,7 @@ namespace Game.Runtime
             }
             else
             {
+                FuelDoneText = option == TankerOption.EmergencyPack ? _packDoneText : "Depo doldu, sefer devam ediyor.";
                 _tankerView.Show(place.position, place.rotation, _fuel.TankerOffset);
             }
 
@@ -185,6 +198,18 @@ namespace Game.Runtime
             return GameOverCause.HullLost;
         }
 
+        private bool TryOfferFuel(bool isDocked)
+        {
+            ShipFlightState state = _ship.CurrentState;
+            if (!_fuel.TryOffer(GameOverRules.IsStranded(isDocked, state.Fuel), Mathf.Max(0f, state.MaxFuel - state.Fuel)))
+            {
+                return false;
+            }
+
+            _fuelOffer.SetFullTank(_fuel.MissingFuel, _fuel.PriceOf(TankerOption.FullTank));
+            return true;
+        }
+
         private RescueEvent StepHull(float deltaTime)
         {
             bool repaired = _hull.Step(deltaTime, _train.Chain);
@@ -196,7 +221,7 @@ namespace Game.Runtime
         private RescueEvent StepFuel(float deltaTime)
         {
             bool wasHeld = _fuel.HoldsShip;
-            float fuel = _fuel.Step(deltaTime, _ship.CurrentState.MaxFuel);
+            float fuel = _fuel.Step(deltaTime);
             if (fuel > 0f)
             {
                 _ship.Simulation.Refuel(fuel);
@@ -262,7 +287,7 @@ namespace Game.Runtime
         private static string FuelText(FuelRescuePhase phase) => phase switch
         {
             FuelRescuePhase.Approaching => "YAKIT TANKERİ YOLDA",
-            FuelRescuePhase.Refueling => "DEPO DOLDURULUYOR",
+            FuelRescuePhase.Refueling => "YAKIT ALINIYOR",
             FuelRescuePhase.Leaving => "TANKER AYRILIYOR",
             _ => null,
         };

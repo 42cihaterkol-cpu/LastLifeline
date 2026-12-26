@@ -11,14 +11,21 @@ namespace Game.Tests.EditMode
     {
         private const float Step = 0.02f;
 
+        // 250 eksik yakıt x 2 kr = 500 kr
+        private const float Missing = 250f;
+        private const TankerOption Full = TankerOption.FullTank;
+        private const TankerOption Pack = TankerOption.EmergencyPack;
+
+        private static FuelRescue Rescue() => new FuelRescue(TankerPricing.Default, TankerTuning.Default);
+
         private static CreditWallet Wallet(int credits) => new CreditWallet(credits);
 
-        private static float Run(FuelRescue rescue, float maxFuel, FuelRescuePhase until, float step = Step)
+        private static float Run(FuelRescue rescue, FuelRescuePhase until, float step = Step)
         {
             float fuel = 0f;
             for (int i = 0; i < 10000 && rescue.Phase != until; i++)
             {
-                fuel += rescue.Step(step, maxFuel);
+                fuel += rescue.Step(step);
             }
 
             Assert.That(rescue.Phase, Is.EqualTo(until));
@@ -28,26 +35,26 @@ namespace Game.Tests.EditMode
         [Test]
         public void Offer_OpensOnlyWhenStranded_AndOnlyOnce()
         {
-            var rescue = new FuelRescue(500, 1f);
+            FuelRescue rescue = Rescue();
 
-            Assert.That(rescue.TryOffer(false), Is.False);
-            Assert.That(rescue.TryOffer(true), Is.True);
-            Assert.That(rescue.TryOffer(true), Is.False);
+            Assert.That(rescue.TryOffer(false, Missing), Is.False);
+            Assert.That(rescue.TryOffer(true, Missing), Is.True);
+            Assert.That(rescue.TryOffer(true, Missing), Is.False);
             Assert.That(rescue.HoldsShip, Is.True);
-            Assert.That(rescue.Step(10f, 100f), Is.Zero, "Cevap verilmeden tanker yola çıkmaz.");
+            Assert.That(rescue.Step(10f), Is.Zero, "Cevap verilmeden tanker yola çıkmaz.");
             Assert.That(rescue.Phase, Is.EqualTo(FuelRescuePhase.Offer));
         }
 
         [Test]
         public void Accept_TakesPriceOnce_AndSendsTanker()
         {
-            var rescue = new FuelRescue(500, 1f);
+            FuelRescue rescue = Rescue();
             CreditWallet wallet = Wallet(1200);
 
-            Assert.That(rescue.TryAccept(wallet), Is.False, "Teklif yokken ücret alınmaz.");
-            rescue.TryOffer(true);
-            Assert.That(rescue.TryAccept(wallet), Is.True);
-            Assert.That(rescue.TryAccept(wallet), Is.False);
+            Assert.That(rescue.TryAccept(wallet, Full), Is.False, "Teklif yokken ücret alınmaz.");
+            rescue.TryOffer(true, Missing);
+            Assert.That(rescue.TryAccept(wallet, Full), Is.True);
+            Assert.That(rescue.TryAccept(wallet, Full), Is.False);
 
             Assert.That(wallet.Balance, Is.EqualTo(700));
             Assert.That(rescue.Phase, Is.EqualTo(FuelRescuePhase.Approaching));
@@ -58,11 +65,11 @@ namespace Game.Tests.EditMode
         [TestCase(500, true)]
         public void Accept_NeedsFullPrice(int credits, bool accepted)
         {
-            var rescue = new FuelRescue(500, 1f);
+            FuelRescue rescue = Rescue();
             CreditWallet wallet = Wallet(credits);
-            rescue.TryOffer(true);
+            rescue.TryOffer(true, Missing);
 
-            Assert.That(rescue.TryAccept(wallet), Is.EqualTo(accepted));
+            Assert.That(rescue.TryAccept(wallet, Full), Is.EqualTo(accepted));
             Assert.That(wallet.Balance, Is.EqualTo(accepted ? 0 : credits));
             Assert.That(rescue.Phase, Is.EqualTo(accepted ? FuelRescuePhase.Approaching : FuelRescuePhase.Offer));
         }
@@ -70,78 +77,150 @@ namespace Game.Tests.EditMode
         [Test]
         public void Decline_ClosesOffer_ButCannotCancelPaidTanker()
         {
-            var rescue = new FuelRescue(500, 1f);
-            rescue.TryOffer(true);
+            FuelRescue rescue = Rescue();
+            rescue.TryOffer(true, Missing);
             rescue.Decline();
             Assert.That(rescue.IsActive, Is.False);
 
-            rescue.TryOffer(true);
-            rescue.TryAccept(Wallet(500));
+            rescue.TryOffer(true, Missing);
+            rescue.TryAccept(Wallet(500), Full);
             rescue.Decline();
             Assert.That(rescue.Phase, Is.EqualTo(FuelRescuePhase.Approaching));
         }
 
-        [TestCase(1f, 0.02f, 200f)]
-        [TestCase(0.5f, 0.02f, 100f)]
-        [TestCase(1f, 0.7f, 200f)]
-        [TestCase(1f, 60f, 200f)]
-        public void Refuel_FillsConfiguredShare_AtAnyStepSize(float ratio, float step, float expected)
+        [TestCase(TankerOption.FullTank, 0.02f, 250f)]
+        [TestCase(TankerOption.EmergencyPack, 0.02f, 150f)]
+        [TestCase(TankerOption.FullTank, 0.7f, 250f)]
+        [TestCase(TankerOption.EmergencyPack, 0.7f, 150f)]
+        [TestCase(TankerOption.FullTank, 60f, 250f)]
+        [TestCase(TankerOption.EmergencyPack, 60f, 150f)]
+        public void Refuel_GivesTheBoughtFuel_AtAnyStepSize(TankerOption option, float step, float expected)
         {
-            var rescue = new FuelRescue(500, ratio);
-            rescue.TryOffer(true);
-            rescue.TryAccept(Wallet(500));
+            FuelRescue rescue = Rescue();
+            rescue.TryOffer(true, Missing);
+            Assert.That(rescue.TryAccept(Wallet(500), option), Is.True);
+            Assert.That(rescue.FuelOf(option), Is.EqualTo(expected));
 
-            Assert.That(Run(rescue, 200f, FuelRescuePhase.None, step), Is.EqualTo(expected).Within(0.05f));
+            Assert.That(Run(rescue, FuelRescuePhase.None, step), Is.EqualTo(expected).Within(0.05f));
+        }
+
+        [TestCase(100f, false)]
+        [TestCase(150f, false)]
+        [TestCase(150.5f, true)]
+        [TestCase(250f, true)]
+        public void Pack_IsOffered_OnlyWhenMoreFuelIsMissing(float missing, bool offered)
+        {
+            FuelRescue rescue = Rescue();
+            rescue.TryOffer(true, missing);
+            CreditWallet wallet = Wallet(1000);
+
+            Assert.That(rescue.IsOffered(Pack), Is.EqualTo(offered));
+            Assert.That(rescue.IsOffered(Full), Is.True);
+            Assert.That(rescue.TryAccept(wallet, Pack), Is.EqualTo(offered), "Sunulmayan paket alınamaz.");
+            Assert.That(wallet.Balance, Is.EqualTo(offered ? 700 : 1000));
+        }
+
+        [TestCase(100f, 200)]
+        [TestCase(250f, 500)]
+        [TestCase(400f, 800)]
+        [TestCase(99.6f, 200)]
+        [TestCase(0f, 0)]
+        public void FullTank_CostsTwoCreditsPerMissingUnit(float missing, int price)
+        {
+            FuelRescue rescue = Rescue();
+            rescue.TryOffer(true, missing);
+            Assert.That(rescue.PriceOf(Full), Is.EqualTo(price));
+            Assert.That(rescue.FillPrice(missing), Is.EqualTo(price));
+            Assert.That(rescue.PriceOf(Pack), Is.EqualTo(300));
+        }
+
+        [TestCase(299, false, false)]
+        [TestCase(300, true, false)]
+        [TestCase(499, true, false)]
+        [TestCase(500, true, true)]
+        public void EachOption_NeedsItsOwnPrice(int credits, bool packBought, bool fullBought)
+        {
+            foreach (TankerOption option in new[] { Pack, Full })
+            {
+                FuelRescue rescue = Rescue();
+                rescue.TryOffer(true, Missing);
+                CreditWallet wallet = Wallet(credits);
+                bool bought = option == Pack ? packBought : fullBought;
+                Assert.That(rescue.TryAccept(wallet, option), Is.EqualTo(bought));
+                Assert.That(wallet.Balance, Is.EqualTo(bought ? credits - rescue.PriceOf(option) : credits));
+                Assert.That(rescue.Phase, Is.EqualTo(bought ? FuelRescuePhase.Approaching : FuelRescuePhase.Offer));
+            }
+        }
+
+        [Test]
+        public void EveryOffer_IsPricedForItsOwnTank()
+        {
+            FuelRescue rescue = Rescue();
+            rescue.TryOffer(true, 250f);
+            rescue.TryOffer(true, 100f); // teklif açıkken ücret değişmez
+            Assert.That(rescue.PriceOf(Full), Is.EqualTo(500));
+            rescue.TryAccept(Wallet(1000), Pack);
+            Run(rescue, FuelRescuePhase.None);
+
+            rescue.TryOffer(true, 100f); // yolda yakıt vagonu koptu
+            Assert.That(rescue.PriceOf(Full), Is.EqualTo(200));
+            Assert.That(rescue.IsOffered(Pack), Is.False);
+            rescue.TryAccept(Wallet(200), Full);
+            Assert.That(Run(rescue, FuelRescuePhase.None), Is.EqualTo(100f).Within(0.05f));
         }
 
         [Test]
         public void Tanker_ComesFromBehind_StopsBeside_ThenLeavesAhead()
         {
-            var rescue = new FuelRescue(500, 1f);
-            rescue.TryOffer(true);
-            rescue.TryAccept(Wallet(500));
+            FuelRescue rescue = Rescue();
+            rescue.TryOffer(true, Missing);
+            rescue.TryAccept(Wallet(500), Full);
 
             float last = rescue.TankerOffset;
             while (rescue.Phase == FuelRescuePhase.Approaching)
             {
-                rescue.Step(Step, 100f);
+                rescue.Step(Step);
                 Assert.That(rescue.TankerOffset, Is.GreaterThanOrEqualTo(last));
                 last = rescue.TankerOffset;
             }
 
             Assert.That(rescue.TankerOffset, Is.Zero);
             Assert.That(rescue.HoldsShip, Is.True);
-            Run(rescue, 100f, FuelRescuePhase.Leaving);
+            Run(rescue, FuelRescuePhase.Leaving);
             Assert.That(rescue.HoldsShip, Is.False, "Depo dolunca sefer hemen sürer.");
-            rescue.Step(FuelRescue.LeaveSeconds * 0.5f, 100f);
+            rescue.Step(FuelRescue.LeaveSeconds * 0.5f);
             Assert.That(rescue.TankerOffset, Is.GreaterThan(0f));
-            Run(rescue, 100f, FuelRescuePhase.None);
+            Run(rescue, FuelRescuePhase.None);
 
-            Assert.That(rescue.TryOffer(true), Is.True, "Yakıt yeniden biterse tanker yeniden çağrılabilir.");
+            Assert.That(rescue.TryOffer(true, Missing), Is.True, "Yakıt yeniden biterse tanker yeniden çağrılabilir.");
         }
+
+        private static FuelRescue Priced(int pack, float fuel, float unit) => new FuelRescue(
+            new TankerPricing { PackPrice = pack, PackFuel = fuel, FillPricePerUnit = unit }, TankerTuning.Default);
 
         [Test]
         public void InvalidArguments_Throw()
         {
-            Assert.Throws<ArgumentOutOfRangeException>(() => new FuelRescue(-1, 1f));
-            Assert.Throws<ArgumentOutOfRangeException>(() => new FuelRescue(500, 0f));
-            Assert.Throws<ArgumentOutOfRangeException>(() => new FuelRescue(500, 1.1f));
-            Assert.Throws<ArgumentNullException>(() => new FuelRescue(500, 1f).TryAccept(null));
-            Assert.Throws<ArgumentOutOfRangeException>(() => new FuelRescue(500, 1f).Step(-1f, 100f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Priced(-1, 150f, 2f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Priced(300, 0f, 2f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Priced(300, 150f, -1f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Rescue().TryOffer(true, -1f));
+            Assert.Throws<ArgumentNullException>(() => Rescue().TryAccept(null, Full));
+            Assert.Throws<ArgumentOutOfRangeException>(() => Rescue().Step(-1f));
         }
 
         [Test]
         public void FullRescue_DoesNotAllocate()
         {
-            var rescue = new FuelRescue(1, 1f);
+            FuelRescue rescue = Priced(1, 150f, 0.01f);
             CreditWallet wallet = Wallet(100000);
             TestDelegate run = () =>
             {
-                rescue.TryOffer(true);
-                rescue.TryAccept(wallet);
+                rescue.TryOffer(true, Missing);
+                rescue.TryAccept(wallet, rescue.IsOffered(Pack) ? Pack : Full);
                 while (rescue.IsActive)
                 {
-                    rescue.Step(Step, 100f);
+                    rescue.Step(Step);
                     _ = rescue.TankerOffset;
                 }
             };

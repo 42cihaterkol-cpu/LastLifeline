@@ -129,6 +129,30 @@ namespace Game.Simulation
     }
 
     /// <summary>
+    /// Yakıt tankerinin iki seçeneğinin ücretleri; <c>GameRules</c> asset'inden gelir. Katman: <c>Game.Simulation</c> (saf C#).
+    /// </summary>
+    [Serializable]
+    public struct TankerPricing
+    {
+        /// <summary>Acil paketin ücreti (kr).</summary>
+        public int PackPrice;
+
+        /// <summary>Acil paketin yakıtı. Paket yalnızca eksik yakıt bundan fazlaysa sunulur.</summary>
+        public float PackFuel;
+
+        /// <summary>Depoyu doldururken eksik yakıtın birim ücreti (kr).</summary>
+        public float FillPricePerUnit;
+
+        /// <summary>Oyunun değerleri. O(1).</summary>
+        public static TankerPricing Default => new TankerPricing
+        {
+            PackPrice = 300,
+            PackFuel = 150f,
+            FillPricePerUnit = 2f,
+        };
+    }
+
+    /// <summary>
     /// Kokpiti onaran acil yardım gemisinin ücreti, süreleri ve mesafeleri; <c>GameRules</c> asset'inden gelir.
     /// Katman: <c>Game.Simulation</c> (saf C#).
     /// </summary>

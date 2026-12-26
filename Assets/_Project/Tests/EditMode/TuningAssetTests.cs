@@ -383,13 +383,13 @@ namespace Game.Tests.EditMode
 
         private static long CallTanker(TankerTuning tuning)
         {
-            var rescue = new FuelRescue(100, 1f, in tuning);
-            rescue.TryOffer(isStranded: true);
-            rescue.TryAccept(new CreditWallet(1000));
+            var rescue = new FuelRescue(TankerPricing.Default, in tuning);
+            rescue.TryOffer(isStranded: true, missingFuel: 100f);
+            rescue.TryAccept(new CreditWallet(1000), TankerOption.FullTank);
             long hash = 17;
             for (int i = 0; i < 700; i++)
             {
-                hash = Mix(hash, rescue.Step(Dt, 100f));
+                hash = Mix(hash, rescue.Step(Dt));
                 hash = Mix(Mix(hash, rescue.TankerOffset), rescue.Proximity);
                 hash = (hash * 31L) + (int)rescue.Phase;
             }
@@ -399,6 +399,24 @@ namespace Game.Tests.EditMode
 
         [Test]
         public void EveryTankerNumber_ChangesTheRescue() => AssertEveryFieldMatters(TankerTuning.Default, CallTanker, 0.5f);
+
+        private static long SellFuel(TankerPricing pricing)
+        {
+            var rescue = new FuelRescue(in pricing, TankerTuning.Default);
+            rescue.TryOffer(isStranded: true, missingFuel: 250f);
+            long hash = rescue.PriceOf(TankerOption.FullTank);
+            hash = (hash * 31L) + rescue.PriceOf(TankerOption.EmergencyPack);
+            rescue.TryAccept(new CreditWallet(1000), TankerOption.EmergencyPack);
+            for (int i = 0; i < 500; i++)
+            {
+                hash = Mix(hash, rescue.Step(Dt));
+            }
+
+            return hash;
+        }
+
+        [Test]
+        public void EveryTankerPrice_ChangesTheOffer() => AssertEveryFieldMatters(TankerPricing.Default, SellFuel, 0.5f);
 
         private static long CallRepairShip(HullRescueTuning tuning)
         {
@@ -425,10 +443,10 @@ namespace Game.Tests.EditMode
         [Test]
         public void TankerProximity_FollowsTheExitDistance()
         {
-            var rescue = new FuelRescue(100, 1f);
+            var rescue = new FuelRescue(TankerPricing.Default, TankerTuning.Default);
             Assert.That(rescue.Proximity, Is.EqualTo(1f));
-            rescue.TryOffer(isStranded: true);
-            rescue.TryAccept(new CreditWallet(1000));
+            rescue.TryOffer(isStranded: true, missingFuel: 100f);
+            rescue.TryAccept(new CreditWallet(1000), TankerOption.FullTank);
             Assert.That(rescue.Proximity, Is.EqualTo(1f - (42f / 55f)).Within(1e-5f));
         }
 
@@ -608,7 +626,7 @@ namespace Game.Tests.EditMode
 
             TankerTuning tanker = TankerTuning.Default;
             tanker.RefuelSeconds = 0f;
-            Assert.Throws<ArgumentOutOfRangeException>(() => new FuelRescue(1, 1f, in tanker));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new FuelRescue(TankerPricing.Default, in tanker));
             Assert.Throws<ArgumentOutOfRangeException>(
                 () => new ModuleSpec(1, ModuleKind.Turret, 1f, 0, maxIntegrity: 1f, turretAmmo: 0));
         }
@@ -783,7 +801,7 @@ namespace Game.Tests.EditMode
             ShipChain chain = Train(ModuleKind.Turret, ModuleKind.Freight, ModuleKind.Freight);
             var combat = new CorridorCombatSimulation(maxThreats: 32);
             var alerts = new SystemAlerts(AlertTuning.Default);
-            var rescue = new FuelRescue(1, 1f, TankerTuning.Default);
+            var rescue = new FuelRescue(new TankerPricing { PackPrice = 1, PackFuel = 50f, FillPricePerUnit = 0.01f }, TankerTuning.Default);
             var wrecks = new WreckSchedule(3u, WreckTuning.Default);
             var wallet = new CreditWallet(1000);
             AsteroidTuning asteroid = AsteroidTuning.Default;
@@ -801,15 +819,15 @@ namespace Game.Tests.EditMode
                 combat.TriggerAsteroidShower(x, 0f, damage: 0f, seed: 5u);
                 combat.QueueRaider(RaiderType.Heavy, ThreatSide.Top, 0.4f, 0f);
                 wrecks.BeginLeg(1f, 300f);
-                rescue.TryOffer(isStranded: true);
-                rescue.TryAccept(wallet);
+                rescue.TryOffer(isStranded: true, missingFuel: 100f);
+                rescue.TryAccept(wallet, TankerOption.FullTank);
                 for (int i = 0; i < 600; i++)
                 {
                     x += 0.1f;
                     MoveTo(chain, x);
                     combat.Step(chain, Dt);
                     alerts.Evaluate(chain, 20f, 100f, Dt);
-                    rescue.Step(Dt, 100f);
+                    rescue.Step(Dt);
                     wrecks.TrySpawn(i, out _);
                 }
             };

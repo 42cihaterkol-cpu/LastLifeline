@@ -18,8 +18,10 @@ MonoBehaviour:
   goalEarnings: 5000
   unitsPerMapUnit: 22
   shortcutHazard: 2.3
-  tankerPrice: 250
-  tankerFillRatio: 1
+  tankerPricing:
+    PackPrice: 300
+    PackFuel: 150
+    FillPricePerUnit: 2
   tanker:
     ApproachSeconds: 4
     RefuelSeconds: 2
