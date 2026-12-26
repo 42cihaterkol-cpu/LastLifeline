@@ -10,14 +10,18 @@ namespace Game.Simulation
     public sealed class SafePathFinder
     {
         private readonly StarMap _map;
+        private readonly TrackNetwork _tracks;
         private readonly float[] _cost;
         private readonly int[] _viaEdgeId;
         private readonly int[] _previous;
         private readonly bool[] _done;
 
-        public SafePathFinder(StarMap map)
+        /// <param name="map">Yolun aranacağı harita.</param>
+        /// <param name="tracks">Kilitli istasyonlar; verilmezse bütün istasyonlar açıktır.</param>
+        public SafePathFinder(StarMap map, TrackNetwork tracks = null)
         {
             _map = map ?? throw new ArgumentNullException(nameof(map));
+            _tracks = tracks;
             _cost = new float[map.NodeCount];
             _viaEdgeId = new int[map.NodeCount];
             _previous = new int[map.NodeCount];
@@ -26,7 +30,8 @@ namespace Game.Simulation
 
         /// <summary>
         /// Yolu oluşturan hat kimliklerini sırayla <paramref name="edgeBuffer"/> içine yazar.
-        /// Yol yoksa, başlangıç hedefe eşitse veya tampon yetmezse 0 döner.
+        /// Ara duraklar açık istasyonlardır; hedefin hattı alınmış olması yeter. Yol yoksa, başlangıç hedefe eşitse veya
+        /// tampon yetmezse 0 döner.
         /// </summary>
         public int Find(int fromNodeId, int toNodeId, int[] edgeBuffer)
         {
@@ -75,6 +80,12 @@ namespace Game.Simulation
                 {
                     RouteEdge edge = _map.GetEdgeAt(e);
                     if (edge.FromNodeId != currentId || edge.Kind != RouteEdgeKind.Safe)
+                    {
+                        continue;
+                    }
+
+                    if (_tracks != null && !_tracks.IsOpen(edge.ToNodeId)
+                        && (edge.ToNodeId != toNodeId || !_tracks.CanVisit(toNodeId)))
                     {
                         continue;
                     }
@@ -375,13 +386,16 @@ namespace Game.Simulation
         private int _stormTo;
         private float _stormFactor = 1f;
         private readonly EconomyRules _economy;
+        private readonly TrackNetwork _tracks;
 
         /// <param name="map">Rotaların aranacağı harita.</param>
         /// <param name="economy">Teslim geliri tahmininde kullanılan oranlar.</param>
-        public RoutePlanner(StarMap map, EconomyRules economy = null)
+        /// <param name="tracks">Kilitli istasyonlar; verilmezse bütün istasyonlar açıktır.</param>
+        public RoutePlanner(StarMap map, EconomyRules economy = null, TrackNetwork tracks = null)
         {
             _map = map ?? throw new ArgumentNullException(nameof(map));
             _economy = economy ?? EconomyRules.Default;
+            _tracks = tracks;
             EnsureIndex();
         }
 
@@ -413,7 +427,8 @@ namespace Game.Simulation
 
         /// <summary>
         /// Her istasyonun kaç durak uzakta olduğunu BFS ile bulur; sonuç haritadaki istasyon sırasıyla yazılır,
-        /// ulaşılamayan <c>-1</c> olur. O(V + E), 0 GC.
+        /// ulaşılamayan <c>-1</c> olur. Kilitli istasyona ulaşılamaz; hattı yeni alınmış istasyonun ötesine geçilmez.
+        /// O(V + E), 0 GC.
         /// </summary>
         /// <param name="fromNodeId">Başlangıç istasyonu.</param>
         /// <param name="hopsByIndex">En az istasyon sayısı uzunluğunda dizi.</param>
@@ -447,10 +462,16 @@ namespace Game.Simulation
                 while (_bfsQueue.TryDequeue(out int current))
                 {
                     reached++;
+                    if (current != from && !IsOpen(current))
+                    {
+                        continue;
+                    }
+
                     for (int e = _outStart[current]; e < _outStart[current + 1]; e++)
                     {
                         int next = _outTarget[e];
-                        if (_hops[next] >= 0 || (safeOnly && _map.GetEdgeAt(_outEdges[e]).Kind != RouteEdgeKind.Safe))
+                        if (_hops[next] >= 0 || (safeOnly && _map.GetEdgeAt(_outEdges[e]).Kind != RouteEdgeKind.Safe)
+                            || (_tracks != null && !_tracks.CanVisit(_map.GetNodeAt(next).NodeId)))
                         {
                             continue;
                         }
@@ -467,7 +488,7 @@ namespace Game.Simulation
 
         /// <summary>
         /// En düşük maliyetli (<c>Mesafe × Tehlike</c>) yolun hat kimliklerini sırayla yazar. Yol yoksa, başlangıç hedefe
-        /// eşitse veya tampon yetmezse <c>0</c> döner. O((V + E) log V), 0 GC.
+        /// eşitse veya tampon yetmezse <c>0</c> döner. Yalnızca açık istasyonlardan geçer. O((V + E) log V), 0 GC.
         /// </summary>
         /// <param name="fromNodeId">Başlangıç istasyonu.</param>
         /// <param name="toNodeId">Hedef istasyon.</param>
@@ -520,7 +541,7 @@ namespace Game.Simulation
         /// Trendeki yüklerin hedeflerini farklı sıralarla gezen rotaları dener, net kârı (teslim geliri − yakıt bedeli)
         /// en yüksek <see cref="MaxSuggestions"/> tanesini saklar. Duraklar arasında Dijkstra yolu kullanılır; depoya
         /// sığmayan etaplar elenir, yolda bozulacak biyo yük düşük ücretle sayılır. Kâr getirmeyen rota önerilmez.
-        /// Seçim O(n log k); aday sayısı n, D hedef için en fazla D'nin 5'li dizilimleri kadardır. 0 GC.
+        /// Açık olmayan istasyona giden yük hesaba katılmaz. Seçim O(n log k); aday sayısı n, D hedef için en fazla D'nin 5'li dizilimleri kadardır. 0 GC.
         /// </summary>
         /// <returns>Bulunan rota sayısı; ayrıntılar <see cref="GetSuggestion"/> ile okunur.</returns>
         public int FindTopRoutes(int fromNodeId, ShipChain chain, ReputationModel reputation, in RouteCostModel costs)
@@ -679,7 +700,7 @@ namespace Game.Simulation
                 }
 
                 int node = _map.IndexOfNode(n.Value.CargoDestinationId);
-                if (node >= 0 && node != from && DestinationAt(node) < 0 && _destinationCount < MaxDestinations)
+                if (node >= 0 && node != from && IsOpen(node) && DestinationAt(node) < 0 && _destinationCount < MaxDestinations)
                 {
                     _destinations[_destinationCount++] = node;
                 }
@@ -869,6 +890,7 @@ namespace Game.Simulation
                     int next = _outTarget[e];
                     float candidate = _cost[current] + CostOf(in edge);
                     if (candidate >= _cost[next]
+                        || !IsOpen(next)
                         || (limitByTank && costs.LegFuel(edge.Distance) > costs.TankCapacity))
                     {
                         continue;
@@ -889,6 +911,28 @@ namespace Game.Simulation
             bool stormy = (edge.FromNodeId == _stormFrom && edge.ToNodeId == _stormTo)
                 || (edge.FromNodeId == _stormTo && edge.ToNodeId == _stormFrom);
             return stormy ? edge.EffectiveCost * _stormFactor : edge.EffectiveCost;
+        }
+
+        /// <summary>Haritada <paramref name="node"/> sırasındaki istasyon açık mı. O(1), 0 GC.</summary>
+        private bool IsOpen(int node) => _tracks == null || _tracks.IsOpen(_map.GetNodeAt(node).NodeId);
+
+        /// <summary>Trende açık bir istasyona giden yük var mı; kilit kuralı yoksa hep <c>true</c>. O(W), 0 GC.</summary>
+        internal bool HasOpenDestination(ShipChain chain)
+        {
+            if (_tracks == null)
+            {
+                return true;
+            }
+
+            for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
+            {
+                if (n.Value.HasPayload && n.Value.CargoDestinationId != 0 && _tracks.IsOpen(n.Value.CargoDestinationId))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private int SourceOf(int edgeIndex) => _edgeSource[edgeIndex];

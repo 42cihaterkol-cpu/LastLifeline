@@ -18,6 +18,12 @@ namespace Game.Simulation
 
         /// <summary>Seçilen istasyonlara yol bulunamadı veya yol çok uzun.</summary>
         NoPath = 4,
+
+        /// <summary>İstasyon kilitli; önce hattı satın alınmalı.</summary>
+        StationLocked = 5,
+
+        /// <summary>Rota, henüz varılmamış bir istasyonda bitiyor; keşif seferi oradan devam edemez.</summary>
+        ExpeditionEndsHere = 6,
     }
 
     /// <summary>
@@ -44,19 +50,24 @@ namespace Game.Simulation
         private readonly RoutePlan _plan;
         private readonly RouteEditHistory _history;
         private readonly SafePathFinder _pathFinder;
+        private readonly TrackNetwork _tracks;
         private readonly int[] _waypoints = new int[MaxWaypoints];
         private readonly int[] _cleared = new int[MaxWaypoints];
         private readonly int[] _tour = new int[MaxTourEdges];
         private readonly int[] _segment;
         private int _clearedCount;
 
-        /// <exception cref="ArgumentNullException">Parametrelerden biri null ise.</exception>
-        public RouteDraft(RoutePlan plan, RouteEditHistory history)
+        /// <param name="plan">Düzenlenen rota.</param>
+        /// <param name="history">Geri alma geçmişi.</param>
+        /// <param name="tracks">Kilitli istasyonlar; verilmezse bütün istasyonlar açıktır.</param>
+        /// <exception cref="ArgumentNullException">Rota veya geçmiş null ise.</exception>
+        public RouteDraft(RoutePlan plan, RouteEditHistory history, TrackNetwork tracks = null)
         {
             _plan = plan ?? throw new ArgumentNullException(nameof(plan));
             _history = history ?? throw new ArgumentNullException(nameof(history));
             _map = plan.Map;
-            _pathFinder = new SafePathFinder(_map);
+            _pathFinder = new SafePathFinder(_map, tracks);
+            _tracks = tracks;
             _segment = new int[_map.NodeCount];
         }
 
@@ -85,7 +96,10 @@ namespace Game.Simulation
         /// Tıklanan istasyonu sıraya ekler; sıradaki son istasyona tekrar tıklamak onu çıkarır. Sıra doluysa değişmez.
         /// O(1), 0 GC.
         /// </summary>
-        /// <returns>Seçim boşken rotanın bittiği istasyona tıklandıysa <see cref="RouteDraftResult.AlreadyThere"/>.</returns>
+        /// <returns>
+        /// Seçim boşken rotanın bittiği istasyona tıklandıysa <see cref="RouteDraftResult.AlreadyThere"/>; istasyon kilitliyse
+        /// veya sıradaki son istasyon henüz keşfedilmediyse seçim değişmez ve nedeni döner.
+        /// </returns>
         public RouteDraftResult Toggle(int nodeId)
         {
             _clearedCount = 0;
@@ -96,6 +110,14 @@ namespace Game.Simulation
             else if (Count == 0 && nodeId == _plan.CurrentEndNodeId)
             {
                 return RouteDraftResult.AlreadyThere;
+            }
+            else if (_tracks != null && !_tracks.CanVisit(nodeId))
+            {
+                return RouteDraftResult.StationLocked;
+            }
+            else if (_tracks != null && Count > 0 && !_tracks.IsOpen(_waypoints[Count - 1]))
+            {
+                return RouteDraftResult.ExpeditionEndsHere;
             }
             else if (Count < _waypoints.Length)
             {
@@ -114,6 +136,11 @@ namespace Game.Simulation
             if (Count == 0)
             {
                 return RouteDraftResult.NothingSelected;
+            }
+
+            if (_plan.EdgeCount > 0 && _tracks != null && !_tracks.IsOpen(_plan.CurrentEndNodeId))
+            {
+                return RouteDraftResult.ExpeditionEndsHere;
             }
 
             int count = BuildTour(kind, _tour);
@@ -245,9 +272,17 @@ namespace Game.Simulation
             return total;
         }
 
-        /// <summary>Kestirmede doğrudan hat; komşularda (ve güvenli rotada) güvenli yol.</summary>
+        /// <summary>
+        /// Kestirmede doğrudan hat; komşularda (ve güvenli rotada) güvenli yol. Kilitli istasyona ve keşfedilmemiş
+        /// istasyondan öteye yol yoktur.
+        /// </summary>
         private int BuildSegment(int from, int to, RouteEdgeKind kind)
         {
+            if (_tracks != null && (!_tracks.IsOpen(from) || !_tracks.CanVisit(to)))
+            {
+                return 0;
+            }
+
             if (kind == RouteEdgeKind.Shortcut
                 && _map.TryFindEdge(from, to, RouteEdgeKind.Shortcut, out RouteEdge direct))
             {

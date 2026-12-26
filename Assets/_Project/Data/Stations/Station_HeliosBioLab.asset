@@ -16,6 +16,7 @@ MonoBehaviour:
   stationName: Helios BioLab
   mapPosition: {x: 3.5, y: 6.8}
   hasDerelictSignal: 1
+  startsLocked: 1
   fuelPricePerUnit: 2
   repairPricePerModule: 40
   contracts:

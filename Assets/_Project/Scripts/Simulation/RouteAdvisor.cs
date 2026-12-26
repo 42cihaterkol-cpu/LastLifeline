@@ -17,6 +17,9 @@ namespace Game.Simulation
 
         /// <summary>Öneri rotaya sığmadı; hiçbir şey değişmedi.</summary>
         NotApplied = 3,
+
+        /// <summary>Trendeki yüklerin hepsi henüz açılmamış istasyonlara gidiyor; keşif seferini oyuncu seçer.</summary>
+        OnlyLockedCargo = 4,
     }
 
     /// <summary>Planlı rotanın yakıt durumu, en kötüden iyiye. Katman: <c>Game.Simulation</c>.</summary>
@@ -128,6 +131,11 @@ namespace Game.Simulation
             }
 
             bool forCargo = HasTargetedCargo(chain);
+            if (forCargo && !_planner.HasOpenDestination(chain))
+            {
+                return RouteAdviceResult.OnlyLockedCargo;
+            }
+
             int count = Find(forCargo, chain, reputation, in costs);
             if (count == 0 && _hasStorm)
             {

@@ -30,6 +30,8 @@ namespace Game.Runtime
         [SerializeField] private string stationName = "Alpha Dock";
         [SerializeField] private Vector2 mapPosition;
         [SerializeField] private bool hasDerelictSignal;
+        [Tooltip("Oyuna kilitli başlar; hattı satın alınıp ilk kez varılınca açılır.")]
+        [SerializeField] private bool startsLocked;
         [Tooltip("Bu istasyonda yakıt biriminin fiyatı (kr).")]
         [SerializeField, Min(1)] private int fuelPricePerUnit = StationPriceList.BaseFuelPricePerUnit;
         [Tooltip("Bu istasyonda arızalı vagon başına onarım fiyatı (kr).")]
@@ -41,6 +43,7 @@ namespace Game.Runtime
         public string StationName => stationName;
         public Vector2 MapPosition => mapPosition;
         public bool HasDerelictSignal => hasDerelictSignal;
+        public bool StartsLocked => startsLocked;
         public int FuelPricePerUnit => fuelPricePerUnit;
         public int RepairPricePerModule => repairPricePerModule;
 
@@ -123,6 +126,24 @@ namespace Game.Runtime
             }
 
             return nodes;
+        }
+
+        /// <summary>
+        /// Kilitli başlayan istasyonları numara sırasıyla (1-6) <see cref="TrackNetwork"/> için listeler; boş yuva açık
+        /// sayılır. O(istasyon).
+        /// </summary>
+        public static bool[] BuildLocks(StationDefinition[] stations)
+        {
+            var locks = new bool[StationContracts.StationCount];
+            for (int i = 0; stations != null && i < stations.Length; i++)
+            {
+                if (stations[i] != null)
+                {
+                    locks[stations[i].nodeId - 1] = stations[i].startsLocked;
+                }
+            }
+
+            return locks;
         }
 
         /// <summary>

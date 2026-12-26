@@ -18,3 +18,6 @@ MonoBehaviour:
   scrapRatePercent: 15
   wrongStationPercent: 40
   spoiledCargoPercent: 25
+  firstTrackPrice: 400
+  secondTrackPrice: 700
+  thirdTrackPrice: 1000

@@ -16,6 +16,7 @@ MonoBehaviour:
   stationName: Vega Colony
   mapPosition: {x: 2.5, y: -2}
   hasDerelictSignal: 1
+  startsLocked: 1
   fuelPricePerUnit: 2
   repairPricePerModule: 40
   contracts:

@@ -25,8 +25,14 @@ namespace Game.Runtime
         [Tooltip("Biyo yük bozulunca.")]
         [SerializeField, Range(0, 100)] private int spoiledCargoPercent = 25;
 
+        [Header("Hat Satın Alma (kr, alınma sırasıyla)")]
+        [SerializeField, Min(0)] private int firstTrackPrice = 400;
+        [SerializeField, Min(0)] private int secondTrackPrice = 700;
+        [SerializeField, Min(0)] private int thirdTrackPrice = 1000;
+
         /// <summary>Değerleri simülasyonun okuduğu değişmez kurallara çevirir; oyun açılırken bir kez çağrılır. O(1).</summary>
         public EconomyRules ToRules() => new EconomyRules(
-            repairKitPrice, rewindPrice, sellRatePercent, scrapRatePercent, wrongStationPercent, spoiledCargoPercent);
+            repairKitPrice, rewindPrice, sellRatePercent, scrapRatePercent, wrongStationPercent, spoiledCargoPercent,
+            firstTrackPrice, secondTrackPrice, thirdTrackPrice);
     }
 }
