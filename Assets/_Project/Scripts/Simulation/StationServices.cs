@@ -336,19 +336,10 @@ namespace Game.Simulation
                 }
 
                 totalMalfunctioning++;
-                if (!wallet.TrySpend(costPerModule))
-                {
-                    continue;
-                }
-
-                if (chain.RepairModuleFull(node))
+                if (PayAndRepair(wallet, chain, node, costPerModule) == StationServiceStatus.Success)
                 {
                     repairedCount++;
                     creditsSpent += costPerModule;
-                }
-                else
-                {
-                    wallet.Earn(costPerModule);
                 }
             }
 
@@ -365,6 +356,77 @@ namespace Game.Simulation
             return repairedCount < totalMalfunctioning
                 ? StationServiceStatus.Partial
                 : StationServiceStatus.Success;
+        }
+
+        /// <summary>
+        /// İstasyonda yalnızca verilen vagonu onarır. Koşulu ve ücreti <see cref="RepairAllMalfunctioning"/> ile aynıdır; tek
+        /// tek onarımların toplamı onunkine eşittir. O(n), 0 GC.
+        /// </summary>
+        /// <returns>
+        /// Vagon arızalı değilse <c>NothingToDo</c>, trene bağlı değilse <c>InvalidModule</c>; ikisinde de para düşmez.
+        /// </returns>
+        public static StationServiceStatus RepairModule(
+            bool isDocked,
+            CreditWallet wallet,
+            ShipChain chain,
+            DLNode<ShipModuleState> node,
+            ReputationModel reputation,
+            out int creditsSpent,
+            StationPrices prices = null)
+        {
+            if (wallet == null)
+            {
+                throw new ArgumentNullException(nameof(wallet));
+            }
+
+            if (chain == null)
+            {
+                throw new ArgumentNullException(nameof(chain));
+            }
+
+            if (node == null)
+            {
+                throw new ArgumentNullException(nameof(node));
+            }
+
+            if (reputation == null)
+            {
+                throw new ArgumentNullException(nameof(reputation));
+            }
+
+            creditsSpent = 0;
+            if (!isDocked)
+            {
+                return StationServiceStatus.NotDocked;
+            }
+
+            if (!chain.NeedsStationRepair(node))
+            {
+                return StationServiceStatus.NothingToDo;
+            }
+
+            int cost = RepairPrice(reputation, prices);
+            StationServiceStatus status = PayAndRepair(wallet, chain, node, cost);
+            creditsSpent = status == StationServiceStatus.Success ? cost : 0;
+            return status;
+        }
+
+        /// <summary>Para yetiyorsa ve parça trene bağlıysa onarır, ücreti ancak o zaman düşer.</summary>
+        private static StationServiceStatus PayAndRepair(
+            CreditWallet wallet, ShipChain chain, DLNode<ShipModuleState> node, int cost)
+        {
+            if (!wallet.CanAfford(cost))
+            {
+                return StationServiceStatus.InsufficientCredits;
+            }
+
+            if (!chain.RepairModuleFull(node))
+            {
+                return StationServiceStatus.InvalidModule;
+            }
+
+            wallet.TrySpend(cost);
+            return StationServiceStatus.Success;
         }
 
         /// <summary>
@@ -614,6 +676,15 @@ namespace Game.Simulation
             affordable = each > 0 ? Math.Min(broken, credits / each) : broken;
             bool partial = affordable > 0 && affordable < broken;
             return new ServiceQuote(broken > 0, affordable > 0, partial, (partial ? affordable : broken) * each);
+        }
+
+        /// <summary>Tek vagonun onarım düğmesi. O(1), 0 GC.</summary>
+        public static ServiceQuote QuoteRepairModule(
+            ShipChain chain, DLNode<ShipModuleState> node, int credits, ReputationModel reputation, StationPrices prices = null)
+        {
+            int cost = RepairPrice(reputation, prices);
+            bool needed = chain.NeedsStationRepair(node);
+            return new ServiceQuote(needed, needed && credits >= cost, false, needed ? cost : 0);
         }
 
         private static ServiceQuote QuotePartial(int fullCost, int credits, bool affordsAny)

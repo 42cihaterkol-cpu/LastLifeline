@@ -64,6 +64,8 @@ MonoBehaviour:
       Radius: 2
       Seconds: 0.9
       Sparks: 0
+    RowFlashSeconds: 1.2
+    RowFlashBlinks: 2
   wagons:
     MaxWagons: 12
     MaxRepairKits: 5

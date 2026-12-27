@@ -14,6 +14,10 @@ namespace Game.Runtime
 
         /// <summary>Arızalı, bozuk yüklü veya yolcusu kaybedilmiş; satılamaz, yalnızca hurdaya ayrılır.</summary>
         public bool IsDamaged;
+
+        /// <summary>Yalnızca bu vagonu onaran düğmenin yazısı ve basılıp basılamadığı.</summary>
+        public string RepairLabel;
+        public bool CanRepair;
         public string SellLabel;
         public string SellConfirmLabel;
         public string ScrapLabel;
@@ -148,6 +152,21 @@ namespace Game.Runtime
                 row.ScrapConfirmLabel = "Onayla  +" + scrapValue + " kr";
                 RefreshTarget(ref row, in state, reputation, map, stationId);
                 RowCount++;
+            }
+        }
+
+        /// <summary>
+        /// Satırlardaki onarım düğmeleri; <see cref="RefreshRows"/> ardından çağrılır. Kredi yetmiyorsa ücret görünür ama
+        /// düğme kapalıdır. O(n).
+        /// </summary>
+        public void RefreshRowRepairs(ShipChain chain, int credits, ReputationModel reputation, StationPrices prices)
+        {
+            for (int i = 0; i < RowCount; i++)
+            {
+                ref WagonRow row = ref _rows[i];
+                ServiceQuote quote = StationServices.QuoteRepairModule(chain, row.Node, credits, reputation, prices);
+                row.CanRepair = quote.CanBuy;
+                row.RepairLabel = quote.IsNeeded ? "Onar  " + quote.Cost + " kr" : "Onarım Yok";
             }
         }
 

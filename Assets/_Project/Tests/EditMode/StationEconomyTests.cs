@@ -752,5 +752,111 @@ namespace Game.Tests.EditMode
             Assert.That(chain.NeedsStationRepair(chain.Hull), Is.False);
             Assert.That(chain.NeedsStationRepair(wagon), Is.True);
         }
+
+        // ------------------------------------------------------------------ Tek vagonu onar (RepairModule)
+
+        private static ShipChain MakeBrokenTrain(params float[] damages)
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            for (int i = 0; i < damages.Length; i++)
+            {
+                chain.ApplyDamage(chain.AddModuleLast(MakeSpec(ModuleKind.Freight)), damages[i]);
+            }
+
+            return chain;
+        }
+
+        [Test]
+        public void RepairModule_RepairsOnlyThatWagon_AndRaisesItsEventOnce()
+        {
+            ShipChain chain = MakeBrokenTrain(80f, 80f, 80f);
+            DLNode<ShipModuleState> middle = chain.Hull.Next.Next;
+            int events = 0;
+            DLNode<ShipModuleState> repaired = null;
+            chain.ModuleRepaired += node =>
+            {
+                events++;
+                repaired = node;
+            };
+            var wallet = new CreditWallet(100);
+
+            Assert.That(StationServices.RepairModule(true, wallet, chain, middle, new ReputationModel(80f), out int spent),
+                Is.EqualTo(StationServiceStatus.Success));
+            Assert.That(spent, Is.EqualTo(40));
+            Assert.That(wallet.Balance, Is.EqualTo(60));
+            Assert.That(middle.Value.Integrity, Is.EqualTo(middle.Value.MaxIntegrity));
+            Assert.That(chain.NeedsStationRepair(middle.Prev), Is.True);
+            Assert.That(chain.NeedsStationRepair(middle.Next), Is.True);
+            Assert.That(events, Is.EqualTo(1));
+            Assert.That(repaired, Is.SameAs(middle));
+        }
+
+        [TestCase(0f)]
+        [TestCase(33f)]
+        [TestCase(80f)]
+        public void RepairOneByOne_CostsTheSameAsRepairAll(float reputation)
+        {
+            var rep = new ReputationModel(reputation);
+            var prices = new StationPrices(new[] { 0, 100, 100, 100, 100, 100, 100 }, 2, 37);
+            ShipChain oneByOne = MakeBrokenTrain(80f, 10f, 75f, 90f);
+            ShipChain together = MakeBrokenTrain(80f, 10f, 75f, 90f);
+            int quoted = StationServices.QuoteRepair(together, 5000, rep, out _, out _, prices).Cost;
+
+            var wallet = new CreditWallet(5000);
+            int labels = 0;
+            int total = 0;
+            for (DLNode<ShipModuleState> n = oneByOne.Hull.Next; n != null; n = n.Next)
+            {
+                labels += StationServices.QuoteRepairModule(oneByOne, n, 5000, rep, prices).Cost;
+                StationServices.RepairModule(true, wallet, oneByOne, n, rep, out int spent, prices);
+                total += spent;
+            }
+
+            StationServices.RepairAllMalfunctioning(true, new CreditWallet(5000), together, rep, out _, out int all, prices);
+            Assert.That(all, Is.GreaterThan(0));
+            Assert.That(total, Is.EqualTo(all));
+            Assert.That(labels, Is.EqualTo(all));
+            Assert.That(quoted, Is.EqualTo(all));
+            Assert.That(wallet.Balance, Is.EqualTo(5000 - all));
+            Assert.That(StationServices.QuoteRepair(oneByOne, 5000, rep, out _, out _, prices).IsNeeded, Is.False);
+        }
+
+        [Test]
+        public void RepairModule_TakesNoMoney_WhenItCannotRepair()
+        {
+            var rep = new ReputationModel(80f);
+            ShipChain chain = MakeBrokenTrain(80f, 40f, 80f);
+            DLNode<ShipModuleState> broken = chain.Hull.Next;
+            var wallet = new CreditWallet(39);
+            Assert.That(StationServices.RepairModule(true, wallet, chain, broken, rep, out int spent),
+                Is.EqualTo(StationServiceStatus.InsufficientCredits));
+            Assert.That(spent, Is.EqualTo(0));
+            wallet.Earn(1);
+            Assert.That(StationServices.RepairModule(false, wallet, chain, broken, rep, out _), Is.EqualTo(StationServiceStatus.NotDocked));
+
+            // Arızalı sayılmayan hasar "Tümünü Onar"da da onarılmaz
+            Assert.That(StationServices.RepairModule(true, wallet, chain, broken.Next, rep, out _), Is.EqualTo(StationServiceStatus.NothingToDo));
+
+            DLNode<ShipModuleState> lost = chain.Attached.Tail;
+            Assert.That(chain.TryBreakAfter(lost.Prev), Is.True);
+            Assert.That(StationServices.RepairModule(true, wallet, chain, lost, rep, out _), Is.EqualTo(StationServiceStatus.InvalidModule));
+            Assert.That(wallet.Balance, Is.EqualTo(40));
+            Assert.That(chain.NeedsStationRepair(broken), Is.True);
+        }
+
+        [Test]
+        public void RepairModule_AndItsQuote_AllocateNothing()
+        {
+            var rep = new ReputationModel(80f);
+            ShipChain chain = MakeBrokenTrain(80f, 80f);
+            var wallet = new CreditWallet(100000);
+            DLNode<ShipModuleState> wagon = chain.Attached.Tail;
+            Assert.That(() =>
+            {
+                StationServices.QuoteRepairModule(chain, wagon, wallet.Balance, rep);
+                StationServices.RepairModule(true, wallet, chain, wagon, rep, out _);
+                wagon.Value.Integrity = 10f;
+            }, Is.Not.AllocatingGCMemory());
+        }
     }
 }

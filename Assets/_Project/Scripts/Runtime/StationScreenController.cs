@@ -66,6 +66,7 @@ namespace Game.Runtime
         private readonly OfferLabels _offerLabels = new OfferLabels();
         private WagonPanelTexts _wagonTexts;
         private WagonPanel _wagonPanel;
+        private RepairFlash _repairFlash;
         private MarketActions _marketActions;
         private MarketPanelTexts _marketTexts;
         private MarketPanel _marketPanel;
@@ -152,7 +153,9 @@ namespace Game.Runtime
             }
 
             _wagonTexts = new WagonPanelTexts(hudController.Economy);
-            _wagonPanel = new WagonPanel(_wagonTexts, _confirm, _silhouettes);
+            RepairShowTuning show = hudController.Rules.RepairShow;
+            _repairFlash = new RepairFlash(ShipChain.MaxChainLength, show.RowFlashSeconds, show.RowFlashBlinks);
+            _wagonPanel = new WagonPanel(_wagonTexts, _confirm, _silhouettes, _repairFlash);
             var cargo = new CargoManifest<CargoLabel>(MaxHeldCargo);
             _marketActions = new MarketActions(_market, _offerLabels, cargo, Platform, hudController.Tracks);
             _marketTexts = new MarketPanelTexts(
@@ -210,8 +213,28 @@ namespace Game.Runtime
             _marketDirty = true;
         }
 
+        /// <summary>Tek, toplu veya kitle yapılan her onarımda o vagonun satırını yakar. O(k), 0 GC.</summary>
+        private void HandleModuleRepaired(DLNode<ShipModuleState> node)
+            => _repairFlash.Show(node.Value.ModuleId, Time.unscaledTime);
+
+        /// <summary>Onarılan satırın çerçevesinin şu anki parlaklığı (0..1). O(k), 0 GC.</summary>
+        public float RowFlashOf(int moduleId) => _repairFlash.AlphaAt(moduleId, Time.unscaledTime);
+
+        private void OnDestroy()
+        {
+            if (chainController != null && chainController.Chain != null)
+            {
+                chainController.Chain.ModuleRepaired -= HandleModuleRepaired;
+            }
+        }
+
         private void Start()
         {
+            if (chainController != null && chainController.Chain != null)
+            {
+                chainController.Chain.ModuleRepaired += HandleModuleRepaired;
+            }
+
             CargoDefinition vip = FindCargo(VipCargoKey);
             _offerLabels.Set(StationMarket.VipOfferId, vip);
             _vipCargo = vip != null ? vip.ToOffer(StationMarket.VipOfferId) : default;
@@ -385,6 +408,9 @@ namespace Game.Runtime
                     break;
                 case WagonAction.RepairAll:
                     ExecuteRepairAll();
+                    break;
+                case WagonAction.Repair:
+                    RepairWagon(_wagonTexts.GetRow(index).Node);
                     break;
                 case WagonAction.MoveForward:
                 case WagonAction.MoveBack:
@@ -744,6 +770,22 @@ namespace Game.Runtime
             _cacheDirty = true;
         }
 
+        /// <summary>Yalnızca verilen vagonu onarır; satırdaki Onar düğmesi çağırır. O(n).</summary>
+        public void RepairWagon(DLNode<ShipModuleState> node)
+        {
+            if (node == null || !CanExecuteStationAction(out ShipChain chain, out CreditWallet wallet, out ReputationModel rep))
+            {
+                return;
+            }
+
+            StationServiceStatus status = StationServices.RepairModule(
+                hudController.Plan.IsDocked, wallet, chain, node, rep, out int spent, Prices);
+            ClearConfirm();
+            _statusMessage = WagonMessages.RepairOne(
+                status, WagonPanelTexts.KindLabel(node.Value.Kind) + " vagonu", spent, hudController.Rules.Wagons.MalfunctionPercent);
+            _cacheDirty = true;
+        }
+
         private void ExecuteBuy(ModuleDefinition definition, int definitionId)
         {
             if (definition == null || !CanExecuteStationAction(out ShipChain chain, out CreditWallet wallet, out ReputationModel rep))
@@ -941,6 +983,7 @@ namespace Game.Runtime
             ShipFlightSimulation flight = shipController != null ? shipController.Simulation : null;
             _wagonTexts.RefreshServices(chain, flight, credits, rep, Prices);
             _wagonTexts.RefreshRows(chain, rep, Prices, hudController.Map, hudController.Plan.StartNodeId);
+            _wagonTexts.RefreshRowRepairs(chain, credits, rep, Prices);
             _wagonTexts.RefreshCards(purchasableModules, chain, credits, rep, Prices);
         }
 

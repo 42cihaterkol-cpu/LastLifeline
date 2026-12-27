@@ -101,6 +101,56 @@ namespace Game.Tests.PlayMode
         }
 
         [UnityTest]
+        public IEnumerator RepairButtonOfOneWagon_RepairsOnlyIt_AndOpensTheRingThere()
+        {
+            yield return LoadGame();
+            DLNode<ShipModuleState> first = Chain.Hull.Next;
+            DLNode<ShipModuleState> second = first.Next;
+            Chain.ApplyDamage(first, first.Value.MaxIntegrity * 0.8f);
+            Chain.ApplyDamage(second, second.Value.MaxIntegrity * 0.8f);
+            yield return null;
+            Material yellow = LookOf(first);
+            Assert.That(LookOf(second), Is.SameAs(yellow));
+            Vector3 ring = default;
+            int rings = 0;
+            Wagons.ModuleRepaired += place =>
+            {
+                ring = place;
+                rings++;
+            };
+            int credits = Hud.Credits;
+            int all = StationServices.QuoteRepair(Chain, credits, Hud.ReputationModel, out int broken, out _, Station.Prices).Cost;
+            Assert.That(broken, Is.EqualTo(2));
+
+            Station.RepairWagon(second);
+            yield return null;
+            Assert.That(credits - Hud.Credits, Is.EqualTo(all / 2), "İki tek onarım, toplu onarım kadar tutmalı.");
+            Assert.That(LookOf(second), Is.Not.SameAs(yellow));
+            Assert.That(LookOf(first), Is.SameAs(yellow), "Öbür vagon arızalı kalmalı.");
+            Assert.That(rings, Is.EqualTo(1));
+            Assert.That(ring.x, Is.EqualTo(second.Value.Position.X).Within(0.01f), "Halka onarılan vagonda çıkmalı.");
+            Assert.That(ring.z, Is.EqualTo(second.Value.Position.Z).Within(0.01f));
+            Assert.That(IsRingShown(), Is.True);
+            yield return new WaitForSecondsRealtime(0.15f);
+            Assert.That(Station.RowFlashOf(second.Value.ModuleId), Is.GreaterThan(0f), "Onarılan satır yanmalı.");
+            Assert.That(Station.RowFlashOf(first.Value.ModuleId), Is.EqualTo(0f), "Öbür satır yanmamalı.");
+
+            Station.RepairWagon(second);
+            Assert.That(credits - Hud.Credits, Is.EqualTo(all / 2), "Sağlam vagon para düşürmemeli.");
+
+            // Toplu onarım, onardığı bütün satırları yakar
+            yield return new WaitForSecondsRealtime(Hud.Rules.RepairShow.RowFlashSeconds);
+            Assert.That(Station.RowFlashOf(second.Value.ModuleId), Is.EqualTo(0f), "Çerçeve sönmeli.");
+            Chain.ApplyDamage(second, second.Value.MaxIntegrity * 0.8f);
+            StationServices.RepairAllMalfunctioning(
+                true, Hud.Wallet, Chain, Hud.ReputationModel, out int repaired, out _, Station.Prices);
+            Assert.That(repaired, Is.EqualTo(2));
+            yield return new WaitForSecondsRealtime(0.15f);
+            Assert.That(Station.RowFlashOf(first.Value.ModuleId), Is.GreaterThan(0f));
+            Assert.That(Station.RowFlashOf(second.Value.ModuleId), Is.GreaterThan(0f));
+        }
+
+        [UnityTest]
         public IEnumerator BrokenCockpit_StaysYellow_UntilTheRescueShipIsDone()
         {
             yield return LoadGame();

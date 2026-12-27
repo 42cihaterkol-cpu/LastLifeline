@@ -64,6 +64,15 @@ namespace Game.Runtime
             _ => "Onarım yalnızca istasyonda yapılabilir.",
         };
 
+        /// <param name="status">Tek vagon onarımının sonucu.</param>
+        /// <param name="name">Vagonun adı.</param>
+        /// <param name="spent">Ödenen kredi.</param>
+        /// <param name="malfunctionPercent">Vagonun arızalı sayıldığı can yüzdesi.</param>
+        public static string RepairOne(StationServiceStatus status, string name, int spent, int malfunctionPercent = 30)
+            => status == StationServiceStatus.Success ? name + " onarıldı (-" + spent + " kr)."
+                : status == StationServiceStatus.NothingToDo ? name + " arızalı değil (<= %" + malfunctionPercent + ")."
+                : Repair(status, 0, 0, malfunctionPercent);
+
         /// <summary>Kopup geride kalan vagonlar istasyona yanaşınca silindi.</summary>
         public static string Lost(int wagons) => wagons + " vagon geride kaldı ve yüküyle kayboldu.";
 

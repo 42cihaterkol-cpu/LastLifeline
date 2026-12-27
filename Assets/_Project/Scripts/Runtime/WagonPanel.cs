@@ -13,6 +13,9 @@ namespace Game.Runtime
         Refuel,
         RefillAmmo,
         RepairAll,
+
+        /// <summary>Yalnızca satırdaki vagonu onarır.</summary>
+        Repair,
         MoveForward,
         MoveBack,
 
@@ -22,6 +25,44 @@ namespace Game.Runtime
         /// <summary>Hurda düğmesine basıldı; onay henüz alınmamış olabilir.</summary>
         Scrap,
         Buy,
+    }
+
+    /// <summary>Vagon satırındaki yazı ve düğmelerin yatay yeri; hepsi satırın içinde, soldan sağa. O(1), 0 GC.</summary>
+    public readonly struct WagonRowLayout
+    {
+        public const float ArrowWidth = 44f;
+        private const float Left = 14f;
+        private const float Gap = 8f;
+
+        /// <param name="innerWidth">Satırın genişliği.</param>
+        public WagonRowLayout(float innerWidth)
+        {
+            TradeWidth = innerWidth * 0.17f;
+            RepairWidth = innerWidth * 0.14f;
+            ScrapX = innerWidth - TradeWidth - Gap;
+            SellX = ScrapX - TradeWidth - Gap;
+            RepairX = SellX - RepairWidth - Gap;
+            DownX = RepairX - ArrowWidth - 12f;
+            UpX = DownX - ArrowWidth - 6f;
+            NameX = Left;
+            NameWidth = innerWidth * 0.2f;
+            HealthX = NameX + NameWidth;
+            HealthWidth = UpX - HealthX - Gap;
+        }
+
+        public float NameX { get; }
+        public float NameWidth { get; }
+        public float HealthX { get; }
+        public float HealthWidth { get; }
+        public float UpX { get; }
+        public float DownX { get; }
+        public float RepairX { get; }
+        public float RepairWidth { get; }
+        public float SellX { get; }
+        public float ScrapX { get; }
+
+        /// <summary>Sat ve Hurda düğmelerinin genişliği.</summary>
+        public float TradeWidth { get; }
     }
 
     /// <summary>
@@ -39,7 +80,8 @@ namespace Game.Runtime
         private const string LabelNoWagons = "Kokpit dışında bağlı vagon yok.";
         private const float ButtonGap = 10f;
         private const float RowHeight = 54f;
-        private const float ArrowWidth = 44f;
+        private const float ButtonHeight = 42f;
+        private const float ScrollBarWidth = 22f;
         private const int CardColumns = 3;
         private const float CardHeight = 100f;
         private const float CardGap = 8f;
@@ -47,6 +89,7 @@ namespace Game.Runtime
         private readonly WagonPanelTexts _texts;
         private readonly ConfirmTimer _confirm;
         private readonly Texture2D[] _silhouettes;
+        private readonly RepairFlash _flash;
         private GUIStyle _textStyle;
         private GUIStyle _smallStyle;
         private GUIStyle _noteStyle;
@@ -58,11 +101,13 @@ namespace Game.Runtime
         /// <param name="texts">Panelin hazır yazıları.</param>
         /// <param name="confirm">İkinci tıklamayı bekleyen düğmeyi kırmızı çizmek için okunur.</param>
         /// <param name="silhouettes">Sırası <see cref="ModuleKind"/> değeri olan vagon siluetleri.</param>
-        public WagonPanel(WagonPanelTexts texts, ConfirmTimer confirm, Texture2D[] silhouettes)
+        /// <param name="flash">Az önce onarılan satırların çerçevesi.</param>
+        public WagonPanel(WagonPanelTexts texts, ConfirmTimer confirm, Texture2D[] silhouettes, RepairFlash flash)
         {
             _texts = texts;
             _confirm = confirm;
             _silhouettes = silhouettes;
+            _flash = flash;
         }
 
         /// <summary>Yazı stillerini verir; ilk çizimden önce bir kez çağrılır.</summary>
@@ -120,16 +165,14 @@ namespace Game.Runtime
 
         private void DrawRows(float x, float y, float width, float cardsY)
         {
-            float nameW = width * 0.27f;
-            float healthW = width * 0.2f;
-            float tradeW = width * 0.17f;
-            Text(new Rect(x + 14f, y, nameW, 28f), "VAGON", _smallStyle, Muted);
-            Text(new Rect(x + 14f + nameW, y, healthW, 28f), "CAN", _smallStyle, Muted);
+            float innerWidth = width - ScrollBarWidth;
+            var at = new WagonRowLayout(innerWidth);
+            Text(new Rect(x + at.NameX, y, at.NameWidth, 28f), "VAGON", _smallStyle, Muted);
+            Text(new Rect(x + at.HealthX, y, at.HealthWidth, 28f), "CAN", _smallStyle, Muted);
             y += 30f;
 
             int count = _texts.RowCount;
             float listHeight = Mathf.Max(54f, cardsY - y - 10f);
-            float innerWidth = width - 22f;
             _scroll = GUI.BeginScrollView(
                 new Rect(x, y, width, listHeight),
                 _scroll,
@@ -144,25 +187,39 @@ namespace Game.Runtime
             {
                 float rowY = i * RowHeight;
                 ref readonly WagonRow row = ref _texts.GetRow(i);
-                Fill(new Rect(0f, rowY, innerWidth, RowHeight - 4f), Row);
-                Text(new Rect(14f, rowY + 7f, nameW, 36f), row.Name, _textStyle, OffWhite);
-                Text(new Rect(14f + nameW, rowY + 7f, healthW, 36f), row.Health, _textStyle, row.IsDamaged ? Warning : OffWhite);
-
-                var down = new Rect(innerWidth - (tradeW * 2f) - 28f - ArrowWidth, rowY + 4f, ArrowWidth, 42f);
-                var up = new Rect(down.x - ArrowWidth - 6f, rowY + 4f, ArrowWidth, 42f);
-                Press(up, "▲", i > 0, Slate, WagonAction.MoveForward, i);
-                Press(down, "▼", i < count - 1, Slate, WagonAction.MoveBack, i);
-
                 int moduleId = row.Node.Value.ModuleId;
+                DrawRowBack(new Rect(0f, rowY, innerWidth, RowHeight - 4f), _flash.AlphaAt(moduleId, Time.unscaledTime));
+                Text(new Rect(at.NameX, rowY + 7f, at.NameWidth, 36f), row.Name, _textStyle, OffWhite);
+                Text(new Rect(at.HealthX, rowY + 7f, at.HealthWidth, 36f), row.Health, _textStyle, row.IsDamaged ? Warning : OffWhite);
+
+                float buttonY = rowY + 4f;
+                Press(new Rect(at.UpX, buttonY, WagonRowLayout.ArrowWidth, ButtonHeight), "▲", i > 0, Slate, WagonAction.MoveForward, i);
+                Press(new Rect(at.DownX, buttonY, WagonRowLayout.ArrowWidth, ButtonHeight), "▼", i < count - 1, Slate, WagonAction.MoveBack, i);
+                Press(new Rect(at.RepairX, buttonY, at.RepairWidth, ButtonHeight),
+                    row.RepairLabel, row.CanRepair, Slate, WagonAction.Repair, i);
+
                 bool sellArmed = _confirm.IsArmed(moduleId, ConfirmKind.Sell);
                 bool scrapArmed = _confirm.IsArmed(moduleId, ConfirmKind.Scrap);
-                Press(new Rect(innerWidth - (tradeW * 2f) - 16f, rowY + 4f, tradeW, 42f),
+                Press(new Rect(at.SellX, buttonY, at.TradeWidth, ButtonHeight),
                     sellArmed ? row.SellConfirmLabel : row.SellLabel, !row.IsDamaged, sellArmed ? Danger : Slate, WagonAction.Sell, i);
-                Press(new Rect(innerWidth - tradeW - 8f, rowY + 4f, tradeW, 42f),
+                Press(new Rect(at.ScrapX, buttonY, at.TradeWidth, ButtonHeight),
                     scrapArmed ? row.ScrapConfirmLabel : row.ScrapLabel, true, scrapArmed ? Danger : Slate, WagonAction.Scrap, i);
             }
 
             GUI.EndScrollView();
+        }
+
+        /// <summary>Satırın zemini; yeni onarılan satırda turkuaz çerçeve belirir. Çerçeve düğmelerin dışında kalır.</summary>
+        private static void DrawRowBack(Rect rect, float flash)
+        {
+            const float Border = 3f;
+            if (flash > 0f)
+            {
+                Fill(rect, Color.Lerp(Row, Turquoise, flash));
+                rect = new Rect(rect.x + Border, rect.y + Border, rect.width - (Border * 2f), rect.height - (Border * 2f));
+            }
+
+            Fill(rect, Row);
         }
 
         private void DrawCards(float x, float y, float width)

@@ -261,5 +261,50 @@ namespace Game.Tests.EditMode
                 Is.EqualTo("Kısmi onarım: Kokpit onarıldı (-40 kr)."));
             Assert.That(WagonMessages.Repair(StationServiceStatus.Success, 2, 80), Is.EqualTo("2 arızalı vagon onarıldı (-80 kr)."));
         }
+
+        [Test]
+        public void RowRepairButton_ShowsThePrice_AndIsClosedForHealthyWagonsOrShortCredits()
+        {
+            var reputation = new ReputationModel(80f);
+            ShipChain chain = BuildTrain(ModuleKind.Freight, ModuleKind.Turret, ModuleKind.BioCargo);
+            chain.ApplyDamage(chain.Hull.Next, 80f);
+            chain.ApplyDamage(chain.Hull.Next.Next, 40f);
+            WagonPanelTexts texts = BuildRows(chain);
+
+            texts.RefreshRowRepairs(chain, 40, reputation, StationPrices.Default);
+            Assert.That(texts.GetRow(0).RepairLabel, Is.EqualTo("Onar  40 kr"));
+            Assert.That(texts.GetRow(0).CanRepair, Is.True);
+            Assert.That(texts.GetRow(1).CanRepair, Is.False, "Arızalı olmayan vagonda düğme kapalı olmalı.");
+            Assert.That(texts.GetRow(2).CanRepair, Is.False);
+            Assert.That(texts.GetRow(2).RepairLabel, Is.EqualTo("Onarım Yok"));
+
+            texts.RefreshRowRepairs(chain, 39, reputation, StationPrices.Default);
+            Assert.That(texts.GetRow(0).RepairLabel, Is.EqualTo("Onar  40 kr"), "Para yetmese de ücret görünmeli.");
+            Assert.That(texts.GetRow(0).CanRepair, Is.False);
+        }
+
+        [TestCase(1330f)]
+        [TestCase(1000f)]
+        public void RowButtons_StayInTheRow_AndDoNotOverlap(float width)
+        {
+            var row = new WagonRowLayout(width);
+            Assert.That(row.HealthX, Is.GreaterThanOrEqualTo(row.NameX + row.NameWidth));
+            Assert.That(row.UpX, Is.GreaterThan(row.HealthX + row.HealthWidth));
+            Assert.That(row.HealthWidth, Is.GreaterThan(width * 0.13f), "\"%30  (arızalı)\" sığmalı.");
+            Assert.That(row.DownX, Is.GreaterThan(row.UpX + WagonRowLayout.ArrowWidth));
+            Assert.That(row.RepairX, Is.GreaterThan(row.DownX + WagonRowLayout.ArrowWidth));
+            Assert.That(row.SellX, Is.GreaterThan(row.RepairX + row.RepairWidth));
+            Assert.That(row.ScrapX, Is.GreaterThan(row.SellX + row.TradeWidth));
+            Assert.That(row.ScrapX + row.TradeWidth, Is.LessThan(width));
+        }
+
+        [Test]
+        public void RepairOneMessages_TellWhatHappened()
+        {
+            Assert.That(WagonMessages.RepairOne(StationServiceStatus.Success, "Taret vagonu", 40),
+                Is.EqualTo("Taret vagonu onarıldı (-40 kr)."));
+            Assert.That(WagonMessages.RepairOne(StationServiceStatus.InsufficientCredits, "Taret vagonu", 0),
+                Is.EqualTo("Onarım için yetersiz kredi."));
+        }
     }
 }

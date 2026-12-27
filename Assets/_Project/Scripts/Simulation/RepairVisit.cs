@@ -33,6 +33,12 @@ namespace Game.Simulation
         /// <summary>Tamir bitince çıkan turkuaz halka.</summary>
         public BlastSettings Ring;
 
+        /// <summary>Vagon Bakım listesinde onarılan satırın çerçevesinin süresi (sn).</summary>
+        public float RowFlashSeconds;
+
+        /// <summary>Çerçevenin bu sürede kaç kez yanıp söndüğü.</summary>
+        public int RowFlashBlinks;
+
         /// <summary>Oyunun değerleri. O(1).</summary>
         public static RepairShowTuning Default => new RepairShowTuning
         {
@@ -44,6 +50,8 @@ namespace Game.Simulation
             WeldInterval = 0.09f,
             Weld = new BlastSettings { Radius = 0.55f, Seconds = 0.4f, Sparks = 8 },
             Ring = new BlastSettings { Radius = 2f, Seconds = 0.9f, Sparks = 0 },
+            RowFlashSeconds = 1.2f,
+            RowFlashBlinks = 2,
         };
     }
 
