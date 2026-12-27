@@ -3,7 +3,7 @@ using static Game.Runtime.UiPainter;
 
 namespace Game.Runtime
 {
-    /// <summary>İstasyonda yan düğmelerle geçilen ekranlar.</summary>
+    /// <summary>İstasyonda sağdaki düğmelerle geçilen ekranlar.</summary>
     public enum StationTab
     {
         Wagons = 0,
@@ -11,91 +11,95 @@ namespace Game.Runtime
         Route = 2,
     }
 
+    /// <summary>Sağdaki istasyon düğmelerinin isteği; işi ekran değil, onu açan sınıf yapar.</summary>
+    public enum DockAction
+    {
+        None = 0,
+        OpenMarket,
+        OpenWagons,
+        OpenRoute,
+    }
+
     /// <summary>
-    /// Panelin solundaki ROTA, PAZAR ve VAGON BAKIM düğmeleri ile panelin ortak ölçüsü; Pazar ve Vagon
-    /// ekranlarında aynı yerdedir, rota haritasında sağ ortada ve harita düğmelerinin tarzındadır.
-    /// Yalnızca çizer ve basılan düğmeyi bildirir. Katman: <c>Game.Runtime</c>. O(1), 0 GC.
+    /// Pazar ve Vagon Bakım panelinin yeri: sağdaki düğmelerin ve kredi panelinin solunda kalan boşluğun ortası. Boşluk
+    /// darsa panel yazılarıyla birlikte küçülür. Katman: <c>Game.Runtime</c>. O(1), 0 GC.
+    /// </summary>
+    public readonly struct StationPanelLayout
+    {
+        /// <summary>Panelin genişliği; pazardaki en uzun yazılar kesilmeden sığar.</summary>
+        public const float PanelWidth = 1400f;
+
+        private const float MaxPanelHeight = 960f;
+        private const float Margin = 12f;
+        private const float VerticalMargin = 20f;
+
+        public StationPanelLayout(float pixelWidth, float pixelHeight)
+        {
+            var map = new RouteMapLayout(pixelWidth, pixelHeight);
+            float right = Mathf.Min(map.LabelRight * map.Scale, FlightHudScreen.CreditLeftInPixels(pixelWidth, pixelHeight));
+            Scale = Mathf.Min(pixelHeight / 1080f, right / (PanelWidth + (2f * Margin)));
+            Width = pixelWidth / Scale;
+            Height = pixelHeight / Scale;
+
+            float height = Mathf.Min(MaxPanelHeight, Height - (2f * VerticalMargin));
+            Panel = new Rect(((right / Scale) - PanelWidth) * 0.5f, (Height - height) * 0.5f, PanelWidth, height);
+        }
+
+        public float Scale { get; }
+
+        /// <summary>Ölçeklenmiş ekran.</summary>
+        public float Width { get; }
+        public float Height { get; }
+        public Rect Panel { get; }
+    }
+
+    /// <summary>
+    /// Sağ ortadaki ROTA, PAZAR ve VAGON BAKIM düğmeleri; istasyonun ilk ekranında, Pazar'da, Vagon Bakım'da ve rota
+    /// haritasında aynı yerde durur, rota haritasının sol düğmeleriyle aynı tarzdadır. Yalnızca çizer ve basılan düğmeyi
+    /// bildirir. Katman: <c>Game.Runtime</c>. O(1), ilk çizimden sonra 0 GC.
     /// </summary>
     public sealed class StationRail
     {
-        /// <summary>İstasyon panelinin genişliği.</summary>
-        public const float PanelWidth = 1240f;
-
-        private const float ReferenceHeight = 1080f;
-        private const float ScreenMargin = 20f;
-        private const float Width = 190f;
-        private const float Top = 24f;
-        private const float ButtonHeight = 78f;
-        private const float Gap = 12f;
-        private const float PanelGap = 14f;
-
         // Yukarıdan aşağıya; bütün ekranlar bu sırayı kullanır
         private static readonly StationTab[] Order = { StationTab.Route, StationTab.Market, StationTab.Wagons };
 
-        private GUIStyle _buttonStyle;
         private GUIStyle _plateStyle;
-
-        /// <summary>Yazı stilini verir; ilk çizimden önce bir kez çağrılır.</summary>
-        public void SetStyles(GUIStyle button) => _buttonStyle = button;
-
-        /// <summary>Düğmeleri alt alta çizer; açık olan ekranınki turkuaz dolguludur ve ona basmak bir şey değiştirmez.</summary>
-        /// <param name="screenWidth">Ölçeklenmiş ekran genişliği.</param>
-        /// <param name="open">Açık olan ekran.</param>
-        public DockAction Draw(float screenWidth, StationTab open)
-        {
-            DockAction action = DockAction.None;
-            var rect = new Rect(PanelLeft(screenWidth) - PanelGap - Width, Top, Width, ButtonHeight);
-            for (int row = 0; row < TabCount; row++)
-            {
-                if (TabButton(rect, TabAt(row), open))
-                {
-                    action = ActionOf(TabAt(row));
-                }
-
-                rect.y += ButtonHeight + Gap;
-            }
-
-            return action;
-        }
 
         public static int TabCount => Order.Length;
 
         /// <summary>Yukarıdan sayılan sıradaki ekran. O(1).</summary>
         public static StationTab TabAt(int row) => Order[row];
 
-        private static DockAction ActionOf(StationTab tab) => tab switch
-        {
-            StationTab.Market => DockAction.OpenMarket,
-            StationTab.Wagons => DockAction.OpenWagons,
-            _ => DockAction.OpenRoute,
-        };
-
         /// <summary>
-        /// Rota haritasında aynı üç düğmeyi sağ ortaya, soldaki harita düğmelerinin aynalanmış haliyle çizer. Açık olan ROTA
-        /// turkuaz dolguludur. İlk çizimden sonra 0 GC.
+        /// Düğmeleri kendi ölçeğiyle, diğer ekranların üstüne çizer. Açık olan ekranınki turkuaz dolguludur ve basılmaz.
         /// </summary>
-        public DockAction DrawOnRoute(in RouteMapLayout layout)
+        /// <param name="open">Açık olan ekran; istasyonun ilk ekranında <c>null</c>.</param>
+        public DockAction Draw(StationTab? open)
         {
+            var layout = new RouteMapLayout(Screen.width, Screen.height);
+            Matrix4x4 oldMatrix = GUI.matrix;
+            int oldDepth = GUI.depth;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(layout.Scale, layout.Scale, 1f));
+            GUI.depth = -10;
+
             _plateStyle = _plateStyle ?? RouteMapPanel.CreatePlateStyle();
             _plateStyle.fontSize = layout.PlateFontSize;
             DockAction action = DockAction.None;
             for (int row = 0; row < TabCount; row++)
             {
-                if (PlateTab(layout.Right(row), TabAt(row)))
+                StationTab tab = TabAt(row);
+                bool isOpen = open == tab;
+                if (RouteMapPanel.PlateButton(
+                    layout.Right(row), Title(tab), isOpen ? OffWhite : RouteMapPanel.PlateEdge, true,
+                    isOpen ? Turquoise : RouteMapPanel.Plate, !isOpen, false, _plateStyle))
                 {
-                    action = ActionOf(TabAt(row));
+                    action = ActionOf(tab);
                 }
             }
 
+            GUI.matrix = oldMatrix;
+            GUI.depth = oldDepth;
             return action;
-        }
-
-        private bool PlateTab(Rect rect, StationTab tab)
-        {
-            bool isOpen = tab == StationTab.Route;
-            return RouteMapPanel.PlateButton(
-                rect, Title(tab), isOpen ? OffWhite : RouteMapPanel.PlateEdge, stripOnRight: true,
-                isOpen ? Turquoise : RouteMapPanel.Plate, clickable: !isOpen, dimmed: false, _plateStyle);
         }
 
         /// <summary>Ekranın düğmede ve panel başlığında yazan adı.</summary>
@@ -106,18 +110,11 @@ namespace Game.Runtime
             _ => "ROTA",
         };
 
-        /// <summary>Panel ile yan düğmeler dar ekranda da yan yana sığacak ölçek.</summary>
-        public static float ScaleFor(float width, float height)
+        private static DockAction ActionOf(StationTab tab) => tab switch
         {
-            const float NeededWidth = PanelWidth + Width + PanelGap + (2f * ScreenMargin);
-            return Mathf.Min(height / ReferenceHeight, width / NeededWidth);
-        }
-
-        /// <summary>Panel ortada durur; solunda düğmelere yer kalmıyorsa gerektiği kadar sağa kayar.</summary>
-        public static float PanelLeft(float screenWidth)
-            => Mathf.Max((screenWidth - PanelWidth) * 0.5f, ScreenMargin + Width + PanelGap);
-
-        private bool TabButton(Rect rect, StationTab tab, StationTab open)
-            => BorderButton(rect, Title(tab), tab == open ? Turquoise : Navy, _buttonStyle) && tab != open;
+            StationTab.Market => DockAction.OpenMarket,
+            StationTab.Wagons => DockAction.OpenWagons,
+            _ => DockAction.OpenRoute,
+        };
     }
 }

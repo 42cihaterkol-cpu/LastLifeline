@@ -53,6 +53,7 @@ namespace Game.Runtime
         /// <summary>Sağ üstteki kredi panelinin genişliği; vagon çubuğu buna çarpmaz.</summary>
         public const float CreditPanelWidth = 240f;
 
+        private const float CreditPanelEdge = 10f;
         private const float CreditPanelBottom = 112f;
         private const float DockPanelWidth = 330f;
         private const float DockPanelHeight = 190f;
@@ -274,13 +275,17 @@ namespace Game.Runtime
             Text(rect, text, _centerStyle, Turquoise);
         }
 
+        /// <summary>Kredi panelinin sol kenarı, ölçeklenmemiş piksel; istasyon paneli bunun solunda kalır. O(1).</summary>
+        public static float CreditLeftInPixels(float width, float height)
+            => width - ((CreditPanelWidth + CreditPanelEdge) * FlightHudLayout.ScaleFor(height));
+
         /// <summary>Kredi paneli yalnızca rota ekranında gizlenir; orada yeri düğmelerindir. O(1).</summary>
         public static bool IsCreditShownOn(GameScreen screen) => screen != GameScreen.StarMapEditor;
 
         /// <summary>Sağ üstteki sabit kredi ve sefer sonu tahmini gelir paneli.</summary>
         private void DrawCreditPanel(in FlightHudState state, float screenWidth)
         {
-            var panel = new Rect(screenWidth - CreditPanelWidth - 10f, 8f, CreditPanelWidth, CreditPanelBottom - 8f);
+            var panel = new Rect(screenWidth - CreditPanelWidth - CreditPanelEdge, 8f, CreditPanelWidth, CreditPanelBottom - 8f);
             Panel(panel);
 
             float x = panel.x + 14f;

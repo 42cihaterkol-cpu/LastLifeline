@@ -19,7 +19,7 @@ Oyuncu bir uzay trenini yönetir. İstasyondan yük ve yolcu alır, rotasını s
 
 1. **İstasyon:** Oyun Alpha Dock'ta başlar. Trende iki biyo vagon ve bir taret vardır; ilk biyo vagon Ceres'e gidecek yükle doludur.
    - **PAZAR:** Yük al, sütunlara göre sırala, Otomatik Yükle, tamir kiti al.
-   - **VAGON ve GELİŞTİRME:** Vagon al, sat, hurdaya ayır, sırasını değiştir; yakıt, mermi ve onarım al.
+   - **VAGON BAKIM:** Vagon al, sat, hurdaya ayır, sırasını değiştir; yakıt, mermi ve onarım al.
    - **ROTA:** Harita. İstasyonları sırayla tıkla, Güvenli, Kestirme veya Önerilen Rota'yı seç.
 2. **Sefer:** Tren yalnız ileri ve geri gider. Güvenli hat daha az, kestirme daha çok tehlikelidir.
    - Asteroitler ve asteroit yağmurları vagonlara hasar verir veya bağlantıyı koparır.

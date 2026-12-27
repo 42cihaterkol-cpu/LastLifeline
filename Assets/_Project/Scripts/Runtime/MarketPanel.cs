@@ -56,7 +56,7 @@ namespace Game.Runtime
         private const float ContentsRowHeight = 52f;
         private const float OffersTitleHeight = 40f;
         private static readonly string[] ColumnTitles = { "Ad", "Teslim ücreti", "Hedef", "Kütle", "Oran", "Kriz", "Nadirlik", "Vagon" };
-        private static readonly float[] ColumnWidths = { 0.2f, 0.12f, 0.13f, 0.055f, 0.055f, 0.12f, 0.095f, 0.125f };
+        private static readonly float[] ColumnWidths = { 0.207f, 0.102f, 0.127f, 0.046f, 0.043f, 0.165f, 0.083f, 0.127f };
 
         private readonly MarketPanelTexts _texts;
         private readonly WagonPanelTexts _wagons;

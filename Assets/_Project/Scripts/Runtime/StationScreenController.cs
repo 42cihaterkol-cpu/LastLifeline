@@ -60,7 +60,6 @@ namespace Game.Runtime
         private bool _marketDirty = true;
         private bool _wasDockedForMarket;
         private StationTab _activeTab;
-        private readonly DockMenuScreen _dockMenu = new DockMenuScreen();
         private readonly StationRail _rail = new StationRail();
         private readonly ConfirmTimer _confirm = new ConfirmTimer();
         private readonly SellAskWindow _sellAsk = new SellAskWindow();
@@ -269,11 +268,13 @@ namespace Game.Runtime
                 _sellAsk.Close();
                 if (IsDockMenuVisible())
                 {
-                    EnsureStyles();
-                    HandleDockAction(_dockMenu.Draw());
+                    HandleDockAction(_rail.Draw(null));
+                }
+                else if (IsRouteScreenVisible())
+                {
+                    HandleDockAction(_rail.Draw(StationTab.Route));
                 }
 
-                DrawRailOnRouteScreen();
                 return;
             }
 
@@ -293,15 +294,11 @@ namespace Game.Runtime
 
             Matrix4x4 oldMatrix = GUI.matrix;
             int oldDepth = GUI.depth;
-            float scale = StationRail.ScaleFor(Screen.width, Screen.height);
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+            var layout = new StationPanelLayout(Screen.width, Screen.height);
+            GUI.matrix = Matrix4x4.Scale(new Vector3(layout.Scale, layout.Scale, 1f));
             GUI.depth = -10; // Uçuş HUD'unun üstünde çizilir ve tıklamayı önce alır.
 
-            float screenWidth = Screen.width / scale;
-            float screenHeight = Screen.height / scale;
-            float h = Mathf.Min(960f, screenHeight - 40f);
-            const float w = StationRail.PanelWidth;
-            var panel = new Rect(StationRail.PanelLeft(screenWidth), (screenHeight - h) * 0.5f, w, h);
+            Rect panel = layout.Panel;
 
             // Satış / hurda sorusu açıkken alttaki hiçbir düğme tıklanamaz
             bool asking = _sellAsk.IsOpen;
@@ -311,7 +308,7 @@ namespace Game.Runtime
 
             float x = panel.x + 28f;
             float y = panel.y + 14f;
-            float contentW = w - 48f;
+            float contentW = panel.width - 48f;
 
             Text(new Rect(x, y, contentW, 40f), StationRail.Title(_activeTab), _titleStyle, Turquoise);
             string storm = hudController.StormText;
@@ -355,12 +352,12 @@ namespace Game.Runtime
             }
 
             // En son: tıklama paneli değiştirse de bu karenin çizimi tek panelle tamamlanmış olur
-            HandleDockAction(_rail.Draw(screenWidth, _activeTab));
+            HandleDockAction(_rail.Draw(_activeTab));
 
             GUI.enabled = true;
             if (asking)
             {
-                HandleSellAnswer(_sellAsk.Draw(screenWidth, screenHeight, panel));
+                HandleSellAnswer(_sellAsk.Draw(layout.Width, layout.Height, panel));
             }
 
             GUI.matrix = oldMatrix;
@@ -521,28 +518,13 @@ namespace Game.Runtime
             return wasOpen;
         }
 
-        /// <summary>ROTA ekranı açıkken aynı yan düğmeleri aynı yere çizer. O(1), 0 GC.</summary>
-        private void DrawRailOnRouteScreen()
-        {
-            if (hudController == null || hudController.IsGameOver || hudController.Plan == null || !hudController.Plan.IsDocked
-                || hudController.ScreenStack == null || !hudController.ScreenStack.TryPeek(out GameScreen top)
-                || top != GameScreen.StarMapEditor)
-            {
-                return;
-            }
+        /// <summary>İstasyonda rota haritası açıkken <c>true</c>. O(1), 0 GC.</summary>
+        private bool IsRouteScreenVisible()
+            => hudController != null && !hudController.IsGameOver && hudController.Plan != null && hudController.Plan.IsDocked
+                && hudController.ScreenStack != null && hudController.ScreenStack.TryPeek(out GameScreen top)
+                && top == GameScreen.StarMapEditor;
 
-            EnsureStyles();
-            Matrix4x4 oldMatrix = GUI.matrix;
-            int oldDepth = GUI.depth;
-            var layout = new RouteMapLayout(Screen.width, Screen.height);
-            GUI.matrix = Matrix4x4.Scale(new Vector3(layout.Scale, layout.Scale, 1f));
-            GUI.depth = -10;
-            HandleDockAction(_rail.DrawOnRoute(in layout));
-            GUI.matrix = oldMatrix;
-            GUI.depth = oldDepth;
-        }
-
-        /// <summary>Giriş ve yan düğmelerin işini yapar. O(k), 0 GC.</summary>
+        /// <summary>Sağdaki düğmelerin işini yapar. O(k), 0 GC.</summary>
         private void HandleDockAction(DockAction action)
         {
             switch (action)
@@ -556,9 +538,6 @@ namespace Game.Runtime
                 case DockAction.OpenRoute:
                     ClearConfirm();
                     hudController.ShowDockScreen(GameScreen.StarMapEditor);
-                    break;
-                case DockAction.ToggleRoute:
-                    hudController.ToggleStarMapScreen();
                     break;
             }
         }
@@ -586,11 +565,6 @@ namespace Game.Runtime
             }
 
             hudController.ShowDockScreen(GameScreen.Station);
-        }
-
-        private void OnDestroy()
-        {
-            _dockMenu.Release();
         }
 
         /// <summary>Bekleyen satış onayını iptal eder; yalnızca "tekrar tıkla" mesajını siler, diğer mesajlara dokunmaz. O(1).</summary>
@@ -622,14 +596,11 @@ namespace Game.Runtime
             _textStyle.hover.textColor = Color.white;
             _textStyle.active.textColor = Color.white;
             _titleStyle = new GUIStyle(_textStyle) { fontSize = 30, fontStyle = FontStyle.Bold };
-            var titleCentered = new GUIStyle(_titleStyle) { alignment = TextAnchor.MiddleCenter };
             _cardValueStyle = new GUIStyle(_textStyle) { fontSize = 34, fontStyle = FontStyle.Bold };
             _smallStyle = new GUIStyle(_textStyle) { fontSize = 18, fontStyle = FontStyle.Bold };
             _cardNoteStyle = new GUIStyle(_textStyle) { fontSize = 16 };
             var smallCentered = new GUIStyle(_smallStyle) { alignment = TextAnchor.MiddleCenter };
             _buttonStyle = new GUIStyle(_textStyle) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            _dockMenu.SetStyles(titleCentered, _buttonStyle);
-            _rail.SetStyles(_buttonStyle);
             _marketPanel.SetStyles(_textStyle, _smallStyle, smallCentered, _cardNoteStyle, _buttonStyle);
             _wagonPanel.SetStyles(_textStyle, _smallStyle, _cardNoteStyle, _buttonStyle);
             _sellAsk.SetStyles(_titleStyle, new GUIStyle(_textStyle) { wordWrap = true }, _buttonStyle);

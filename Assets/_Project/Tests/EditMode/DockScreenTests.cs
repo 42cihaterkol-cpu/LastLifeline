@@ -5,8 +5,7 @@ using Game.Runtime;
 namespace Game.Tests.EditMode
 {
     /// <summary>
-    /// Katman: <c>Game.Tests.EditMode</c>. İstasyon giriş düğmeleri ve panel yanındaki düğmeler: ölçek, panelin yeri,
-    /// yuvarlak düğmenin tıklama alanı ve ekran adları.
+    /// Katman: <c>Game.Tests.EditMode</c>. Pazar / Vagon Bakım panelinin yeri ile sağdaki düğmelerin adları.
     /// </summary>
     public class DockScreenTests
     {
@@ -14,35 +13,36 @@ namespace Game.Tests.EditMode
 
         [TestCase(1920f, 1080f, 1f)]
         [TestCase(2560f, 1440f, 1.33333f)]
-        [TestCase(1280f, 1080f, 1f)]
-        [TestCase(640f, 1080f, 0.5f)]
-        public void DockMenu_ShrinksToFitTheScreen(float width, float height, float expected)
+        [TestCase(1280f, 720f, 0.66667f)]
+        public void Panel_KeepsItsSizeOnWideScreens(float width, float height, float expected)
         {
-            Assert.That(DockMenuScreen.ScaleFor(width, height), Is.EqualTo(expected).Within(Tolerance));
+            Assert.That(new StationPanelLayout(width, height).Scale, Is.EqualTo(expected).Within(Tolerance));
         }
 
-        [TestCase(1920f, 1080f, 1f)]
-        [TestCase(1484f, 1080f, 1f)]
-        [TestCase(742f, 1080f, 0.5f)]
-        public void Panel_ShrinksUntilTheRailFits(float width, float height, float expected)
+        [TestCase(1920f, 1080f)]
+        [TestCase(2560f, 1440f)]
+        [TestCase(1280f, 720f)]
+        [TestCase(1920f, 1200f)]
+        [TestCase(1280f, 1024f)]
+        [TestCase(1024f, 768f)]
+        [TestCase(2560f, 1080f)]
+        [TestCase(3840f, 1080f)]
+        public void Panel_StaysLeftOfTheButtonsAndTheCredits(float width, float height)
         {
-            Assert.That(StationRail.ScaleFor(width, height), Is.EqualTo(expected).Within(Tolerance));
-        }
+            var layout = new StationPanelLayout(width, height);
+            var buttons = new RouteMapLayout(width, height);
+            float left = layout.Panel.x * layout.Scale;
+            float right = layout.Panel.xMax * layout.Scale;
+            Assert.That(left, Is.GreaterThan(0f));
+            Assert.That(right, Is.LessThan(FlightHudScreen.CreditLeftInPixels(width, height)));
+            for (int i = 0; i < RouteMapLayout.RightCount; i++)
+            {
+                Assert.That(right, Is.LessThan(buttons.Right(i).x * buttons.Scale), "Düğme " + i);
+            }
 
-        [Test]
-        public void Panel_IsCentered_UnlessTheRailNeedsTheSpace()
-        {
-            Assert.That(StationRail.PanelLeft(1920f), Is.EqualTo(340f));
-            Assert.That(StationRail.PanelLeft(1484f), Is.EqualTo(224f), "20 kenar + 190 düğme + 14 boşluk");
-        }
-
-        [Test]
-        public void RoundButton_IgnoresItsCorners()
-        {
-            var center = new Vector2(100f, 100f);
-            Assert.That(DockMenuScreen.IsInsideCircle(center, center, 150f), Is.True);
-            Assert.That(DockMenuScreen.IsInsideCircle(new Vector2(175f, 100f), center, 150f), Is.True, "tam kenar");
-            Assert.That(DockMenuScreen.IsInsideCircle(new Vector2(170f, 170f), center, 150f), Is.False, "köşe");
+            Assert.That((left + right) * 0.5f, Is.LessThan(width * 0.5f), "Panel ortanın solunda durmalı.");
+            Assert.That(layout.Panel.y, Is.GreaterThanOrEqualTo(0f));
+            Assert.That(layout.Panel.yMax, Is.LessThanOrEqualTo(layout.Height));
         }
 
         [Test]
