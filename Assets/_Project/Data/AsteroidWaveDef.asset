@@ -64,8 +64,7 @@ MonoBehaviour:
     SpeedMax: 1.22
     AngleJitterDegrees: 10
     CollisionBounce: 0.85
-    LeaveSpeed: 10
-    LeaveAcceleration: 10
+    SlideSpeed: 8
     CouplingZone: 0.6
     CouplingDrift: 1.5
     CrowdedDelay: 0.4

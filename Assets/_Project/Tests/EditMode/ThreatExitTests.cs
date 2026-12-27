@@ -86,7 +86,7 @@ namespace Game.Tests.EditMode
 
         [TestCase(20f, -6f)]
         [TestCase(-14f, 6f)]
-        [TestCase(20f, 0f)]
+        [TestCase(30f, -9f)]
         public void StoneWhoseTimeIsUp_DoesNotVanishOnScreen(float z, float speedZ)
         {
             ShipChain chain = CreateTrain();
@@ -105,7 +105,7 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void NearStation_StonesFlyAway_WithoutBreaking_AndTheShowerStops()
+        public void NearStation_NoNewStones_AndTheOthersKeepTheirLine()
         {
             ShipChain chain = CreateTrain();
             CorridorCombatSimulation combat = CreateCombat();
@@ -118,7 +118,7 @@ namespace Game.Tests.EditMode
             int below = SpawnStone(combat, 34f, -12f, 6f);
             int unseen = SpawnStone(combat, 38f, 40f, -8f, warning: 1f);
 
-            combat.SendAsteroidsAway();
+            combat.StopNewAsteroids();
             Assert.That(combat.IsAsteroidShowerActive, Is.False);
             Assert.That(Find(combat, unseen).IsActive, Is.False, "Henüz görünmeyen taş gelmemeli.");
             Assert.That(Find(combat, above).IsActive && Find(combat, below).IsActive, Is.True, "Görünen taşlar bir anda silinmemeli.");
@@ -130,15 +130,17 @@ namespace Game.Tests.EditMode
                 Move(combat, chain, ref x);
                 SideThreatState stone = Find(combat, below);
                 lastBelow = stone.IsActive ? stone.Position.Z : lastBelow;
+                AssertKeepsItsWay(stone, 6f);
+                AssertKeepsItsWay(Find(combat, above), -8f);
             });
 
             Assert.That(goneAbove, Is.GreaterThan(WidestView));
-            Assert.That(lastBelow, Is.LessThan(-WidestView), "Alttaki taş aşağı doğru çıkmalı.");
+            Assert.That(lastBelow, Is.GreaterThan(WidestView), "Alttan gelen taş üstten çıkmalı.");
             Assert.That(broken, Is.EqualTo(0));
         }
 
         [Test]
-        public void LeavingStones_DoNotKeepTheShowerAlive()
+        public void StonesPastTheTrain_DoNotKeepTheShowerAlive()
         {
             ShipChain chain = CreateTrain();
             CorridorCombatSimulation combat = CreateCombat();
@@ -157,7 +159,155 @@ namespace Game.Tests.EditMode
             }
 
             Assert.That(ended, Is.EqualTo(1));
-            Assert.That(combat.ActiveThreatCount, Is.EqualTo(1), "Yağmur biterken son taş hâlâ uzaklaşıyor olmalı.");
+            Assert.That(combat.ActiveThreatCount, Is.EqualTo(1), "Yağmur biterken son taş hâlâ yoluna devam ediyor olmalı.");
+        }
+
+        private static void AssertKeepsItsWay(in SideThreatState stone, float speedZ)
+        {
+            if (stone.IsActive)
+            {
+                Assert.That(stone.Velocity.Z, Is.EqualTo(speedZ), "Taşın yönü ve karşıya geçme hızı değişmemeli.");
+            }
+        }
+
+        /// <summary>Süre biter, istasyona yaklaşılır, tren durur: üstten ve alttan gelen taş hep aynı yöne gider.</summary>
+        [TestCase(20f, -7f)]
+        [TestCase(-15f, 5f)]
+        public void ComingStone_NeverTurnsBack_WhateverHappens(float z, float speedZ)
+        {
+            ShipChain chain = CreateTrain();
+            CorridorCombatSimulation combat = CreateCombat();
+            float x = 0f;
+            Move(combat, chain, ref x);
+            int id = SpawnStone(combat, 60f, z, speedZ, lifetime: 0.6f);
+            float last = z;
+            int steps = 0;
+            FollowUntilGone(id, combat, () =>
+            {
+                steps++;
+                if (steps == 60)
+                {
+                    combat.StopNewAsteroids();
+                }
+
+                if (steps < 100)
+                {
+                    Move(combat, chain, ref x);
+                }
+                else
+                {
+                    combat.StepDepartures(chain, Dt, 60f);
+                }
+
+                SideThreatState stone = Find(combat, id);
+                AssertKeepsItsWay(stone, speedZ);
+                if (stone.IsActive)
+                {
+                    Assert.That((stone.Position.Z - last) * speedZ, Is.GreaterThan(0f), "Taş geri gitti.");
+                    last = stone.Position.Z;
+                }
+            });
+            Assert.That(last * z, Is.LessThan(0f), "Taş geldiği yandan değil, karşı yandan çıkmalı.");
+        }
+
+        /// <summary>Kafa kafaya, yandan sıyırarak ve arkadan yetişerek değen taşlar.</summary>
+        [TestCase(0f, 9f, -9f)]
+        [TestCase(0.02f, 9f, -9f)]
+        [TestCase(-1.2f, 6f, -10f)]
+        [TestCase(0.4f, 10f, 4f)]
+        [TestCase(-0.7f, -4f, -11f)]
+        public void StonesThatTouch_SlideAside_ButNeverTurnBack(float offsetX, float speedA, float speedB)
+        {
+            ShipChain chain = CreateTrain();
+            CorridorCombatSimulation combat = CreateCombat();
+            float x = 0f;
+            Move(combat, chain, ref x);
+            int a = SpawnStone(combat, 80f, 14f, speedA);
+            int b = SpawnStone(combat, 80f + offsetX, 20f, speedB);
+            float widest = 0f;
+            for (int i = 0; i < 200; i++)
+            {
+                float before = Find(combat, a).Position.X;
+                Move(combat, chain, ref x);
+                SideThreatState stoneA = Find(combat, a);
+                SideThreatState stoneB = Find(combat, b);
+                AssertKeepsItsWay(stoneA, speedA);
+                AssertKeepsItsWay(stoneB, speedB);
+                Assert.That(MathF.Abs(stoneA.Position.X - before), Is.LessThan(0.5f), "Taş yana ışınlanmamalı.");
+                widest = MathF.Max(widest, MathF.Abs(stoneB.Position.X - stoneA.Position.X));
+            }
+
+            Assert.That(widest, Is.GreaterThan(MathF.Abs(offsetX) + 0.3f), "Değen taşlar birbirine yol vermeli.");
+        }
+
+        [Test]
+        public void NearStation_StoneOnTheTrainsLine_StillHits()
+        {
+            ShipChain chain = CreateTrain();
+            CorridorCombatSimulation combat = CreateCombat();
+            float x = 0f;
+            Move(combat, chain, ref x);
+            int hits = 0;
+            combat.ThreatImpactedModule += _ => hits++;
+
+            // Taş 1 saniye sonra trenin hattına varır; vagon o anda oradadır
+            float wagon = chain.Hull.Next.Value.Position.X + Cruise;
+            SpawnStone(combat, wagon, 8f, -8f);
+            combat.StopNewAsteroids();
+            for (int i = 0; i < 100; i++)
+            {
+                Move(combat, chain, ref x);
+            }
+
+            Assert.That(hits, Is.EqualTo(1));
+        }
+
+        /// <summary>Üst üste birçok yağmur ve tek taş: sahadaki hiçbir taş hiçbir anda yön değiştirmez.</summary>
+        [Test]
+        public void WholeShowers_NoStoneEverTurnsBack()
+        {
+            var ways = new float[48];
+            var ids = new int[48];
+            for (uint seed = 1; seed <= 12; seed++)
+            {
+                ShipChain chain = CreateTrain();
+                CorridorCombatSimulation combat = CreateCombat();
+                Array.Clear(ids, 0, ids.Length);
+                float x = 0f;
+                Move(combat, chain, ref x);
+                combat.TriggerAsteroidShower(x + 5f, 0f, hazardFactor: 2f, seed: seed);
+                for (int i = 0; i < 1500; i++)
+                {
+                    if (i % 60 == 0 && i < 900)
+                    {
+                        SpawnStone(combat, x + 10f, i % 120 == 0 ? 30f : -16f, i % 120 == 0 ? -9f : 6f);
+                    }
+
+                    if (i == 900)
+                    {
+                        combat.StopNewAsteroids();
+                    }
+
+                    Move(combat, chain, ref x);
+                    for (int s = 0; s < combat.MaxThreats; s++)
+                    {
+                        SideThreatState stone = combat.GetThreatSlot(s);
+                        if (stone.Phase != ThreatPhase.Attacking)
+                        {
+                            continue;
+                        }
+
+                        if (ids[s] != stone.ThreatId)
+                        {
+                            ids[s] = stone.ThreatId;
+                            ways[s] = stone.Velocity.Z;
+                        }
+
+                        Assert.That(stone.Velocity.Z, Is.EqualTo(ways[s]), "Taş yön veya hız değiştirdi.");
+                        Assert.That(stone.Velocity.Z, Is.Not.EqualTo(0f));
+                    }
+                }
+            }
         }
 
         [Test]
@@ -210,7 +360,7 @@ namespace Game.Tests.EditMode
             combat.AsteroidDestroyed += () => events++;
 
             const float Reach = 110f; // kenetliyken kamera iyice geri çekilir
-            combat.SendAsteroidsAway();
+            combat.StopNewAsteroids();
             combat.WithdrawRaiders();
             Assert.That(combat.ActiveThreatCount, Is.EqualTo(2), "Varışta ekrandan bir anda silinmemeliler.");
             float raiderSeen = 0f;
@@ -240,7 +390,7 @@ namespace Game.Tests.EditMode
 
             int shots = 0;
             combat.RaiderFired += _ => shots++;
-            combat.SendAsteroidsAway(); // istasyon bölgesine girildi
+            combat.StopNewAsteroids(); // istasyon bölgesine girildi
             for (int i = 0; i < 600; i++)
             {
                 Move(combat, chain, ref x);
@@ -261,13 +411,13 @@ namespace Game.Tests.EditMode
             TestDelegate visit = () =>
             {
                 combat.SpawnRaider(chain, RaiderType.Heavy, ThreatSide.Top, 0f);
-                SpawnStone(combat, x + 20f, 10f, -5f, lifetime: 0.5f);
+                SpawnStone(combat, x + 20f, 10f, -8f, lifetime: 0.5f);
                 for (int i = 0; i < 200; i++)
                 {
                     Move(combat, chain, ref x);
                 }
 
-                combat.SendAsteroidsAway();
+                combat.StopNewAsteroids();
                 combat.WithdrawRaiders();
                 for (int i = 0; i < 600; i++)
                 {

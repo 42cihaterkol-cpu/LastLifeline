@@ -190,12 +190,12 @@ namespace Game.Runtime
         private bool _rewinding;
         private bool _sheltered;
 
-        /// <summary>Hedef istasyona bu mesafe kala asteroitler uzaklaşır. O(1).</summary>
+        /// <summary>Hedef istasyona bu mesafe kala yeni asteroit gelmez. O(1).</summary>
         public float StationClearDistance => asteroidWaves.StationClearDistance;
 
         /// <summary>
-        /// Trenin istasyon yaklaşma bölgesinde olup olmadığını bildirir. Bölgeye girerken sahadaki asteroitler
-        /// patlamadan uzaklaşır, içeride yenisi üretilmez; başlamış korsan baskını varışa kadar sürer. O(C), 0 GC.
+        /// Trenin istasyon yaklaşma bölgesinde olup olmadığını bildirir. Bölgede yeni asteroit üretilmez,
+        /// sahadakiler kendi hattında devam eder; başlamış korsan baskını varışa kadar sürer. O(C), 0 GC.
         /// </summary>
         public void SetStationApproach(bool near)
         {
@@ -212,7 +212,7 @@ namespace Game.Runtime
 
             _showers.CancelShower();
             _raids.Cancel();
-            _combat.SendAsteroidsAway();
+            _combat.StopNewAsteroids();
         }
 
         /// <summary>
@@ -252,12 +252,12 @@ namespace Game.Runtime
             _showers.RestartSpawnTimer(CurrentShowers);
         }
 
-        /// <summary>Sahadakiler patlamadan uzaklaşır; baskın da bittiği için isabet sayıları sıfırlanır. O(C + n), 0 GC.</summary>
+        /// <summary>Yeni taş gelmez, sahadakiler geçip gider, korsanlar çekilir; baskın da bittiği için isabet sayıları sıfırlanır. O(C + n), 0 GC.</summary>
         private void EndRaidAndSendAway()
         {
             if (_combat != null)
             {
-                _combat.SendAsteroidsAway();
+                _combat.StopNewAsteroids();
                 _combat.WithdrawRaiders();
             }
 
@@ -272,7 +272,7 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>İstasyon güvenli bölgesi: açıkken sahadakiler uzaklaşır ve yenisi üretilmez. O(n), 0 GC.</summary>
+        /// <summary>İstasyon güvenli bölgesi: açıkken sahadakiler çarpmadan geçip gider ve yenisi üretilmez. O(n), 0 GC.</summary>
         public void SetSafeZone(bool safe)
         {
             _safeZone = safe;

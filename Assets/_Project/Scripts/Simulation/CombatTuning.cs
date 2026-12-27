@@ -29,7 +29,7 @@ namespace Game.Simulation
     }
 
     /// <summary>
-    /// Asteroitlerin hızı, boyu, dayanıklılığı, birbirinden sekmesi ve sahadan ayrılması; <c>WaveDefinition</c> asset'inden gelir.
+    /// Asteroitlerin hızı, boyu, dayanıklılığı, ve birbirinin yanından geçmesi; <c>WaveDefinition</c> asset'inden gelir.
     /// "Growth" alanları en küçük taştan (0) en büyüğe (1) doğru eklenen paydır. Katman: <c>Game.Simulation</c> (saf C#).
     /// </summary>
     [Serializable]
@@ -70,14 +70,11 @@ namespace Game.Simulation
         public float SpeedMax;
         public float AngleJitterDegrees;
 
-        /// <summary>Çarpışan iki taş bu kadar güçlü seker; birbirine hasar vermezler.</summary>
+        /// <summary>Değen iki taş yana doğru bu kadar güçlü seker; birbirine hasar vermezler.</summary>
         public float CollisionBounce;
 
-        /// <summary>Süresi dolan veya istasyona yaklaşılınca gönderilen taş, trenden bu hızla uzaklaşır.</summary>
-        public float LeaveSpeed;
-
-        /// <summary>Uzaklaşan taşın hızlanması.</summary>
-        public float LeaveAcceleration;
+        /// <summary>Değen taşların birbirinin yanından geçmek için yana kayma hızı.</summary>
+        public float SlideSpeed;
 
         /// <summary>Vagonun ortasından (0) ucuna (1) doğru, bu noktadan sonrası bağlantı sayılır ve vagon kopar.</summary>
         public float CouplingZone;
@@ -118,8 +115,7 @@ namespace Game.Simulation
             SpeedMax = 1.22f,
             AngleJitterDegrees = 10f,
             CollisionBounce = 0.85f,
-            LeaveSpeed = 10f,
-            LeaveAcceleration = 10f,
+            SlideSpeed = 8f,
             CouplingZone = 0.6f,
             CouplingDrift = 1.5f,
             CrowdedDelay = 0.4f,

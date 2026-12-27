@@ -48,10 +48,10 @@ namespace Game.Runtime
         [SerializeField, Range(0f, 1f)] private float showerLatestStart = 0.6f;
         [Tooltip("Her kaçıncı tekil asteroit sırası boş geçilir.")]
         [SerializeField, Min(1)] private int skippedTurn = 3;
-        [Tooltip("İstasyona bu kadar yol kala yeni asteroit gelmez, sahadakiler patlamadan uzaklaşır.")]
+        [Tooltip("İstasyona bu kadar yol kala yeni asteroit gelmez; sahadakiler kendi hattında geçip gider.")]
         [SerializeField, Min(0f)] private float stationClearDistance = 60f;
 
-        [Header("Taşların hızı, boyu, sekmesi ve uzaklaşması")]
+        [Header("Taşların hızı, boyu, ve yana kayması")]
         [SerializeField] private AsteroidTuning asteroid = AsteroidTuning.Default;
 
         [Header("Parçalanma görüntüsü (hasar vermez)")]

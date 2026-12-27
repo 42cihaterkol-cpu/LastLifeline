@@ -135,7 +135,7 @@ namespace Game.Tests.EditMode
                 1.3f, 0.78f, 0.9f, 2.15f, 1.8f, 0.85f, 0.6f, 0.35f,
                 0.65f, 0.8f, 0.55f, 1.15f, 0.75f, 0.5f, 1.2f, 0.7f, 0.55f,
                 0.14f, 0.15f, 0.78f, 1.22f, 10f, 0.85f,
-                10f, 10f, // uzaklaşan taşın hızı ve ivmesi
+                8f, // değen taşların yana kayma hızı
                 0.6f, 1.5f,
                 0.4f, 0.9f, 120f,
             };
@@ -614,7 +614,7 @@ namespace Game.Tests.EditMode
         {
             var combat = new CorridorCombatSimulation(maxThreats: 8);
             AsteroidTuning asteroid = AsteroidTuning.Default;
-            asteroid.LeaveSpeed = 0f;
+            asteroid.SlideSpeed = 0f;
             Assert.Throws<ArgumentOutOfRangeException>(() => combat.ConfigureAsteroids(in asteroid));
 
             RaiderSettings raider = RaiderSettings.Default;

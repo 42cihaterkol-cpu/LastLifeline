@@ -48,9 +48,6 @@ namespace Game.Simulation
         public float SpawnDelay;
         public float SpawnDelayRemaining;
 
-        /// <summary>Taş artık saldırmaz: patlamadan trenden uzaklaşır ve ekrandan çıkınca silinir.</summary>
-        public bool Leaving;
-
         /// <summary>Yan yana uçan korsanın türü; <c>None</c> ise tehdit düz hatta ilerler.</summary>
         public RaiderType Raider;
         public RaiderStage Stage;
@@ -297,7 +294,7 @@ namespace Game.Simulation
             _showerScaling = scaling;
         }
 
-        /// <summary>Sonraki asteroitlerin hız, boy, hasar ve uzaklaşma değerlerini ayarlar. O(1), 0 GC.</summary>
+        /// <summary>Sonraki asteroitlerin hız, boy, hasar ve yana kayma değerlerini ayarlar. O(1), 0 GC.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Boy, can, yarıçap, hız veya süre pozitif değilse.</exception>
         public void ConfigureAsteroids(in AsteroidTuning tuning)
         {
@@ -305,7 +302,7 @@ namespace Game.Simulation
                 && tuning.SizeBase > 0f && tuning.HitPointsBase > 0f && tuning.HitRadius > 0f && tuning.RadiusBase > 0f
                 && tuning.SpeedMin > 0f && tuning.SpeedMax >= tuning.SpeedMin && tuning.SpawnDelayMax >= 0f
                 && tuning.TopWarningSeconds >= 0f && tuning.DamageBase >= 0f && tuning.CrowdedDelay >= 0f
-                && tuning.LeaveSpeed > 0f && tuning.LeaveAcceleration > 0f))
+                && tuning.SlideSpeed > 0f))
             {
                 throw new ArgumentOutOfRangeException(nameof(tuning), "Asteroit ayarları geçersiz.");
             }
@@ -861,15 +858,15 @@ namespace Game.Simulation
                     continue;
                 }
 
-                MoveThreat(ref threat, hullPos, deltaTime);
+                MoveThreat(ref threat, deltaTime);
                 if (CheckCollisionAgainstChain(chain, ref threat) || IsOutOfBounds(in threat, hullPos))
                 {
                     DeactivateThreat(i);
                 }
             }
 
-            // 1b. Aktif asteroid–asteroid çarpışma, pozisyon ayrıştırma ve esnek sekme (O(n²), 0 GC)
-            ResolveAsteroidCollisions();
+            // 1b. Aktif asteroid–asteroid teması: taşlar yana kayar, geri dönmez (O(n²), 0 GC)
+            ResolveAsteroidCollisions(deltaTime);
 
             // 2. Bağlı taret vagonlarının kendi konumu merkezli sınırlı yarıçaplı savunma ateşlemesi (> %30 aktif olmalı)
             for (DLNode<ShipModuleState> n = chain.Attached.Head; n != null; n = n.Next)
@@ -923,24 +920,12 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// Tehdidi hattında ilerletir. Süresi dolan tehdit ekranda silinmez, uzaklaşmaya başlar: trenden yana doğru
-        /// hızlanır, zaten hızlı uzaklaşıyorsa hızını korur. O(1), 0 GC.
+        /// Taşı kendi hattında ilerletir; yönü ve karşıya geçme hızı hiç değişmez. Süresi dolan taş da ekranda silinmez,
+        /// görüş alanından çıkana kadar yoluna devam eder. O(1), 0 GC.
         /// </summary>
-        private void MoveThreat(ref SideThreatState threat, FlightVector2 hull, float deltaTime)
+        private void MoveThreat(ref SideThreatState threat, float deltaTime)
         {
             threat.RemainingLifetime -= deltaTime;
-            threat.Leaving |= threat.RemainingLifetime <= 0f;
-            if (threat.Leaving)
-            {
-                float outward = threat.Position.Z >= hull.Z ? 1f : -1f;
-                float speed = threat.Velocity.Z * outward;
-                if (speed < _tuning.LeaveSpeed)
-                {
-                    speed = MathF.Min(_tuning.LeaveSpeed, speed + (_tuning.LeaveAcceleration * deltaTime));
-                    threat.Velocity = new FlightVector2(threat.Velocity.X, speed * outward);
-                }
-            }
-
             threat.Position = new FlightVector2(
                 threat.Position.X + (threat.Velocity.X * deltaTime),
                 threat.Position.Z + (threat.Velocity.Z * deltaTime));
@@ -951,35 +936,26 @@ namespace Game.Simulation
                 || MathF.Abs(threat.Position.Z - hull.Z) > MaxLateralCullDistance;
 
         /// <summary>
-        /// Yağmuru keser ve sahadaki taşları gönderir: patlamadan uzaklaşıp ekrandan çıkarlar. Henüz görünmeyenler
-        /// silinir. O(C), 0 GC.
+        /// Yeni taş gelmesini keser: yağmur biter, henüz görünmeyen taşlar silinir. Sahadakilere dokunmaz; kendi hatlarında
+        /// devam ederler. O(C), 0 GC.
         /// </summary>
-        public void SendAsteroidsAway()
+        public void StopNewAsteroids()
         {
             _waves.Clear();
             _shower = default;
             for (int i = 0; i < _threats.Length; i++)
             {
                 ref SideThreatState threat = ref _threats[i];
-                if (!threat.IsActive || threat.Raider != RaiderType.None)
-                {
-                    continue;
-                }
-
-                if (threat.Phase == ThreatPhase.Warning)
+                if (threat.Phase == ThreatPhase.Warning && threat.Raider == RaiderType.None)
                 {
                     DeactivateThreat(i);
-                }
-                else
-                {
-                    threat.Leaving = true;
                 }
             }
         }
 
         /// <summary>
-        /// Tren istasyondayken veya yardım beklerken yalnızca gidenleri ilerletir: kimse çarpmaz, ateş etmez, yenisi
-        /// gelmez. Önce <see cref="SendAsteroidsAway"/> ve <see cref="WithdrawRaiders"/> çağrılmış olmalıdır. O(C × M), 0 GC.
+        /// Tren istasyondayken veya yardım beklerken sahadakileri ekrandan çıkarır: taşlar kendi hatlarında geçip gider,
+        /// kimse çarpmaz, ateş etmez, yenisi gelmez. Önce <see cref="StopNewAsteroids"/> ve <see cref="WithdrawRaiders"/> çağrılmış olmalıdır. O(C × M), 0 GC.
         /// </summary>
         /// <param name="chain">Duran tren.</param>
         /// <param name="deltaTime">Zaman adımı.</param>
@@ -1014,7 +990,7 @@ namespace Game.Simulation
                     continue;
                 }
 
-                MoveThreat(ref threat, hull, deltaTime);
+                MoveThreat(ref threat, deltaTime);
                 if (IsOutOfBounds(in threat, hull))
                 {
                     DeactivateThreat(i);
@@ -1056,7 +1032,7 @@ namespace Game.Simulation
                 return;
             }
 
-            // Tüm dalgalar üretildi; saldıran taş kalmadığında yağmur biter (uzaklaşanlar beklenmez)
+            // Tüm dalgalar üretildi; süresi dolmamış taş kalmadığında yağmur biter
             if (!HasActiveShowerAsteroids())
             {
                 _shower.IsActive = false;
@@ -1175,8 +1151,11 @@ namespace Game.Simulation
             return false;
         }
 
-        /// <summary>Birbirine değen taşlar ayrılır ve seker; hasar almaz, parçalanmazlar. O(C²), 0 GC.</summary>
-        private void ResolveAsteroidCollisions()
+        /// <summary>
+        /// Birbirine değen taşlar yalnızca trenin yönünde (X) ayrılır ve seker. Koridoru geçme yönleri ve hızları (Z)
+        /// değişmez; hiçbiri geri dönmez, hasar almaz, parçalanmaz. O(C²), 0 GC.
+        /// </summary>
+        private void ResolveAsteroidCollisions(float deltaTime)
         {
             int len = _threats.Length;
             for (int i = 0; i < len; i++)
@@ -1205,49 +1184,27 @@ namespace Game.Simulation
                         continue;
                     }
 
-                    float dist;
-                    float nx;
-                    float nz;
-                    if (distSq > 1e-8f)
-                    {
-                        dist = MathF.Sqrt(distSq);
-                        float invDist = 1f / dist;
-                        nx = dx * invDist;
-                        nz = dz * invDist;
-                    }
-                    else
-                    {
-                        dist = 0f;
-                        nx = 1f;
-                        nz = 0f;
-                    }
-
                     // SizeScale kütle yaklaşık değeri: küçük taş daha belirgin ayrılır ve seker
-                    float massA = MathF.Max(0.25f, a.SizeScale);
-                    float massB = MathF.Max(0.25f, b.SizeScale);
-                    float invMassA = 1f / massA;
-                    float invMassB = 1f / massB;
+                    float invMassA = 1f / MathF.Max(0.25f, a.SizeScale);
+                    float invMassB = 1f / MathF.Max(0.25f, b.SizeScale);
                     float totalInvMass = invMassA + invMassB;
+                    float side = dx >= 0f ? 1f : -1f;
 
-                    // 1. Pozisyon ayrıştırması (iç içe geçmeyi önle)
-                    float overlap = (minDist - dist) + 0.002f;
-                    float sepA = overlap * (invMassA / totalInvMass);
-                    float sepB = overlap * (invMassB / totalInvMass);
-                    a.Position = new FlightVector2(a.Position.X - (nx * sepA), a.Position.Z - (nz * sepA));
-                    b.Position = new FlightVector2(b.Position.X + (nx * sepB), b.Position.Z + (nz * sepB));
+                    // 1. Yana kayma: yan yana sığana kadar, ama ışınlanmış gibi görünmeyecek hızda
+                    float overlap = MathF.Sqrt((minDist * minDist) - (dz * dz)) - MathF.Abs(dx) + 0.002f;
+                    float maxSlide = _tuning.SlideSpeed * deltaTime;
+                    float slideA = MathF.Min(maxSlide, overlap * (invMassA / totalInvMass));
+                    float slideB = MathF.Min(maxSlide, overlap * (invMassB / totalInvMass));
+                    a.Position = new FlightVector2(a.Position.X - (side * slideA), a.Position.Z);
+                    b.Position = new FlightVector2(b.Position.X + (side * slideB), b.Position.Z);
 
-                    // 2. Esnek hız/yön değişimi
-                    float rvx = b.Velocity.X - a.Velocity.X;
-                    float rvz = b.Velocity.Z - a.Velocity.Z;
-                    float velAlongNormal = (rvx * nx) + (rvz * nz);
-
-                    if (velAlongNormal < 0f)
+                    // 2. Esnek sekme, yalnızca birbirlerine yaklaştıkları X hızında
+                    float closing = (b.Velocity.X - a.Velocity.X) * side;
+                    if (closing < 0f)
                     {
-                        float impulse = -(1f + _tuning.CollisionBounce) * velAlongNormal / totalInvMass;
-                        float ix = impulse * nx;
-                        float iz = impulse * nz;
-                        a.Velocity = new FlightVector2(a.Velocity.X - (ix * invMassA), a.Velocity.Z - (iz * invMassA));
-                        b.Velocity = new FlightVector2(b.Velocity.X + (ix * invMassB), b.Velocity.Z + (iz * invMassB));
+                        float impulse = -(1f + _tuning.CollisionBounce) * closing * side / totalInvMass;
+                        a.Velocity = new FlightVector2(a.Velocity.X - (impulse * invMassA), a.Velocity.Z);
+                        b.Velocity = new FlightVector2(b.Velocity.X + (impulse * invMassB), b.Velocity.Z);
                     }
                 }
             }
@@ -1260,7 +1217,7 @@ namespace Game.Simulation
         {
             for (int i = 0; i < _threats.Length; i++)
             {
-                if (_threats[i].IsActive && !_threats[i].Leaving && _threats[i].Kind == ThreatKind.ShowerAsteroid)
+                if (_threats[i].IsActive && _threats[i].RemainingLifetime > 0f && _threats[i].Kind == ThreatKind.ShowerAsteroid)
                 {
                     return true;
                 }
