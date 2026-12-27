@@ -19,6 +19,7 @@ MonoBehaviour:
     FullWagons: 6
     WagonShare: 0.5
     StartChance: 0.5
+    StartStormChance: 0.75
     StartInterval: 1.5
     StartRaidShips: 1
     StartWaveStones: 2
@@ -114,10 +115,19 @@ MonoBehaviour:
     HealthPercent: 80
     RepairKits: 2
   firstStormDelay: 60
-  stormWarningSeconds: 20
+  stormWarningSeconds: 8
+  stormDurationMin: 45
   stormDurationSeconds: 75
-  stormGapMin: 60
-  stormGapMax: 120
+  stormGapMin: 20
+  stormGapMax: 30
+  stormRadius: 3
+  stormSpeed: 0.1
+  stormShow:
+    FadeSeconds: 0.8
+    NoticeSeconds: 2.5
+    ShakeMetres: 0.05
+    ShakeSpeed: 7
+    Volume: 0.45
   stormRouteCostFactor: 8
   routeNoticeSeconds: 1.4
   firstVipDelay: 30

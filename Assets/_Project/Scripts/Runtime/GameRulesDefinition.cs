@@ -79,12 +79,21 @@ namespace Game.Runtime
         [Header("Güneş Fırtınası (sn)")]
         [Tooltip("Oyun başından ilk fırtına uyarısına kadar.")]
         [SerializeField, Min(0f)] private float firstStormDelay = 60f;
-        [Tooltip("Uyarı, fırtınadan bu kadar önce çıkar.")]
-        [SerializeField, Min(0f)] private float stormWarningSeconds = 20f;
+        [Tooltip("Alan haritada belirirken zararsız olduğu süre.")]
+        [SerializeField, Min(0f)] private float stormWarningSeconds = 8f;
+        [Tooltip("Alanın açık kaldığı en az süre.")]
+        [SerializeField, Min(1f)] private float stormDurationMin = 45f;
+        [Tooltip("Alanın açık kaldığı en çok süre.")]
         [SerializeField, Min(1f)] private float stormDurationSeconds = 75f;
-        [SerializeField, Min(1f)] private float stormGapMin = 60f;
-        [SerializeField, Min(1f)] private float stormGapMax = 120f;
-        [Tooltip("Önerilen rota fırtınalı hattı bu kadar kat uzun sayar.")]
+        [SerializeField, Min(1f)] private float stormGapMin = 20f;
+        [SerializeField, Min(1f)] private float stormGapMax = 30f;
+        [Tooltip("Haritada gezen alanın yarıçapı (harita birimi; Alpha - Ceres arası 6).")]
+        [SerializeField, Min(0.1f)] private float stormRadius = 3f;
+        [Tooltip("Alanın saniyede aldığı yol (harita birimi).")]
+        [SerializeField, Min(0f)] private float stormSpeed = 0.1f;
+        [Tooltip("Kızıllık, uyarı, titreşim ve ses. Tehlikeyi değiştirmez.")]
+        [SerializeField] private StormShowTuning stormShow = StormShowTuning.Default;
+        [Tooltip("Önerilen rota, alanın değdiği hattı bu kadar kat uzun sayar.")]
         [SerializeField, Min(1f)] private float stormRouteCostFactor = 8f;
         [Tooltip("Rota seçilince ekranın ortasında çıkan ROTA SEÇİLDİ yazısının süresi (sn).")]
         [SerializeField, Min(0f)] private float routeNoticeSeconds = 1.4f;
@@ -129,6 +138,7 @@ namespace Game.Runtime
         public float StationViewMargin => stationViewMargin;
         public TankerPricing TankerPricing => tankerPricing;
         public float RouteNoticeSeconds => routeNoticeSeconds;
+        public StormShowTuning StormShow => stormShow;
         public float StormRouteCostFactor => stormRouteCostFactor;
         public float VipRewardFactor => vipRewardFactor;
         public TankerTuning Tanker => tanker;
@@ -155,7 +165,10 @@ namespace Game.Runtime
         {
             FirstStormDelay = firstStormDelay,
             StormWarning = stormWarningSeconds,
+            StormDurationMin = stormDurationMin,
             StormDuration = stormDurationSeconds,
+            StormRadius = stormRadius,
+            StormSpeed = stormSpeed,
             StormGapMin = stormGapMin,
             StormGapMax = stormGapMax,
             FirstVipDelay = firstVipDelay,

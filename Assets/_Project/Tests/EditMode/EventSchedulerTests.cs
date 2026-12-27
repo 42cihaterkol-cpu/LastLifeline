@@ -127,7 +127,7 @@ namespace Game.Tests.EditMode
             var map = new StarMap(4, 10);
             for (int i = 1; i <= 4; i++)
             {
-                map.AddNode(new StarNode(i, "S" + i, i, 0f));
+                map.AddNode(new StarNode(i, "S" + i, i == 2 || i == 3 ? 8f : -8f, i > 2 ? -6f : 6f));
             }
 
             for (int i = 1; i <= 4; i++)
@@ -146,7 +146,10 @@ namespace Game.Tests.EditMode
         {
             FirstStormDelay = 10f,
             StormWarning = 5f,
+            StormDurationMin = 20f,
             StormDuration = 20f,
+            StormRadius = 1.5f,
+            StormSpeed = 0.1f,
             StormGapMin = 30f,
             StormGapMax = 30f,
             FirstVipDelay = 8f,
@@ -167,36 +170,44 @@ namespace Game.Tests.EditMode
             events.Tick(2f, 1);
             Assert.That(events.Storm, Is.EqualTo(StormPhase.Warning));
             Assert.That(events.StormSecondsLeft, Is.EqualTo(4f).Within(0.01f));
-            int from = events.StormFromNodeId;
-            int to = events.StormToNodeId;
-            Assert.That(events.IsStormLine(to, from), Is.True);
 
             events.Tick(4f, 1);
             Assert.That(events.Storm, Is.EqualTo(StormPhase.Active));
-            Assert.That(events.StormFromNodeId, Is.EqualTo(from));
 
             events.Tick(20f, 1);
             Assert.That(events.Storm, Is.EqualTo(StormPhase.None));
-            Assert.That(events.IsStormLine(from, to), Is.False);
+            Assert.That(CountStormLines(events), Is.EqualTo(0));
             Assert.That(changes, Is.EqualTo(3));
 
             events.Tick(30f, 1);
             Assert.That(events.Storm, Is.EqualTo(StormPhase.Warning));
         }
 
+        /// <summary>Fırtına kestirmelere de değer ve oyuncunun gittiği hatta da çıkar; ama bir hat mutlaka içindedir.</summary>
         [Test]
-        public void Storm_PicksSafeLines_ButNeverTheLineBeingFlown()
+        public void Storm_CanMeetAnyLine_TheOneBeingFlownToo()
         {
             StarMap map = Map();
+            int flown = 0;
+            int shortcut = 0;
             for (uint seed = 1; seed <= 200; seed++)
             {
                 var events = new WorldEvents(map, Settings(), seed * 7919u);
-                events.Tick(11f, 2, legFromNodeId: 2, legToNodeId: 1);
+                events.Tick(11f, 2);
                 Assert.That(events.Storm, Is.EqualTo(StormPhase.Warning));
-                Assert.That(events.IsStormLine(1, 2), Is.False);
-                Assert.That(events.IsStormLine(1, 3), Is.False);
+                Assert.That(CountStormLines(events), Is.GreaterThan(0));
+                Assert.That(events.IsStormLine(1, 2), Is.EqualTo(events.IsStormLine(2, 1)));
+                flown += events.IsStormLine(1, 2) ? 1 : 0;
+                shortcut += events.IsStormLine(1, 3) ? 1 : 0;
             }
+
+            Assert.That(flown, Is.GreaterThan(30));
+            Assert.That(shortcut, Is.GreaterThan(5));
         }
+
+        private static int CountStormLines(WorldEvents events)
+            => (events.IsStormLine(1, 2) ? 1 : 0) + (events.IsStormLine(2, 3) ? 1 : 0) + (events.IsStormLine(3, 4) ? 1 : 0)
+                + (events.IsStormLine(4, 1) ? 1 : 0) + (events.IsStormLine(1, 3) ? 1 : 0);
 
         [Test]
         public void Vip_ArrivesWherePlayerIs_AndLeavesWhenTimeRunsOut()

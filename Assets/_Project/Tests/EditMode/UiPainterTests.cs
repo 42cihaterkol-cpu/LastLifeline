@@ -25,7 +25,17 @@ namespace Game.Tests.EditMode
             AssertColor(UiPainter.OffWhite, 0.92f, 0.94f, 0.97f);
             AssertColor(UiPainter.Muted, 0.62f, 0.68f, 0.78f);
             AssertColor(UiPainter.Warning, 0.95f, 0.5f, 0.32f);
-            AssertColor(UiPainter.StormOrange, 1f, 0.48f, 0.12f);
+        }
+
+        /// <summary>
+        /// Fırtına yazıları ve düğmeleri onaylanan kızıldır: haritadaki yazıyla aynı renktir ve arızalı vagonun sarısına kaymaz.
+        /// </summary>
+        [Test]
+        public void StormRed_IsTheApprovedRed_AndStaysAwayFromYellow()
+        {
+            AssertColor(UiPainter.StormRed, 1f, 0.38f, 0.33f);
+            Assert.That(ColorUtility.ToHtmlStringRGB(UiPainter.StormRed), Is.EqualTo("FF6154"));
+            Assert.That(UiPainter.StormRed.g, Is.LessThan(UiPainter.StormRed.r * 0.5f));
         }
 
         [Test]

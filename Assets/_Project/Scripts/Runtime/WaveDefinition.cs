@@ -20,8 +20,10 @@ namespace Game.Runtime
         [SerializeField, Range(0f, 1f)] private float safeShowerChance = 0.2f;
         [SerializeField, Range(0f, 1f)] private float shortcutShowerChance = 0.7f;
         [SerializeField, Min(0f)] private float showerGraceSeconds = 10f;
-        [SerializeField, Range(0f, 1f)] private float stormShowerChance = 0.9f;
-        [SerializeField, Range(0.2f, 1f)] private float stormSpawnIntervalScale = 0.5f;
+        [SerializeField, Range(0f, 1f)] private float stormShowerChance = 0.8f;
+        [SerializeField, Range(0.2f, 1f)] private float stormSpawnIntervalScale = 0.4f;
+        [Tooltip("Fırtına yağmuru, tren alana girdikten bu kadar sonra başlar (sn).")]
+        [SerializeField, Min(0f)] private float stormGraceSeconds = 1f;
 
         [Header("Yağmur dalgaları")]
         [SerializeField, Min(1f)] private float showerHazardFactor = 2f;
@@ -69,6 +71,7 @@ namespace Game.Runtime
         public float ShowerGraceSeconds => showerGraceSeconds;
         public float StormShowerChance => stormShowerChance;
         public float StormSpawnIntervalScale => stormSpawnIntervalScale;
+        public float StormGraceSeconds => stormGraceSeconds;
         public float ShowerHazardFactor => showerHazardFactor;
         public int WaveCount => waveCount;
         public int AsteroidsPerWave => asteroidsPerWave;

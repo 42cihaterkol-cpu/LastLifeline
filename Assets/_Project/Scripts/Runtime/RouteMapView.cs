@@ -48,6 +48,7 @@ namespace Game.Runtime
         private Material _ringGlowMaterial;
         private Material _redLampMaterial;
         private Material _tealLampMaterial;
+        private StormMapView _storm;
         private Transform _nebula;
         private Mesh _nebulaMesh;
 
@@ -156,8 +157,18 @@ namespace Game.Runtime
             gameObject.SetActive(false);
         }
 
+        /// <summary>Fırtınanın gezen alanını haritaya ekler; HUD bir kez çağırır.</summary>
+        public void ShowStorm(WorldEvents events)
+        {
+            if (_ready)
+            {
+                _storm = new StormMapView(transform, events);
+            }
+        }
+
         private void OnDestroy()
         {
+            _storm?.Dispose();
             Destroy(_safeDimMaterial);
             Destroy(_safeGlowMaterial);
             Destroy(_shortGlowMaterial);
@@ -174,6 +185,8 @@ namespace Game.Runtime
             {
                 return;
             }
+
+            _storm?.Tick(Time.unscaledDeltaTime);
 
             // Kenarlardaki panel ve düğmeler dar ekranlarda da sığsın
             float halfHeight = HalfHeight(_camera.aspect);

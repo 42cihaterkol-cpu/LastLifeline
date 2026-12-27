@@ -173,7 +173,7 @@ namespace Game.Tests.EditMode
 
         private static WorldEventSettings Settings() => new WorldEventSettings
         {
-            FirstStormDelay = 10f, StormWarning = 5f, StormDuration = 20f, StormGapMin = 30f, StormGapMax = 30f,
+            FirstStormDelay = 10f, StormWarning = 5f, StormDurationMin = 20f, StormDuration = 20f, StormRadius = 1.2f, StormSpeed = 0.1f, StormGapMin = 30f, StormGapMax = 30f,
             FirstVipDelay = 8f, VipStay = 15f, VipGapMin = 40f, VipGapMax = 40f,
         };
 
@@ -190,7 +190,9 @@ namespace Game.Tests.EditMode
                 Assert.That(_tracks.IsOpen(events.VipDestinationId), Is.True);
                 targets[events.VipDestinationId]++;
                 Assert.That(events.Storm, Is.EqualTo(StormPhase.Warning));
-                Assert.That(_tracks.IsOpen(events.StormFromNodeId) && _tracks.IsOpen(events.StormToNodeId), Is.True);
+                bool onOpenLine = events.IsStormLine(1, 2) || events.IsStormLine(1, 6) || events.IsStormLine(2, 6);
+                Assert.That(onOpenLine, Is.True, "Fırtına açık hatlardan birinde olmalı.");
+                Assert.That(events.Field.LeavesWayAround(events.Field.X, events.Field.Y), Is.True);
             }
 
             Assert.That(targets[2], Is.InRange(110, 190)); // iki açık hedef eşit olasılıklı
@@ -203,7 +205,7 @@ namespace Game.Tests.EditMode
             WorldEventSettings settings = Settings();
             _tracks.TryBuy(LockedTarget, true, new CreditWallet(1000));
             var events = new WorldEvents(_map, in settings, 5u, _tracks);
-            events.Tick(9f, LockedTarget, OpenTarget, LockedTarget); // keşif seferi
+            events.Tick(9f, LockedTarget); // keşif seferi
             Assert.That(events.IsVipWaiting, Is.False);
             _tracks.Arrive(LockedTarget);
             events.Tick(41f, LockedTarget);
@@ -244,7 +246,8 @@ namespace Game.Tests.EditMode
                     a.Tick(1f, station);
                     b.Tick(1f, station);
                     Assert.That(b.Storm, Is.EqualTo(a.Storm));
-                    Assert.That(b.StormFromNodeId, Is.EqualTo(a.StormFromNodeId));
+                    Assert.That(b.Field.X, Is.EqualTo(a.Field.X));
+                    Assert.That(b.Field.Y, Is.EqualTo(a.Field.Y));
                     Assert.That(b.VipDestinationId, Is.EqualTo(a.VipDestinationId));
                     Assert.That(b.IsVipWaiting, Is.EqualTo(a.IsVipWaiting));
                 }

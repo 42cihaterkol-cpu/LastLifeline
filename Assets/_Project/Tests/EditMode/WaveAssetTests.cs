@@ -32,10 +32,10 @@ namespace Game.Tests.EditMode
             {
                 w.SpawnIntervalSeconds, w.WarningSeconds, w.ThreatSpeed, w.ThreatHitPoints, w.ThreatDamage,
                 w.SafeShowerChance, w.ShortcutShowerChance, w.ShowerGraceSeconds, w.StormShowerChance,
-                w.StormSpawnIntervalScale, w.ShowerHazardFactor, w.WaveCount, w.AsteroidsPerWave, w.WaveGapSeconds,
+                w.StormSpawnIntervalScale, w.StormGraceSeconds, w.ShowerHazardFactor, w.WaveCount, w.AsteroidsPerWave, w.WaveGapSeconds,
                 w.ShowerSpeedFactor, w.ShowerHitPoints, w.ShowerDamage, w.ShowerZoneHalfWidth,
             };
-            float[] expected = { 4f, 1.2f, 7.5f, 60f, 45f, 0.2f, 0.7f, 10f, 0.9f, 0.5f, 2f, 3f, 3f, 2.2f, 1.1f, 40f, 35f, 8f };
+            float[] expected = { 4f, 1.2f, 7.5f, 60f, 45f, 0.2f, 0.7f, 10f, 0.8f, 0.4f, 1f, 2f, 3f, 3f, 2.2f, 1.1f, 40f, 35f, 8f };
             Assert.That(actual, Is.EqualTo(expected));
             Assert.That(w.Scaling, Is.EqualTo(ShowerScaling.Default));
         }

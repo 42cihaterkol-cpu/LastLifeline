@@ -338,7 +338,7 @@ namespace Game.Runtime
             if (storm != null)
             {
                 float stormX = x + 370f;
-                Text(new Rect(stormX, y - 2f, 440f, 22f), storm, _cardNoteStyle, StormOrange);
+                Text(new Rect(stormX, y - 2f, 440f, 22f), storm, _cardNoteStyle, StormRed);
                 Text(new Rect(stormX, y + 18f, 34f, 22f), hudController.SecondsText(hudController.WorldEvents.StormSecondsLeft),
                     _cardNoteStyle, OffWhite);
                 Text(new Rect(stormX + 34f, y + 18f, 300f, 22f),

@@ -68,6 +68,9 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void StormShow_MatchesTheDefaults() => Assert.That(Load().StormShow, Is.EqualTo(StormShowTuning.Default));
+
+        [Test]
         public void RepairShow_MatchesTheDefaults_AndRepairItselfIsUnchanged()
         {
             Assert.That(Load().RepairShow, Is.EqualTo(RepairShowTuning.Default));
@@ -75,15 +78,16 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void StormAndVipTimes_KeepTheOldValues()
+        public void StormAndVip_HoldTheApprovedValues()
         {
             WorldEventSettings settings = Load().ToWorldEvents();
             float[] storm =
             {
-                settings.FirstStormDelay, settings.StormWarning, settings.StormDuration, settings.StormGapMin, settings.StormGapMax,
+                settings.FirstStormDelay, settings.StormWarning, settings.StormDurationMin, settings.StormDuration, settings.StormGapMin,
+                settings.StormGapMax, settings.StormRadius, settings.StormSpeed,
             };
             float[] vip = { settings.FirstVipDelay, settings.VipStay, settings.VipGapMin, settings.VipGapMax };
-            Assert.That(storm, Is.EqualTo(new[] { 60f, 20f, 75f, 60f, 120f }));
+            Assert.That(storm, Is.EqualTo(new[] { 60f, 8f, 45f, 75f, 20f, 30f, 3f, 0.1f }));
             Assert.That(vip, Is.EqualTo(new[] { 30f, 90f, 60f, 120f }));
         }
 

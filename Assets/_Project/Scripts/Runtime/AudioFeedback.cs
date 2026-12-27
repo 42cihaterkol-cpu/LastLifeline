@@ -38,6 +38,7 @@ namespace Game.Runtime
         private const string RepairLoopClipPath = "Audio/Sfx_RepairLoop";
         private const string TowLoopClipPath = "Audio/Sfx_TowLoop";
         private const string AsteroidLoopClipPath = "Audio/Sfx_AsteroidLoop";
+        private const string StormLoopClipPath = "Audio/Sfx_StormLoop";
         private static readonly string[] ClipPaths =
         {
             "Audio/Sfx_TurretShot",
@@ -99,6 +100,7 @@ namespace Game.Runtime
         private AudioSource _repairSource;
         private AudioSource _towSource;
         private AudioSource _asteroidSource;
+        private AudioSource _stormSource;
         private AudioSource _raiderEngineSource;
         private AudioSource _tankerEngineSource;
         private int _nextPoolIndex;
@@ -191,6 +193,13 @@ namespace Game.Runtime
             _asteroidSource.clip = Resources.Load<AudioClip>(AsteroidLoopClipPath);
             _asteroidSource.volume = 0f;
 
+            _stormSource = gameObject.AddComponent<AudioSource>();
+            _stormSource.playOnAwake = false;
+            _stormSource.loop = true;
+            _stormSource.spatialBlend = 0f;
+            _stormSource.clip = Resources.Load<AudioClip>(StormLoopClipPath);
+            _stormSource.volume = 0f;
+
             _raiderEngineSource = gameObject.AddComponent<AudioSource>();
             _raiderEngineSource.playOnAwake = false;
             _raiderEngineSource.loop = true;
@@ -231,6 +240,7 @@ namespace Game.Runtime
                 StopRepairLoop();
                 StopTowLoop();
                 StopAsteroidLoop();
+                StopStormLoop();
                 StopRaiderEngineLoop();
                 StopTankerEngineLoop();
                 for (int i = 0; i < PoolSize; i++)
@@ -253,6 +263,7 @@ namespace Game.Runtime
                 StopRepairLoop();
                 StopTowLoop();
                 StopAsteroidLoop();
+                StopStormLoop();
                 StopRaiderEngineLoop();
                 StopTankerEngineLoop();
             }
@@ -385,6 +396,26 @@ namespace Game.Runtime
                 {
                     _asteroidSource.Stop();
                 }
+            }
+        }
+
+        /// <summary>
+        /// Fırtınanın içinde cızırtılı rüzgâr döngüsünü verilen düzeyde çalar; düzey 0'da, duraklatmada ve sessizde susar.
+        /// O(1), 0 GC.
+        /// </summary>
+        public void UpdateStormLoop(float volume, bool paused)
+        {
+            _paused = paused;
+            if (_muted || _paused || !(volume > 0f) || _stormSource == null || _stormSource.clip == null)
+            {
+                StopStormLoop();
+                return;
+            }
+
+            _stormSource.volume = Mathf.Clamp01(volume);
+            if (!_stormSource.isPlaying)
+            {
+                _stormSource.Play();
             }
         }
 
@@ -543,6 +574,14 @@ namespace Game.Runtime
             if (_towSource != null && _towSource.isPlaying)
             {
                 _towSource.Stop();
+            }
+        }
+
+        private void StopStormLoop()
+        {
+            if (_stormSource != null && _stormSource.isPlaying)
+            {
+                _stormSource.Stop();
             }
         }
 

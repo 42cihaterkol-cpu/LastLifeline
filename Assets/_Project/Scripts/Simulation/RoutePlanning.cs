@@ -382,8 +382,7 @@ namespace Game.Simulation
         private int[] _tourEdges;
         private int _maxTourEdges;
 
-        private int _stormFrom;
-        private int _stormTo;
+        private StormField _storm;
         private float _stormFactor = 1f;
         private readonly EconomyRules _economy;
         private readonly TrackNetwork _tracks;
@@ -400,24 +399,29 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// İki istasyon arasındaki hattı (iki yönde) fırtınalı sayar; Dijkstra maliyeti <paramref name="costFactor"/>
-        /// ile çarpılır. Aynı anda tek fırtına tutulur. O(1), 0 GC.
+        /// Alanın o anki yerinde değdiği bütün hatları fırtınalı sayar; Dijkstra maliyetleri <paramref name="costFactor"/>
+        /// ile çarpılır. Alan gezdikçe sonraki aramalar yeni yerine bakar. O(1), 0 GC.
         /// </summary>
+        /// <exception cref="ArgumentNullException"><paramref name="storm"/> null ise.</exception>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="costFactor"/> 1'den küçükse.</exception>
-        public void SetStorm(int nodeA, int nodeB, float costFactor)
+        public void SetStorm(StormField storm, float costFactor)
         {
+            if (storm == null)
+            {
+                throw new ArgumentNullException(nameof(storm));
+            }
+
             if (!(costFactor >= 1f))
             {
                 throw new ArgumentOutOfRangeException(nameof(costFactor), costFactor, "Fırtına çarpanı en az 1 olmalıdır.");
             }
 
-            _stormFrom = nodeA;
-            _stormTo = nodeB;
+            _storm = storm;
             _stormFactor = costFactor;
         }
 
         /// <summary>Fırtınayı kaldırır. O(1), 0 GC.</summary>
-        public void ClearStorm() => _stormFactor = 1f;
+        public void ClearStorm() => _storm = null;
 
         /// <summary>Son <see cref="FindTopRoutes"/> çağrısında bulunan rota sayısı. O(1).</summary>
         public int SuggestionCount => _suggestionCount;
@@ -907,11 +911,7 @@ namespace Game.Simulation
         }
 
         private float CostOf(in RouteEdge edge)
-        {
-            bool stormy = (edge.FromNodeId == _stormFrom && edge.ToNodeId == _stormTo)
-                || (edge.FromNodeId == _stormTo && edge.ToNodeId == _stormFrom);
-            return stormy ? edge.EffectiveCost * _stormFactor : edge.EffectiveCost;
-        }
+            => _storm != null && _storm.TouchesLine(edge.FromNodeId, edge.ToNodeId) ? edge.EffectiveCost * _stormFactor : edge.EffectiveCost;
 
         /// <summary>Haritada <paramref name="node"/> sırasındaki istasyon açık mı. O(1), 0 GC.</summary>
         private bool IsOpen(int node) => _tracks == null || _tracks.IsOpen(_map.GetNodeAt(node).NodeId);

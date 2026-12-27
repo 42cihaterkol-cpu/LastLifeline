@@ -1,3 +1,4 @@
+using System;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine.TestTools.Constraints; // AllocatingGCMemory() extension metodu için
@@ -24,6 +25,7 @@ namespace Game.Tests.EditMode
         private RouteAdvisor _advisor;
         private ReputationModel _reputation;
         private ShipChain _chain;
+        private StormField _storm;
 
         [SetUp]
         public void SetUp()
@@ -31,7 +33,9 @@ namespace Game.Tests.EditMode
             var map = new StarMap(6, 14);
             for (int i = 1; i <= 6; i++)
             {
-                map.AddNode(new StarNode(i, "S" + i, i, 0f));
+                // Düzgün altıgen: fırtına alanı istasyonların gerçek yerine bakar
+                float angle = i * MathF.PI / 3f;
+                map.AddNode(new StarNode(i, "S" + i, 8f * MathF.Cos(angle), 8f * MathF.Sin(angle)));
             }
 
             for (int i = 1; i <= 6; i++)
@@ -40,6 +44,14 @@ namespace Game.Tests.EditMode
             }
 
             AddBoth(map, 1, 3, RouteEdgeKind.Shortcut, 150f, 2.3f);
+
+            // Yalnızca 1-2 hattına değen alan
+            _storm = new StormField(map, null, 2f, 0f);
+            map.TryGetNode(1, out StarNode one);
+            map.TryGetNode(2, out StarNode two);
+            float x = (one.MapX + two.MapX) * 0.5f;
+            float y = (one.MapY + two.MapY) * 0.5f;
+            _storm.Restore(x, y, x, y);
 
             _plan = new RoutePlan(map, startNodeId: 1);
             _history = new RouteEditHistory(8);
@@ -226,7 +238,7 @@ namespace Game.Tests.EditMode
             Suggest();
             AssertRoute(1, 2, 3);
 
-            _advisor.SetStorm(1, 2);
+            _advisor.SetStorm(_storm);
             Assert.That(_advisor.IsShown, Is.False, "Eski öneri geçersiz sayılmalı");
             Suggest();
             AssertRoute(1, 3); // güvenli yol fırtınalı: kestirme
@@ -241,7 +253,7 @@ namespace Game.Tests.EditMode
         {
             // 1 -> 2 doğrudan 10 kr yakıt; dolaşmak en az 25 kr
             AddLoad(destination: 2, value: 15f);
-            _advisor.SetStorm(1, 2);
+            _advisor.SetStorm(_storm);
 
             Assert.That(Suggest(), Is.EqualTo(RouteAdviceResult.Shown));
             AssertRoute(1, 2);
@@ -338,7 +350,7 @@ namespace Game.Tests.EditMode
                 RouteAdvisor.BuildCosts(10f, 10f, 20f, 100f, 2f);
                 _advisor.ShouldWarnFuel(50f, 49f, 10f);
                 _advisor.ResetFuelWarning();
-                _advisor.SetStorm(1, 2);
+                _advisor.SetStorm(_storm);
                 _advisor.ClearStorm();
             }
 

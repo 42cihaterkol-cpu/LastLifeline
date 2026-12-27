@@ -55,7 +55,7 @@ namespace Game.Tests.EditMode
             ShowerSettings easyShowers = Tuning.Ease(showers, 0f);
             Assert.That(easyShowers.SafeChance, Is.EqualTo(0.1f).Within(1e-5f));
             Assert.That(easyShowers.ShortcutChance, Is.EqualTo(0.35f).Within(1e-5f));
-            Assert.That(easyShowers.StormChance, Is.EqualTo(0.45f).Within(1e-5f));
+            Assert.That(easyShowers.StormChance, Is.EqualTo(0.675f).Within(1e-5f));
             Assert.That(easyShowers.SpawnIntervalSeconds, Is.EqualTo(6f).Within(1e-5f));
             Assert.That(Tuning.WaveStones(3, 0f), Is.EqualTo(2));
 

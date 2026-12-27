@@ -208,7 +208,7 @@ namespace Game.Simulation
     {
         None = 0,
 
-        /// <summary>Hat belli, fırtına henüz başlamadı.</summary>
+        /// <summary>Alan haritada beliriyor; henüz zararsız.</summary>
         Warning = 1,
         Active = 2,
     }
@@ -219,7 +219,14 @@ namespace Game.Simulation
         /// <summary>Oyun başından ilk fırtına uyarısına kadar geçen süre.</summary>
         public float FirstStormDelay;
         public float StormWarning;
+
+        /// <summary>Alanın açık kaldığı en az / en çok süre.</summary>
+        public float StormDurationMin;
         public float StormDuration;
+
+        /// <summary>Alanın yarıçapı (harita birimi) ve saniyede aldığı yol.</summary>
+        public float StormRadius;
+        public float StormSpeed;
 
         /// <summary>Bir fırtına bitince sonraki uyarıya kadar en az / en çok süre.</summary>
         public float StormGapMin;
@@ -235,10 +242,13 @@ namespace Game.Simulation
         public static WorldEventSettings Default => new WorldEventSettings
         {
             FirstStormDelay = 60f,
-            StormWarning = 20f,
+            StormWarning = 8f,
+            StormDurationMin = 45f,
             StormDuration = 75f,
-            StormGapMin = 60f,
-            StormGapMax = 120f,
+            StormRadius = 3f,
+            StormSpeed = 0.1f,
+            StormGapMin = 20f,
+            StormGapMax = 30f,
             FirstVipDelay = 30f,
             VipStay = 90f,
             VipGapMin = 60f,
@@ -255,7 +265,10 @@ namespace Game.Simulation
         internal EventSchedulerState Scheduler;
         internal XorShift32 Rng;
         internal StormPhase Storm;
-        internal int StormLine;
+        internal float StormX;
+        internal float StormY;
+        internal float StormTargetX;
+        internal float StormTargetY;
         internal double StormChangeAt;
         internal bool IsVipWaiting;
         internal int VipStationId;
@@ -266,8 +279,8 @@ namespace Game.Simulation
 
     /// <summary>
     /// <see cref="EventScheduler"/> üzerinde güneş fırtınası ve VIP yolcu döngüsü. Aynı anda en fazla bir fırtına ve bir
-    /// VIP olur. Katman: <c>Game.Simulation</c> (saf C#).
-    /// <para><see cref="Tick"/>: olay yoksa O(1), fırtına seçerken O(güvenli hat). 0 GC.</para>
+    /// VIP olur; fırtınanın yerini <see cref="StormField"/> bilir. Katman: <c>Game.Simulation</c> (saf C#).
+    /// <para><see cref="Tick"/>: fırtına yokken O(1), varken O(V²). 0 GC.</para>
     /// </summary>
     public sealed class WorldEvents
     {
@@ -279,24 +292,24 @@ namespace Game.Simulation
 
         private readonly EventScheduler _scheduler = new EventScheduler(8);
         private readonly WorldEventSettings _settings;
-        private readonly int[] _lineFrom;
-        private readonly int[] _lineTo;
-        private readonly int _lineCount;
+        private readonly StormField _field;
         private readonly int[] _stations;
         private readonly TrackNetwork _tracks;
         private XorShift32 _rng;
 
         private int _playerStationId;
-        private int _busyFrom;
-        private int _busyTo;
-        private int _stormLine = -1;
+        private ulong _stormLines;
+        private int _boughtLines;
         private double _stormChangeAt;
         private double _vipLeavesAt;
         private int _vipLeaveEventId;
         private bool _vipBoarding;
 
-        /// <summary>Fırtına aşaması veya hattı değişince tetiklenir.</summary>
+        /// <summary>Fırtına aşaması değişince tetiklenir.</summary>
         public event Action StormChanged;
+
+        /// <summary>Alan yeni bir hatta değince veya bir hattan çekilince tetiklenir; öneriler buna göre yenilenir.</summary>
+        public event Action StormLinesChanged;
 
         /// <summary>VIP yolcu <see cref="VipStationId"/> istasyonuna gelince tetiklenir; geri yüklemede tetiklenmez.</summary>
         public event Action VipArrived;
@@ -327,19 +340,8 @@ namespace Game.Simulation
                 _stations[i] = map.GetNodeAt(i).NodeId;
             }
 
-            // Fırtına güvenli hatlarda çıkar (kestirmeler zaten tehlikeli); iki yön tek hat sayılır
-            _lineFrom = new int[map.EdgeCount];
-            _lineTo = new int[map.EdgeCount];
-            for (int i = 0; i < map.EdgeCount; i++)
-            {
-                RouteEdge edge = map.GetEdgeAt(i);
-                if (edge.Kind == RouteEdgeKind.Safe && !HasLine(edge.FromNodeId, edge.ToNodeId))
-                {
-                    _lineFrom[_lineCount] = edge.FromNodeId;
-                    _lineTo[_lineCount++] = edge.ToNodeId;
-                }
-            }
-
+            _field = new StormField(map, tracks, settings.StormRadius, settings.StormSpeed);
+            _boughtLines = tracks != null ? tracks.BoughtCount : 0;
             _scheduler.EventDue += HandleEvent;
             _scheduler.Schedule(StormWarningEvent, Math.Max(0f, settings.FirstStormDelay));
             _scheduler.Schedule(VipArriveEvent, Math.Max(0f, settings.FirstVipDelay));
@@ -347,10 +349,8 @@ namespace Game.Simulation
 
         public StormPhase Storm { get; private set; }
 
-        /// <summary>Fırtınalı hattın uçları; fırtına yoksa <c>0</c>. O(1).</summary>
-        public int StormFromNodeId => _stormLine >= 0 ? _lineFrom[_stormLine] : 0;
-
-        public int StormToNodeId => _stormLine >= 0 ? _lineTo[_stormLine] : 0;
+        /// <summary>Alanın haritadaki yeri; fırtına yokken son yeridir. O(1).</summary>
+        public StormField Field => _field;
 
         /// <summary>Fırtınanın başlamasına (uyarıda) veya bitmesine kalan süre. O(1).</summary>
         public float StormSecondsLeft => Storm == StormPhase.None ? 0f : Remaining(_stormChangeAt);
@@ -364,24 +364,52 @@ namespace Game.Simulation
 
         public float VipSecondsLeft => IsVipWaiting ? Remaining(_vipLeavesAt) : 0f;
 
-        /// <summary>Verilen iki istasyon arası, yönden bağımsız, uyarılı veya aktif fırtına hattı mı. O(1).</summary>
-        public bool IsStormLine(int a, int b)
-        {
-            return Storm != StormPhase.None
-                && ((a == StormFromNodeId && b == StormToNodeId) || (a == StormToNodeId && b == StormFromNodeId));
-        }
+        /// <summary>Verilen iki istasyon arasındaki hat, yönden bağımsız, beliren veya süren alana değiyor mu. O(V), 0 GC.</summary>
+        public bool IsStormLine(int a, int b) => Storm != StormPhase.None && _field.TouchesLine(a, b);
 
-        /// <summary>Zamanı ilerletir. O(1); olay varsa O(güvenli hat), 0 GC.</summary>
+        /// <summary>Seferdeki tren fırtınanın içinde mi; beliren alan zararsızdır. O(V), 0 GC.</summary>
+        public bool IsTrainInStorm(Voyage voyage) => Storm == StormPhase.Active && _field.ContainsTrain(voyage);
+
+        /// <summary>Zamanı ilerletir ve alanı gezdirir. Fırtına yokken O(1), varken O(V²); 0 GC.</summary>
         /// <param name="deltaSeconds">Geçen oyun süresi.</param>
         /// <param name="playerStationId">Oyuncunun bulunduğu veya gitmekte olduğu istasyon; VIP oraya gelir.</param>
-        /// <param name="legFromNodeId">Seferdeki etabın başı; istasyondaysa <c>0</c>. Bu hatta yeni fırtına çıkmaz.</param>
-        /// <param name="legToNodeId">Seferdeki etabın sonu; istasyondaysa <c>0</c>.</param>
-        public void Tick(float deltaSeconds, int playerStationId, int legFromNodeId = 0, int legToNodeId = 0)
+        public void Tick(float deltaSeconds, int playerStationId)
         {
             _playerStationId = playerStationId;
-            _busyFrom = legFromNodeId;
-            _busyTo = legToNodeId;
+            if (Storm != StormPhase.None)
+            {
+                _field.Move(deltaSeconds, ref _rng);
+                KeepWayAround();
+            }
+
             _scheduler.Advance(deltaSeconds);
+            RefreshStormLines();
+        }
+
+        /// <summary>Yeni alınan hattın istasyonu alanın içinde kaldıysa alan başka yerde belirir; temiz yol hep kalır.</summary>
+        private void KeepWayAround()
+        {
+            int bought = _tracks != null ? _tracks.BoughtCount : 0;
+            if (bought == _boughtLines)
+            {
+                return;
+            }
+
+            _boughtLines = bought;
+            if (!_field.LeavesWayAround(_field.X, _field.Y))
+            {
+                _field.TryPlace(ref _rng, _playerStationId);
+            }
+        }
+
+        private void RefreshStormLines()
+        {
+            ulong lines = Storm != StormPhase.None ? _field.TouchedLines() : 0UL;
+            if (lines != _stormLines)
+            {
+                _stormLines = lines;
+                StormLinesChanged?.Invoke();
+            }
         }
 
         /// <summary>VIP trene bindi: ayrılış olayı öne alınır, pazardan hemen çıkar. O(log n), 0 GC.</summary>
@@ -406,7 +434,10 @@ namespace Game.Simulation
 
             state.Rng = _rng;
             state.Storm = Storm;
-            state.StormLine = _stormLine;
+            state.StormX = _field.X;
+            state.StormY = _field.Y;
+            state.StormTargetX = _field.TargetX;
+            state.StormTargetY = _field.TargetY;
             state.StormChangeAt = _stormChangeAt;
             state.IsVipWaiting = IsVipWaiting;
             state.VipStationId = VipStationId;
@@ -419,15 +450,16 @@ namespace Game.Simulation
         /// <summary>
         /// Olay saatini görüntüdeki ana döndürür: kalan süreler geri artar; arada başlayan veya biten olay eski hâline
         /// döner ve zamanı gelince bir kez çalışır. <see cref="StormChanged"/> yalnızca fırtına değiştiyse tetiklenir.
-        /// O(1) (en fazla 4 olay), 0 GC.
+        /// O(V²), 0 GC.
         /// </summary>
         public void Restore(ref WorldEventsState state)
         {
-            bool stormChanged = Storm != state.Storm || _stormLine != state.StormLine;
+            bool stormChanged = Storm != state.Storm;
             _scheduler.Restore(ref state.Scheduler);
             _rng = state.Rng;
             Storm = state.Storm;
-            _stormLine = state.StormLine;
+            _field.Restore(state.StormX, state.StormY, state.StormTargetX, state.StormTargetY);
+            _boughtLines = -1; // kayıttan sonra hat alınmış olabilir; alan yeniden denetlenir
             _stormChangeAt = state.StormChangeAt;
             IsVipWaiting = state.IsVipWaiting;
             VipStationId = state.VipStationId;
@@ -438,6 +470,8 @@ namespace Game.Simulation
             {
                 StormChanged?.Invoke();
             }
+
+            RefreshStormLines();
         }
 
         private float Remaining(double at) => (float)Math.Max(0.0, at - _scheduler.Now);
@@ -453,8 +487,7 @@ namespace Game.Simulation
             switch (item.Kind)
             {
                 case StormWarningEvent:
-                    _stormLine = PickStormLine();
-                    if (_stormLine < 0)
+                    if (!_field.TryPlace(ref _rng, _playerStationId))
                     {
                         _scheduler.Schedule(StormWarningEvent, NextGap(_settings.StormGapMin, _settings.StormGapMax));
                         return;
@@ -463,10 +496,9 @@ namespace Game.Simulation
                     SetStorm(StormPhase.Warning, StormStartEvent, _settings.StormWarning);
                     break;
                 case StormStartEvent:
-                    SetStorm(StormPhase.Active, StormEndEvent, _settings.StormDuration);
+                    SetStorm(StormPhase.Active, StormEndEvent, NextGap(_settings.StormDurationMin, _settings.StormDuration));
                     break;
                 case StormEndEvent:
-                    _stormLine = -1;
                     SetStorm(StormPhase.None, StormWarningEvent, NextGap(_settings.StormGapMin, _settings.StormGapMax));
                     break;
                 case VipArriveEvent:
@@ -533,35 +565,5 @@ namespace Game.Simulation
         }
 
         private bool IsOpen(int nodeId) => _tracks == null || _tracks.IsOpen(nodeId);
-
-        private int PickStormLine()
-        {
-            int picked = -1;
-            int choices = 0;
-            for (int i = 0; i < _lineCount; i++)
-            {
-                bool busy = (_lineFrom[i] == _busyFrom && _lineTo[i] == _busyTo)
-                    || (_lineFrom[i] == _busyTo && _lineTo[i] == _busyFrom);
-                if (!busy && IsOpen(_lineFrom[i]) && IsOpen(_lineTo[i]) && _rng.NextFloat01() * ++choices < 1f)
-                {
-                    picked = i;
-                }
-            }
-
-            return picked;
-        }
-
-        private bool HasLine(int a, int b)
-        {
-            for (int i = 0; i < _lineCount; i++)
-            {
-                if ((_lineFrom[i] == a && _lineTo[i] == b) || (_lineFrom[i] == b && _lineTo[i] == a))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
     }
 }

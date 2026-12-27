@@ -31,8 +31,8 @@ namespace Game.Tests.EditMode
             TelegraphTexts texts = BuildTexts();
             Assert.That(Text(texts, TelegraphKind.Raider, (int)ThreatSide.Top), Is.EqualTo("Korsan gemisi yaklaşıyor: üst taraf"));
             Assert.That(Text(texts, TelegraphKind.Raider, (int)ThreatSide.Bottom), Is.EqualTo("Korsan gemisi yaklaşıyor: alt taraf"));
-            Assert.That(Text(texts, TelegraphKind.StormWarning, TelegraphCode.Line(2, 3)), Is.EqualTo("Fırtına geliyor: S2 - S3"));
-            Assert.That(Text(texts, TelegraphKind.StormStarted, TelegraphCode.Line(6, 1)), Is.EqualTo("GÜNEŞ FIRTINASI: S6 - S1"));
+            Assert.That(Text(texts, TelegraphKind.StormWarning, 3), Is.EqualTo("Fırtına beliriyor: S3 yakını"));
+            Assert.That(Text(texts, TelegraphKind.StormStarted, 6), Is.EqualTo("GÜNEŞ FIRTINASI: S6 yakını"));
             Assert.That(Text(texts, TelegraphKind.StormEnded), Is.EqualTo("Güneş fırtınası sona erdi."));
             Assert.That(Text(texts, TelegraphKind.VipArrived, 4), Is.EqualTo("VIP yolcu: S4 pazarında"));
             Assert.That(Text(texts, TelegraphKind.VipLeft, 4), Is.EqualTo("VIP yolcu ayrıldı: S4"));
@@ -63,9 +63,9 @@ namespace Game.Tests.EditMode
         public void StormText_FollowsThePhase()
         {
             TelegraphTexts texts = BuildTexts();
-            Assert.That(texts.Storm(StormPhase.None, 0, 0), Is.Null);
-            Assert.That(texts.Storm(StormPhase.Warning, 1, 2), Is.EqualTo("Fırtına geliyor: S1 - S2"));
-            Assert.That(texts.Storm(StormPhase.Active, 1, 2), Is.EqualTo("GÜNEŞ FIRTINASI: S1 - S2"));
+            Assert.That(texts.Storm(StormPhase.None, 0), Is.Null);
+            Assert.That(texts.Storm(StormPhase.Warning, 1), Is.EqualTo("Fırtına beliriyor: S1 yakını"));
+            Assert.That(texts.Storm(StormPhase.Active, 2), Is.EqualTo("GÜNEŞ FIRTINASI: S2 yakını"));
         }
 
         [TestCase(GameScreen.FlightHud, true)]

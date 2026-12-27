@@ -20,6 +20,9 @@ namespace Game.Simulation
 
         /// <summary>Kalkıştan sonra yağmurun başlayamayacağı süre (sn).</summary>
         public float GraceSeconds;
+
+        /// <summary>Fırtına yağmurunun, tren alana girdikten ne kadar sonra başladığı (sn).</summary>
+        public float StormGraceSeconds;
     }
 
     /// <summary>
@@ -44,6 +47,9 @@ namespace Game.Simulation
         private bool _onShortcut;
         private float _startsAt;
         private bool _fromStorm;
+
+        // Alana girildiğinde etabın süresi; dışarıdayken eksi
+        private float _stormSince = -1f;
         private float _spawnTimer;
         private int _spawnTurn;
 
@@ -71,7 +77,10 @@ namespace Game.Simulation
         /// <summary>Bu etapta başlamayı bekleyen yağmur var mı. O(1).</summary>
         public bool IsPending { get; private set; }
 
-        /// <summary>Gidilen hatta fırtına sürüyor mu. O(1).</summary>
+        /// <summary>Son başlayan yağmur fırtınadan mıydı; öyleyse fırtına bitince o da kesilir. O(1).</summary>
+        public bool StartedFromStorm { get; private set; }
+
+        /// <summary>Tren fırtınanın içinde mi. O(1).</summary>
         public bool IsStormy { get; private set; }
 
         /// <summary>Yağmur olasılığı (yüzde); fırtına riski hattın kendi riskinden düşük olamaz. O(1), 0 GC.</summary>
@@ -86,6 +95,7 @@ namespace Game.Simulation
         {
             IsStormy = false;
             _fromStorm = false;
+            _stormSince = -1f;
             _onShortcut = shortcut;
             IsPending = _rng.NextFloat01() < LineChance(shortcut, in settings);
             _startsAt = _rng.NextRange(_earliestStart, _latestStart);
@@ -133,6 +143,7 @@ namespace Game.Simulation
             IsStormy = active;
             if (!active)
             {
+                _stormSince = -1f;
                 IsPending &= !_fromStorm;
                 _fromStorm = false;
             }
@@ -143,6 +154,7 @@ namespace Game.Simulation
         {
             IsStormy = false;
             _fromStorm = false;
+            _stormSince = -1f;
             IsPending = false;
         }
 
@@ -162,14 +174,23 @@ namespace Game.Simulation
             float latestTravelled = 1f)
         {
             shortcut = _onShortcut;
+            if (IsStormy && _stormSince < 0f)
+            {
+                _stormSince = legSeconds;
+            }
+
+            // Fırtına yağmuru yolun neresinde olunduğuna bakmaz, alana girişi bekler
             float startsAt = Math.Max(_earliestStart, Math.Min(_startsAt, latestTravelled - ArrivalMargin));
-            if (!IsPending || legSeconds < settings.GraceSeconds || travelled < startsAt || travelled > latestTravelled
-                || raidersPresent)
+            bool isDue = _fromStorm
+                ? _stormSince >= 0f && legSeconds - _stormSince >= settings.StormGraceSeconds
+                : legSeconds >= settings.GraceSeconds && travelled >= startsAt;
+            if (!IsPending || !isDue || travelled > latestTravelled || raidersPresent)
             {
                 return false;
             }
 
             IsPending = false;
+            StartedFromStorm = _fromStorm;
             return true;
         }
 

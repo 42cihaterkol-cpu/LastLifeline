@@ -23,6 +23,7 @@ namespace Game.Tests.EditMode
             ShortcutChance = shortcut,
             StormChance = storm,
             GraceSeconds = 10f,
+            StormGraceSeconds = 1f,
         };
 
         private static bool TryStart(ShowerSchedule schedule, float travelled, float legSeconds = 60f, bool raiders = false)
@@ -68,6 +69,7 @@ namespace Game.Tests.EditMode
                 schedule.BeginLeg(shortcut, in settings);
                 Assert.That(schedule.IsPending, Is.EqualTo(pending), "etap " + leg);
 
+                bool fromStorm = leg % 3 == 0 && !pending;
                 if (leg % 3 == 0)
                 {
                     schedule.SetStorm(true, isRaining: false, in settings);
@@ -80,8 +82,10 @@ namespace Game.Tests.EditMode
                     Assert.That(schedule.IsPending, Is.EqualTo(pending), "fırtınalı etap " + leg);
                 }
 
-                Assert.That(TryStart(schedule, startsAt - 0.001f), Is.False);
-                Assert.That(TryStart(schedule, startsAt), Is.EqualTo(pending));
+                // Fırtına yağmuru çekilen noktayı değil, alana girişten sonraki kısa süreyi bekler
+                Assert.That(TryStart(schedule, startsAt - 0.001f, legSeconds: 60f), Is.False);
+                Assert.That(TryStart(schedule, startsAt, legSeconds: fromStorm ? 60.9f : 60f), Is.EqualTo(pending && !fromStorm));
+                Assert.That(TryStart(schedule, startsAt, legSeconds: 61f), Is.EqualTo(pending && fromStorm));
             }
 
             Assert.That(storms, Is.GreaterThan(10));
@@ -123,6 +127,21 @@ namespace Game.Tests.EditMode
         }
 
         // ------------------------------------------------------------------ Başlama
+
+        /// <summary>Alan yolun sonuna yakın bile gelse yağmur, girişten bir saniye sonra başlar ve fırtınadan sayılır.</summary>
+        [Test]
+        public void StormShower_StartsSoonAfterEntering_AnywhereOnTheLine()
+        {
+            ShowerSchedule schedule = WithStormShower();
+            Assert.That(TryStart(schedule, 0.05f, legSeconds: 3f), Is.False);
+            Assert.That(TryStart(schedule, 0.06f, legSeconds: 3.9f), Is.False);
+            Assert.That(TryStart(schedule, 0.07f, legSeconds: 4f), Is.True, "Kalkış beklemesi ve başlangıç noktası aranmaz.");
+            Assert.That(schedule.StartedFromStorm, Is.True);
+
+            ShowerSchedule normal = WithPendingShower();
+            Assert.That(TryStart(normal, 0.7f), Is.True);
+            Assert.That(normal.StartedFromStorm, Is.False, "Hattın kendi yağmuru fırtınayla kesilmez.");
+        }
 
         [Test]
         public void Shower_StartsOnce_AfterGraceAndWithoutRaiders()

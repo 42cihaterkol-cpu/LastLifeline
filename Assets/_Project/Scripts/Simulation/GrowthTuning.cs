@@ -22,6 +22,9 @@ namespace Game.Simulation
         /// <summary>Başlangıçta baskın ve yağmur olasılığı, tam oyundakinin bu katıdır.</summary>
         public float StartChance;
 
+        /// <summary>Başlangıçta fırtına yağmurunun olasılığı, tam oyundakinin bu katıdır.</summary>
+        public float StartStormChance;
+
         /// <summary>Başlangıçta tek asteroitlerin arası, tam oyundakinin bu katıdır.</summary>
         public float StartInterval;
 
@@ -41,6 +44,7 @@ namespace Game.Simulation
             FullWagons = 6,
             WagonShare = 0.5f,
             StartChance = 0.5f,
+            StartStormChance = 0.75f,
             StartInterval = 1.5f,
             StartRaidShips = 1,
             StartWaveStones = 2,
@@ -73,7 +77,7 @@ namespace Game.Simulation
             float chance = Lerp(StartChance, 1f, level);
             full.SafeChance *= chance;
             full.ShortcutChance *= chance;
-            full.StormChance *= chance;
+            full.StormChance *= Lerp(StartStormChance, 1f, level);
             full.SpawnIntervalSeconds *= Lerp(StartInterval, 1f, level);
             return full;
         }

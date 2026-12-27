@@ -20,8 +20,9 @@ MonoBehaviour:
   safeShowerChance: 0.2
   shortcutShowerChance: 0.7
   showerGraceSeconds: 10
-  stormShowerChance: 0.9
-  stormSpawnIntervalScale: 0.5
+  stormShowerChance: 0.8
+  stormSpawnIntervalScale: 0.4
+  stormGraceSeconds: 1
   showerHazardFactor: 2
   waveCount: 3
   asteroidsPerWave: 3

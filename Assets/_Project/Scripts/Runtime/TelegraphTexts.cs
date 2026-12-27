@@ -23,12 +23,12 @@ namespace Game.Runtime
         private readonly string _wreckRepairKits = "Enkazdan çıkan: tamir kitleri.";
         private readonly string _wreckEmpty = "Enkazdan çıkan: boş vagon.";
 
-        // Dizin istasyon numarasıdır, 0 boştur; fırtınada hattın iki ucu
+        // Dizin istasyon numarasıdır, 0 boştur; fırtınada alana en yakın istasyon
         private readonly string[] _names;
         private readonly string[] _vipWaiting;
         private readonly string[] _vipLeft;
-        private readonly string[,] _stormWarning;
-        private readonly string[,] _stormActive;
+        private readonly string[] _stormWarning;
+        private readonly string[] _stormActive;
 
         /// <param name="map">İstasyon adlarının okunduğu harita.</param>
         public TelegraphTexts(StarMap map)
@@ -37,8 +37,8 @@ namespace Game.Runtime
             _names = new string[Count];
             _vipWaiting = new string[Count];
             _vipLeft = new string[Count];
-            _stormWarning = new string[Count, Count];
-            _stormActive = new string[Count, Count];
+            _stormWarning = new string[Count];
+            _stormActive = new string[Count];
             for (int id = 1; id < Count; id++)
             {
                 _names[id] = map.TryGetNode(id, out StarNode node) ? node.Name : string.Empty;
@@ -48,12 +48,8 @@ namespace Game.Runtime
             {
                 _vipWaiting[a] = "VIP yolcu: " + _names[a] + " pazarında";
                 _vipLeft[a] = "VIP yolcu ayrıldı: " + _names[a];
-                for (int b = 1; b < Count; b++)
-                {
-                    string line = _names[a] + " - " + _names[b];
-                    _stormWarning[a, b] = "Fırtına geliyor: " + line;
-                    _stormActive[a, b] = "GÜNEŞ FIRTINASI: " + line;
-                }
+                _stormWarning[a] = "Fırtına beliriyor: " + _names[a] + " yakını";
+                _stormActive[a] = "GÜNEŞ FIRTINASI: " + _names[a] + " yakını";
             }
         }
 
@@ -66,11 +62,9 @@ namespace Game.Runtime
                 case TelegraphKind.Raider:
                     return argument == (int)ThreatSide.Top ? _raiderTop : _raiderBottom;
                 case TelegraphKind.StormWarning:
-                    TelegraphCode.SplitLine(argument, out int warnFrom, out int warnTo);
-                    return _stormWarning[warnFrom, warnTo];
+                    return _stormWarning[argument];
                 case TelegraphKind.StormStarted:
-                    TelegraphCode.SplitLine(argument, out int stormFrom, out int stormTo);
-                    return _stormActive[stormFrom, stormTo];
+                    return _stormActive[argument];
                 case TelegraphKind.StormEnded:
                     return _stormEnded;
                 case TelegraphKind.VipArrived:
@@ -90,10 +84,12 @@ namespace Game.Runtime
         }
 
         /// <summary>Fırtına uyarısı veya durumu; fırtına yoksa <c>null</c>.</summary>
-        public string Storm(StormPhase phase, int fromNodeId, int toNodeId) => phase switch
+        /// <param name="phase">Fırtınanın aşaması.</param>
+        /// <param name="nearStationId">Alana en yakın istasyon.</param>
+        public string Storm(StormPhase phase, int nearStationId) => phase switch
         {
-            StormPhase.Warning => _stormWarning[fromNodeId, toNodeId],
-            StormPhase.Active => _stormActive[fromNodeId, toNodeId],
+            StormPhase.Warning => _stormWarning[nearStationId],
+            StormPhase.Active => _stormActive[nearStationId],
             _ => null,
         };
 

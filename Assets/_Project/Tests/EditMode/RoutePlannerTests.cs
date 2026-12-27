@@ -25,7 +25,9 @@ namespace Game.Tests.EditMode
             var map = new StarMap(6, 14);
             for (int i = 1; i <= 6; i++)
             {
-                map.AddNode(new StarNode(i, "S" + i, i, 0f));
+                // Düzgün altıgen: fırtına alanı istasyonların gerçek yerine bakar
+                float angle = i * MathF.PI / 3f;
+                map.AddNode(new StarNode(i, "S" + i, 8f * MathF.Cos(angle), 8f * MathF.Sin(angle)));
             }
 
             for (int i = 1; i <= 6; i++)
@@ -35,6 +37,18 @@ namespace Game.Tests.EditMode
 
             AddBoth(map, 1, 3, RouteEdgeKind.Shortcut, 150f, shortcutHazard);
             return map;
+        }
+
+        /// <summary>İki istasyonun ortasında, yalnızca aralarındaki hatta değen fırtına alanı.</summary>
+        private static StormField StormBetween(StarMap map, int a, int b)
+        {
+            map.TryGetNode(a, out StarNode from);
+            map.TryGetNode(b, out StarNode to);
+            var field = new StormField(map, null, 2f, 0f);
+            float x = (from.MapX + to.MapX) * 0.5f;
+            float y = (from.MapY + to.MapY) * 0.5f;
+            field.Restore(x, y, x, y);
+            return field;
         }
 
         private static StarMap BigMap(int seed)
@@ -131,9 +145,10 @@ namespace Game.Tests.EditMode
         [Test]
         public void Storm_MakesPathGoAround_InBothDirections_AndClearRestores()
         {
-            var planner = new RoutePlanner(Ring());
+            StarMap map = Ring();
+            var planner = new RoutePlanner(map);
             var buffer = new int[6];
-            planner.SetStorm(1, 2, 8f);
+            planner.SetStorm(StormBetween(map, 1, 2), 8f);
 
             // 1-2 fırtınalı (800); 1-3 kestirme + 3-2 daha ucuz (345 + 100)
             Assert.That(planner.FindFastestPath(1, 2, buffer, out float cost), Is.EqualTo(2));
@@ -144,14 +159,34 @@ namespace Game.Tests.EditMode
             planner.ClearStorm();
             Assert.That(planner.FindFastestPath(1, 2, buffer, out cost), Is.EqualTo(1));
             Assert.That(cost, Is.EqualTo(100f));
-            Assert.Throws<ArgumentOutOfRangeException>(() => planner.SetStorm(1, 2, 0.5f));
+            Assert.Throws<ArgumentOutOfRangeException>(() => planner.SetStorm(StormBetween(map, 1, 2), 0.5f));
+            Assert.Throws<ArgumentNullException>(() => planner.SetStorm(null, 8f));
+        }
+
+        /// <summary>Alan gezdikçe arama yeni yerine bakar; yeniden kurmak gerekmez, kestirme de fırtınalı olabilir.</summary>
+        [Test]
+        public void Storm_IsReadWhereItIsNow_AndShortcutsCountToo()
+        {
+            StarMap map = Ring(shortcutHazard: 1.1f);
+            var planner = new RoutePlanner(map);
+            var buffer = new int[6];
+            StormField storm = StormBetween(map, 4, 5);
+            planner.SetStorm(storm, 8f);
+            Assert.That(planner.FindFastestPath(1, 3, buffer, out _), Is.EqualTo(1));
+            Assert.That(buffer[0], Is.EqualTo(1003));
+
+            StormField onShortcut = StormBetween(map, 1, 3);
+            storm.Restore(onShortcut.X, onShortcut.Y, onShortcut.X, onShortcut.Y);
+            Assert.That(planner.FindFastestPath(1, 3, buffer, out _), Is.EqualTo(2), "Kestirmede fırtına varken güvenli hat seçilmeli.");
         }
 
         [Test]
         public void Storm_SuggestedRouteAvoidsLine_ButUsesItWhenNoOtherWayFitsTank()
         {
-            var planner = new RoutePlanner(Ring());
-            planner.SetStorm(2, 1, 8f);
+            StarMap map = Ring();
+            var planner = new RoutePlanner(map);
+            StormField storm = StormBetween(map, 2, 1);
+            planner.SetStorm(storm, 8f);
             ShipChain chain = Train((2, 500f));
             var buffer = new int[16];
             planner.FindTopRoutes(1, chain, FullReputation(), in Costs);
@@ -160,7 +195,7 @@ namespace Game.Tests.EditMode
 
             // Kestirme (15 yakıt) 12'lik depoya sığmaz; halkanın öbür yanı (500) fırtınadan (400) pahalıdır
             var smallTank = new RouteCostModel(0.1f, 0f, 1f, 12f);
-            planner.SetStorm(1, 2, 4f);
+            planner.SetStorm(storm, 4f);
             planner.FindTopRoutes(1, chain, FullReputation(), in smallTank);
             Assert.That(planner.CopySuggestionEdges(0, buffer), Is.EqualTo(1));
             Assert.That(buffer[0], Is.EqualTo(1002));

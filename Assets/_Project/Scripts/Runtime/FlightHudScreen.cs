@@ -26,6 +26,9 @@ namespace Game.Runtime
         public bool IsRaining;
         public bool IsRainOnShortcut;
 
+        /// <summary>Fırtınaya girince çıkan büyük uyarının görünürlüğü; 0 ise çizilmez.</summary>
+        public float StormAlpha;
+
         /// <summary>Kısa süreli uyarı; yoksa boş.</summary>
         public string Warning;
 
@@ -86,6 +89,7 @@ namespace Game.Runtime
         private GUIStyle _creditValueStyle;
         private GUIStyle _incomeStyle;
         private GUIStyle _footerStyle;
+        private GUIStyle _stormStyle;
 
         public FlightHudScreen(HudTexts texts, WagonBar wagonBar, AlertBanners alerts, TelegraphBanner telegraph, MissionPanel missions,
             MiniMapPanel miniMap, int rewindPrice, int maxWagons)
@@ -115,6 +119,7 @@ namespace Game.Runtime
             _titleStyle = new GUIStyle(_keyStyle) { fontSize = 17, fontStyle = FontStyle.Bold };
             _smallStyle = new GUIStyle(_keyStyle) { fontSize = 11, fontStyle = FontStyle.Bold };
             _centerStyle = new GUIStyle(_titleStyle) { alignment = TextAnchor.MiddleCenter };
+            _stormStyle = new GUIStyle(_centerStyle) { fontSize = 38 };
             _creditTitleStyle = new GUIStyle(GUI.skin.label) { fontSize = 12, fontStyle = FontStyle.Bold };
             _creditValueStyle = new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold };
             _incomeStyle = new GUIStyle(GUI.skin.label) { fontSize = 19, fontStyle = FontStyle.Bold };
@@ -224,6 +229,11 @@ namespace Game.Runtime
                 DrawRainBanner(state.IsRainOnShortcut ? _rainOnShortcut : _rainOnSafeLine, screenWidth, centerBannerY);
             }
 
+            if (showFlight && !state.IsGameOver && state.StormAlpha > 0f)
+            {
+                DrawStormNotice(screenWidth, Mathf.Max(centerBannerY + 40f, screenHeight * 0.2f), state.StormAlpha);
+            }
+
             bool salvage = false;
             if (!state.IsDocked && !state.IsGameOver)
             {
@@ -256,6 +266,25 @@ namespace Game.Runtime
             }
 
             return salvage;
+        }
+
+        /// <summary>Fırtınaya girişte çıkan büyük kızıl uyarı.</summary>
+        private void DrawStormNotice(float screenWidth, float y, float alpha)
+        {
+            const float Width = 540f;
+            const float Height = 84f;
+            const float Edge = 4f;
+            var rect = new Rect((screenWidth - Width) * 0.5f, y, Width, Height);
+            var back = new Color(0.11f, 0.03f, 0.055f, 0.92f * alpha);
+            Color red = StormRed;
+            red.a = alpha;
+            Color white = OffWhite;
+            white.a = alpha;
+            Fill(rect, back);
+            Fill(new Rect(rect.x, rect.y, Width, Edge), red);
+            Fill(new Rect(rect.x, rect.yMax - Edge, Width, Edge), red);
+            Text(new Rect(rect.x, rect.y + 8f, Width, 46f), "GÜNEŞ FIRTINASI", _stormStyle, red);
+            Text(new Rect(rect.x, rect.y + 52f, Width, 24f), "Asteroitler sıklaşıyor", _centerStyle, white);
         }
 
         private static void DrawRainBanner(GUIContent content, float screenWidth, float y)

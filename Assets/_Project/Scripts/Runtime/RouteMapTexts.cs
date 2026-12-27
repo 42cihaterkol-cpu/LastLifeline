@@ -218,7 +218,7 @@ namespace Game.Runtime
                     _info[0] = $"{_plan.EdgeCount} durak";
                     _info[1] = $"{_plan.CalculateTotalDistance():F0}";
                     _info[2] = plannedStorm
-                        ? $"<color=#FF7A1F>Fırtına: yağmur riski %{_showerPercent(plannedShowers > 0, true)}</color>"
+                        ? $"<color=#FF6154>Fırtına: yağmur riski %{_showerPercent(plannedShowers > 0, true)}</color>"
                         : plannedShowers > 0
                             ? $"<color=#FF6060>Yağmur riski %{_showerPercent(true, false)}</color>"
                             : $"<color=#40F0C0>Yağmur riski %{_showerPercent(false, false)}</color>";
@@ -226,7 +226,7 @@ namespace Game.Runtime
                 }
 
                 bool suggested = _advisor.IsShown;
-                string stormNote = plannedStorm ? "<color=#FF7A1F>Rota fırtınalı hattan geçiyor.</color>" : string.Empty;
+                string stormNote = plannedStorm ? "<color=#FF6154>Rota fırtına alanından geçiyor.</color>" : string.Empty;
                 SelectionText = !suggested ? stormNote : plannedStorm ? _suggestionText + " " + stormNote : _suggestionText;
                 if (!suggested)
                 {

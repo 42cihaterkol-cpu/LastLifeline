@@ -62,9 +62,7 @@ namespace Game.Simulation
         private readonly float _stormCostFactor;
         private readonly int[] _edges = new int[RouteDraft.MaxTourEdges];
         private int _shownHash;
-        private bool _hasStorm;
-        private int _stormFrom;
-        private int _stormTo;
+        private StormField _storm;
         private float _fuelWarnedUntil;
 
         /// <param name="plan">Önerinin yazılacağı rota.</param>
@@ -97,12 +95,13 @@ namespace Game.Simulation
         /// <summary>Rota hâlâ son önerinin aynısı mı. O(L), 0 GC.</summary>
         public bool IsShown => _shownHash != 0 && HashOf(_plan) == _shownHash;
 
-        /// <summary>Öneriler fırtınalı hattan kaçınır; ekrandaki öneri geçersiz sayılır. O(1), 0 GC.</summary>
-        public void SetStorm(int nodeA, int nodeB)
+        /// <summary>
+        /// Öneriler alanın o an değdiği hatlardan kaçınır; ekrandaki öneri geçersiz sayılır. Alan yeni bir hatta değince
+        /// yeniden çağrılır. O(1), 0 GC.
+        /// </summary>
+        public void SetStorm(StormField storm)
         {
-            _hasStorm = true;
-            _stormFrom = nodeA;
-            _stormTo = nodeB;
+            _storm = storm;
             ApplyStorm();
             Forget();
         }
@@ -110,7 +109,7 @@ namespace Game.Simulation
         /// <summary>Fırtına bitti; ekrandaki öneri geçersiz sayılır. O(1), 0 GC.</summary>
         public void ClearStorm()
         {
-            _hasStorm = false;
+            _storm = null;
             ApplyStorm();
             Forget();
         }
@@ -137,7 +136,7 @@ namespace Game.Simulation
             }
 
             int count = Find(forCargo, chain, reputation, in costs);
-            if (count == 0 && _hasStorm)
+            if (count == 0 && _storm != null)
             {
                 _planner.ClearStorm();
                 count = Find(forCargo, chain, reputation, in costs);
@@ -259,9 +258,9 @@ namespace Game.Simulation
 
         private void ApplyStorm()
         {
-            if (_hasStorm)
+            if (_storm != null)
             {
-                _planner.SetStorm(_stormFrom, _stormTo, _stormCostFactor);
+                _planner.SetStorm(_storm, _stormCostFactor);
             }
             else
             {

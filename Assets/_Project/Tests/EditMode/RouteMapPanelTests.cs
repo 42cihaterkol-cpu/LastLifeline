@@ -36,7 +36,8 @@ namespace Game.Tests.EditMode
             var nodes = new StarNode[StationContracts.StationCount];
             for (int i = 0; i < nodes.Length; i++)
             {
-                nodes[i] = new StarNode(i + 1, "S" + (i + 1), 0f, 0f);
+                float angle = i * MathF.PI / 3f;
+                nodes[i] = new StarNode(i + 1, "S" + (i + 1), 8f * MathF.Cos(angle), 8f * MathF.Sin(angle));
             }
 
             // Her hat 100 birim: 10 yakıt, 5 saniye
@@ -65,7 +66,7 @@ namespace Game.Tests.EditMode
                 _map,
                 new WorldEventSettings
                 {
-                    FirstStormDelay = 10f, StormWarning = 10f, StormDuration = 1000f, StormGapMin = 10f, StormGapMax = 20f,
+                    FirstStormDelay = 10f, StormWarning = 10f, StormDurationMin = 1000f, StormDuration = 1000f, StormRadius = 1f, StormSpeed = 0f, StormGapMin = 10f, StormGapMax = 20f,
                     FirstVipDelay = 1000f, VipStay = 10f, VipGapMin = 10f, VipGapMax = 20f,
                 },
                 3u, _tracks);
@@ -178,10 +179,11 @@ namespace Game.Tests.EditMode
         {
             _events.Tick(15f, 1);
             Assert.That(_events.Storm, Is.Not.EqualTo(StormPhase.None));
+            _events.Field.Restore(6f, 3.46f, 6f, 3.46f); // S1 - S2 hattının ortası
             Plan(RouteEdgeKind.Safe, 2, 3, 4, 5, 6, 1); // bütün halka: fırtınalı hat da içinde
             _texts.Refresh(60f, 100f);
-            Assert.That(_texts.Info(2), Is.EqualTo("<color=#FF7A1F>Fırtına: yağmur riski %90</color>"));
-            Assert.That(_texts.SelectionText, Is.EqualTo("<color=#FF7A1F>Rota fırtınalı hattan geçiyor.</color>"));
+            Assert.That(_texts.Info(2), Is.EqualTo("<color=#FF6154>Fırtına: yağmur riski %90</color>"));
+            Assert.That(_texts.SelectionText, Is.EqualTo("<color=#FF6154>Rota fırtına alanından geçiyor.</color>"));
         }
 
         [Test]

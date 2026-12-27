@@ -52,6 +52,7 @@ namespace Game.Runtime
         private float _legSeconds;
         private bool _legIsShortcut;
         private bool _legStorm;
+        private bool _isStormShower;
         private bool _clickRequested;
         private Vector2 _pendingClickScreenPos;
 
@@ -77,11 +78,17 @@ namespace Game.Runtime
         }
 
         /// <summary>
-        /// Gidilen hatta güneş fırtınası olup olmadığını bildirir; her kare çağrılabilir. Başlayınca tekil asteroitler
-        /// sıklaşır ve yağmur olasılığı fırtına değerine çıkar, bitince bekleyen fırtına yağmuru iptal olur. O(1), 0 GC.
+        /// Trenin güneş fırtınasının içinde olup olmadığını bildirir; her kare çağrılabilir. Girince tekil asteroitler
+        /// sıklaşır ve yağmur olasılığı fırtına değerine çıkar. Çıkınca fırtınanın yağmuru biter ve henüz görünmeyen taşlar
+        /// silinir; fırtınadan bağımsız yağmur sürer. O(1), çıkarken O(C); 0 GC.
         /// </summary>
         public void SetLegStorm(bool active)
         {
+            if (_legStorm && !active && _combat != null && (_isStormShower || !_combat.IsAsteroidShowerActive))
+            {
+                _combat.StopNewAsteroids();
+            }
+
             _legStorm = active;
             _showers.SetStorm(active, isRaining: _combat == null || _combat.IsAsteroidShowerActive, CurrentShowers);
         }
@@ -118,6 +125,7 @@ namespace Game.Runtime
             ShortcutChance = asteroidWaves.ShortcutShowerChance,
             StormChance = asteroidWaves.StormShowerChance,
             GraceSeconds = asteroidWaves.ShowerGraceSeconds,
+            StormGraceSeconds = asteroidWaves.StormGraceSeconds,
         }, _dangerLevel);
 
         /// <summary>Asset'teki baskın değerleri; Play Mode'da değiştirilirse hemen geçerli olur. O(1), 0 GC.</summary>
@@ -510,6 +518,7 @@ namespace Game.Runtime
             bool raidersPresent = _combat.CountRaiders() > 0 || _combat.PendingRaiderCount > 0;
             if (_showers.TryStart(travelled, _legSeconds, raidersPresent, CurrentShowers, out bool shortcut, latest))
             {
+                _isStormShower = _showers.StartedFromStorm;
                 TriggerAsteroidShowerAhead(shortcut);
             }
         }

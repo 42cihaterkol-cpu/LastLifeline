@@ -318,7 +318,7 @@ namespace Game.Tests.EditMode
             var map = new StarMap(3, 3);
             map.AddNode(new StarNode(1, "A", 0f, 0f));
             map.AddNode(new StarNode(2, "B", 10f, 0f));
-            map.AddNode(new StarNode(3, "C", 20f, 0f));
+            map.AddNode(new StarNode(3, "C", 5f, 9f));
             map.AddEdge(new RouteEdge(101, 1, 2, RouteEdgeKind.Safe, 100f));
             map.AddEdge(new RouteEdge(201, 2, 3, RouteEdgeKind.Safe, 100f));
             map.AddEdge(new RouteEdge(301, 3, 1, RouteEdgeKind.Safe, 100f));
@@ -332,7 +332,10 @@ namespace Game.Tests.EditMode
             {
                 FirstStormDelay = 3f,
                 StormWarning = 3f,
+                StormDurationMin = 2f,
                 StormDuration = 2f,
+                StormRadius = 2f,
+                StormSpeed = 0.5f,
                 StormGapMin = 5f,
                 StormGapMax = 9f,
                 FirstVipDelay = 2f,
@@ -343,8 +346,13 @@ namespace Game.Tests.EditMode
             return new WorldEvents(TriangleMap(), in settings, seed);
         }
 
+        // Alanın yeri ve hedefi: milimetre farkı bile sayıyı değiştirir
+        private static int PlaceKey(float x, float y, float targetX, float targetY)
+            => (int)((x * 1000f) + (y * 7000f) + (targetX * 31000f) + (targetY * 57000f)) % 20000;
+
         private static int StateKey(WorldEvents e)
-            => ((int)e.Storm * 10000) + (e.StormFromNodeId * 1000) + (e.StormToNodeId * 100)
+            => ((int)e.Storm * 10000)
+                + (e.Storm != StormPhase.None ? PlaceKey(e.Field.X, e.Field.Y, e.Field.TargetX, e.Field.TargetY) * 100000 : 0)
                 + (e.IsVipWaiting ? (e.VipStationId * 10) + e.VipDestinationId : 0);
 
         [Test]
@@ -436,7 +444,7 @@ namespace Game.Tests.EditMode
                 {
                     recorder.Record(chain, Flight(0f, 90f), 0f, events);
                     trace[i] = StateKey(events);
-                    events.Tick(Step, 1, 1, 2);
+                    events.Tick(Step, 1);
                 }
 
                 Assert.That(stormChanges, Is.EqualTo(3)); // uyarı, başlangıç, bitiş
@@ -456,7 +464,7 @@ namespace Game.Tests.EditMode
                 for (int i = 0; i < trace.Length; i++)
                 {
                     Assert.That(StateKey(events), Is.EqualTo(trace[i]));
-                    events.Tick(Step, 1, 1, 2);
+                    events.Tick(Step, 1);
                 }
 
                 Assert.That(stormChanges, Is.EqualTo(9));

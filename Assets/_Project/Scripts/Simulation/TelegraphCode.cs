@@ -14,7 +14,7 @@ namespace Game.Simulation
         /// <summary>Ek bilgi: <see cref="ThreatSide"/>.</summary>
         Raider = 3,
 
-        /// <summary>Ek bilgi: hattın iki ucu (<see cref="TelegraphCode.Line"/>).</summary>
+        /// <summary>Ek bilgi: alana en yakın istasyon.</summary>
         StormWarning = 4,
         StormStarted = 5,
         StormEnded = 6,
@@ -43,7 +43,6 @@ namespace Game.Simulation
     {
         public const int MaxArgument = 999999;
         private const int KindStep = MaxArgument + 1;
-        private const int LineStep = 1000;
 
         /// <summary>Kodu kurar; ek bilgi <c>0 .. MaxArgument</c> aralığına sıkıştırılır.</summary>
         public static int Encode(TelegraphKind kind, int argument = 0)
@@ -54,16 +53,6 @@ namespace Game.Simulation
         {
             argument = code % KindStep;
             return (TelegraphKind)(code / KindStep);
-        }
-
-        /// <summary>İki istasyonu tek ek bilgiye çevirir.</summary>
-        public static int Line(int fromNodeId, int toNodeId) => (fromNodeId * LineStep) + toNodeId;
-
-        /// <summary><see cref="Line"/> ile kurulan ek bilgiyi istasyonlara ayırır.</summary>
-        public static void SplitLine(int argument, out int fromNodeId, out int toNodeId)
-        {
-            fromNodeId = argument / LineStep;
-            toNodeId = argument % LineStep;
         }
     }
 }

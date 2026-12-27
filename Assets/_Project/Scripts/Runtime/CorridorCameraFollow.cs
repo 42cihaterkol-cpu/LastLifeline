@@ -58,6 +58,7 @@ namespace Game.Runtime
         private float _fixedY;
         private float _fixedZ;
         private bool _initialized;
+        private Vector2 _shake;
 
         /// <summary>İstasyon modellerinin büyütme katsayısı.</summary>
         public float StationScale => stationScale;
@@ -72,6 +73,9 @@ namespace Game.Runtime
 
         /// <summary>İstasyonu kadrajdan çıkarır. O(1).</summary>
         public void ClearStation() => _hasStation = false;
+
+        /// <summary>Kamerayı bu kare için sağa ve yukarı kaydırır (m); fırtına titreşimi verir. O(1), 0 GC.</summary>
+        public void SetShake(float right, float up) => _shake = new Vector2(right, up);
 
         private void Awake()
         {
@@ -118,12 +122,14 @@ namespace Game.Runtime
 
             if (_camera == null || _camera.orthographic || chainController == null || chainController.Chain == null)
             {
-                transform.position = new Vector3(nextX, _fixedY, _fixedZ);
+                transform.position = new Vector3(nextX, _fixedY, _fixedZ) + ShakeOffset();
                 return;
             }
 
             FrameTrain(desiredX);
         }
+
+        private Vector3 ShakeOffset() => (transform.right * _shake.x) + (transform.up * _shake.y);
 
         /// <summary>
         /// Kamerayı açısını değiştirmeden bakış ekseni boyunca yaklaştırır veya uzaklaştırır. Seferde bağlı tren
@@ -189,7 +195,7 @@ namespace Game.Runtime
             _framed = true;
 
             var smoothed = new Vector3(followX, target.position.y, _aimZ) + _aimOffset;
-            transform.position = smoothed - (transform.forward * _distance);
+            transform.position = smoothed - (transform.forward * _distance) + ShakeOffset();
         }
 
         /// <summary>Noktanın, kenar payları içinde görünmesi için gereken kamera uzaklığı. O(1), 0 GC.</summary>

@@ -70,7 +70,7 @@ namespace Game.Runtime
             if (events.Storm != StormPhase.None)
             {
                 DrawEvent(new Rect(Left, y, EventWidth, RowHeight),
-                    _texts.Storm(events.Storm, events.StormFromNodeId, events.StormToNodeId), stormSeconds, StormOrange);
+                    _texts.Storm(events.Storm, events.Field.NearestStation()), stormSeconds, StormRed);
                 y += RowStep;
             }
 
@@ -113,7 +113,7 @@ namespace Game.Runtime
         private static Color ColorOf(SignalPriority priority) => priority switch
         {
             SignalPriority.Distress => Warning,
-            SignalPriority.Hazard => StormOrange,
+            SignalPriority.Hazard => StormRed,
             _ => Turquoise,
         };
     }

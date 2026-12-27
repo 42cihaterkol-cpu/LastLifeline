@@ -75,6 +75,9 @@ namespace Game.Runtime
         private StationBackdrop _station;
         private TimeCompassController _timeCompass;
         private WreckSchedule _wrecks;
+        private StormShow _stormShow;
+        private StormView _stormView;
+        private CorridorCameraFollow _cameraFollow;
         private StationScreenController _stationScreen;
         private Camera _camera;
         private RescueShips _rescues;
@@ -250,6 +253,9 @@ namespace Game.Runtime
                 new MiniMapPanel(_starMap, _routePlan, _tracks, _voyage), Economy.RewindPrice, rules.Wagons.MaxWagons);
             _wrecks = new WreckSchedule((uint)System.Environment.TickCount * 0x85EBCA6Bu, rules.Wreck);
             _camera = Camera.main;
+            _cameraFollow = _camera != null ? _camera.GetComponent<CorridorCameraFollow>() : null;
+            _stormShow = new StormShow(rules.StormShow);
+            _stormView = new StormView(_camera);
             _rescues = new RescueShips(rules, _menuWindow, _wallet, shipController, chainController, defenseController);
             _pauseScreen = new PauseScreen(_menuWindow, rules.Sound.StepPercent);
             _gameOverScreen = new GameOverScreen(_menuWindow);
@@ -268,6 +274,7 @@ namespace Game.Runtime
 
             _mapView = new GameObject("RouteMapView").AddComponent<RouteMapView>();
             _mapView.Initialize(_starMap);
+            _mapView.ShowStorm(_worldEvents);
             _mapTexts = new RouteMapTexts(
                 _starMap, _routePlan, _draft, _tracks, _planner, _advisor, _worldEvents, _reputationModel, Economy, EstimateFuel, ShowerPercent);
             _mapPanel = new RouteMapPanel(
@@ -293,6 +300,7 @@ namespace Game.Runtime
             }
 
             _worldEvents.StormChanged += HandleStormChanged;
+            _worldEvents.StormLinesChanged += HandleStormLinesChanged;
             _worldEvents.VipArrived += HandleVipArrived;
             _worldEvents.VipLeft += HandleVipLeft;
             if (radioFeed != null)
@@ -348,6 +356,7 @@ namespace Game.Runtime
             }
 
             _worldEvents.StormChanged -= HandleStormChanged;
+            _worldEvents.StormLinesChanged -= HandleStormLinesChanged;
             _worldEvents.VipArrived -= HandleVipArrived;
             _worldEvents.VipLeft -= HandleVipLeft;
             if (radioFeed != null)
@@ -488,13 +497,11 @@ namespace Game.Runtime
             _telegraphDisplay.Tick(visible, Time.deltaTime);
         }
 
-        /// <summary>Olay saatini ilerletir ve gidilen hattaki fırtınayı savunmaya bildirir. O(1), 0 GC.</summary>
+        /// <summary>Olay saatini ilerletir ve trenin fırtınada olup olmadığını savunmaya bildirir. O(V²), 0 GC.</summary>
         private void TickWorldEvents()
         {
             bool flying = _voyage.IsActive;
-            int from = flying ? _voyage.OriginNodeId : 0;
-            int to = flying ? _voyage.DestinationNodeId : 0;
-            _worldEvents.Tick(Time.deltaTime, flying ? to : _routePlan.StartNodeId, from, to);
+            _worldEvents.Tick(Time.deltaTime, flying ? _voyage.DestinationNodeId : _routePlan.StartNodeId);
 
             if (defenseController != null)
             {
@@ -502,15 +509,36 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>Gidilen hatta fırtına sürüyorsa <c>true</c>. O(1), 0 GC.</summary>
-        private bool IsLegStormActive()
+        /// <summary>Seferdeki tren fırtına alanının içindeyse <c>true</c>. O(V), 0 GC.</summary>
+        private bool IsLegStormActive() => _worldEvents.IsTrainInStorm(_voyage);
+
+        /// <summary>Tren fırtınanın içinde mi; ekran, ses ve titreşim buna uyar. O(1).</summary>
+        public bool IsInStorm => _stormShow.IsInside;
+
+        /// <summary>Kızıllığın gücü (0..1). O(1).</summary>
+        public float StormStrength => _stormShow.Strength;
+
+        /// <summary>
+        /// Fırtınanın görüntüsünü, titreşimini ve giriş uyarısını yürütür. Geri sararken de çalışır: kayıttaki yere dönen tren
+        /// alandan çıkınca kızıllık söner; o sırada uyarı çıkmaz. O(V), 0 GC.
+        /// </summary>
+        private void TickStormShow()
         {
-            return _voyage.IsActive && _worldEvents.Storm == StormPhase.Active
-                && _worldEvents.IsStormLine(_voyage.OriginNodeId, _voyage.DestinationNodeId);
+            if (_stormShow.Tick(Time.deltaTime, !_isGameOver && IsLegStormActive(), announce: !_timeCompass.IsRewinding))
+            {
+                _audio?.Play(SfxKind.Warning);
+            }
+
+            _stormView.Show(_stormShow.Strength);
+            if (_cameraFollow != null)
+            {
+                _stormShow.Shake(out float right, out float up);
+                _cameraFollow.SetShake(right, up);
+            }
         }
 
-        /// <summary>Uyarıdan itibaren öneriler hattan kaçınır; eski öneri geçersiz sayılır. O(1), 0 GC.</summary>
-        private void HandleStormChanged()
+        /// <summary>Alan yeni bir hatta değdi veya çekildi: öneriler o anki yerinden kaçınır, rota yazıları yenilenir. O(1), 0 GC.</summary>
+        private void HandleStormLinesChanged()
         {
             if (_worldEvents.Storm == StormPhase.None)
             {
@@ -518,15 +546,21 @@ namespace Game.Runtime
             }
             else
             {
-                _advisor.SetStorm(_worldEvents.StormFromNodeId, _worldEvents.StormToNodeId);
+                _advisor.SetStorm(_worldEvents.Field);
             }
 
+            _mapDirty = true;
+        }
+
+        /// <summary>Fırtına belirince, başlayınca ve bitince telgrafla duyurur. O(V), 0 GC.</summary>
+        private void HandleStormChanged()
+        {
             _mapDirty = true;
 
             // Geri sarılan fırtına duyurulmaz; yeniden yaşanınca duyurulur
             if (!_timeCompass.IsRewinding)
             {
-                if (_worldEvents.Storm == StormPhase.Warning || _worldEvents.Storm == StormPhase.Active)
+                if (_worldEvents.Storm == StormPhase.Warning)
                 {
                     _audio?.Play(SfxKind.Warning);
                 }
@@ -536,13 +570,13 @@ namespace Game.Runtime
                     _worldEvents.Storm == StormPhase.Warning ? TelegraphKind.StormWarning
                         : _worldEvents.Storm == StormPhase.Active ? TelegraphKind.StormStarted
                         : TelegraphKind.StormEnded,
-                    TelegraphCode.Line(_worldEvents.StormFromNodeId, _worldEvents.StormToNodeId));
+                    _worldEvents.Field.NearestStation());
             }
         }
 
         /// <summary>Fırtına uyarısı veya durumu; fırtına yoksa <c>null</c>. O(1), 0 GC.</summary>
         public string StormText
-            => _telegraphTexts.Storm(_worldEvents.Storm, _worldEvents.StormFromNodeId, _worldEvents.StormToNodeId);
+            => _telegraphTexts.Storm(_worldEvents.Storm, _worldEvents.Field.NearestStation());
 
         /// <summary>Kalan süreyi hazır yazılardan verir (yukarı yuvarlar). O(1), 0 GC.</summary>
         public string SecondsText(float seconds) => _hudTexts.Seconds(seconds);
@@ -556,6 +590,7 @@ namespace Game.Runtime
         private void OnDestroy()
         {
             _rescues?.Dispose();
+            _stormView?.Dispose();
 
             // timeScale sahne değişse de kalır; yeni sahne donuk başlamasın
             if (_isPaused)
@@ -622,11 +657,13 @@ namespace Game.Runtime
             _audio.UpdateRaiderEngineLoop(inFlight, raiderVolume, _isPaused);
 
             float rescueVolume = !_isGameOver && !_routePlan.IsDocked && !_timeCompass.IsRewinding ? _rescues.EngineVolume : 0f;
+            _audio.UpdateStormLoop(_stormShow.Volume, _isPaused);
             _audio.UpdateTankerEngineLoop(rescueVolume > 0f, rescueVolume, _isPaused);
         }
 
         private void Update()
         {
+            TickStormShow();
             UpdateEngineAudio();
 
             // Geri sararken yol, yakıt, olay saati ve tuşlar beklemede; durumu kayıt belirler
@@ -1186,6 +1223,7 @@ namespace Game.Runtime
                 FullIncome = _reputationModel != null ? _reputationModel.CalculateReward(fullIncome) : fullIncome,
                 Events = _worldEvents,
                 Alerts = _systemAlerts,
+                StormAlpha = _stormShow.NoticeAlpha,
                 Warning = _topWarningTimer > 0f ? _topWarningMessage : null,
                 Voyage = _voyageText,
                 Tanker = _rescues.PhaseText,

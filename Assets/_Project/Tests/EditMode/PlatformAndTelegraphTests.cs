@@ -190,10 +190,9 @@ namespace Game.Tests.EditMode
                 Is.EqualTo(TelegraphKind.Delivery));
             Assert.That(pay, Is.EqualTo(1234));
 
-            TelegraphCode.Decode(TelegraphCode.Encode(TelegraphKind.StormWarning, TelegraphCode.Line(3, 6)), out int line);
-            TelegraphCode.SplitLine(line, out int from, out int to);
-            Assert.That(from, Is.EqualTo(3));
-            Assert.That(to, Is.EqualTo(6));
+            Assert.That(TelegraphCode.Decode(TelegraphCode.Encode(TelegraphKind.StormWarning, 6), out int near),
+                Is.EqualTo(TelegraphKind.StormWarning));
+            Assert.That(near, Is.EqualTo(6));
 
             Assert.That(TelegraphCode.Decode(TelegraphCode.Encode(TelegraphKind.Delivery, 5000000), out pay),
                 Is.EqualTo(TelegraphKind.Delivery));
@@ -263,7 +262,7 @@ namespace Game.Tests.EditMode
             map.AddEdge(new RouteEdge(101, 1, 2, RouteEdgeKind.Safe, 100f));
             var settings = new WorldEventSettings
             {
-                FirstStormDelay = 1000f, StormWarning = 1f, StormDuration = 1f, StormGapMin = 1000f, StormGapMax = 1000f,
+                FirstStormDelay = 1000f, StormWarning = 1f, StormDurationMin = 1f, StormDuration = 1f, StormRadius = 1f, StormGapMin = 1000f, StormGapMax = 1000f,
                 FirstVipDelay = 2f, VipStay = 5f, VipGapMin = 10f, VipGapMax = 10f,
             };
             var events = new WorldEvents(map, in settings, 7u);

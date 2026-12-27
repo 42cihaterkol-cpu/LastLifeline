@@ -130,7 +130,7 @@ namespace Game.Runtime
     }
 
     /// <summary>
-    /// Rota haritası ekranı: fırtınalı hat, istasyon yazıları, soldaki düğmeler ve alt ortadaki Rota Bilgisi; ayrıca 3B
+    /// Rota haritası ekranı: fırtınanın adı, istasyon yazıları, soldaki düğmeler ve alt ortadaki Rota Bilgisi; ayrıca 3B
     /// haritanın halkaları ve hatları. Yazıları <see cref="RouteMapTexts"/> verir. Yalnızca çizer ve basılan düğmeyi bildirir.
     /// Katman: <c>Game.Runtime</c>. Çizim O(istasyon), 0 GC.
     /// </summary>
@@ -162,6 +162,7 @@ namespace Game.Runtime
         private GUIStyle _plateStyle;
         private GUIStyle _infoStyle;
         private GUIStyle _smallStyle;
+        private GUIStyle _stormStyle;
         private GUIStyle _noticeStyle;
 
         /// <param name="view">3B harita.</param>
@@ -220,6 +221,7 @@ namespace Game.Runtime
                 _plateStyle = CreatePlateStyle();
                 _infoStyle = new GUIStyle(TextStyle) { fontSize = 17, wordWrap = false };
                 _smallStyle = new GUIStyle(TextStyle) { fontSize = 14 };
+                _stormStyle = new GUIStyle(TextStyle) { fontSize = 15, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
                 _noticeStyle = CreatePlateStyle();
             }
 
@@ -257,7 +259,7 @@ namespace Game.Runtime
         }
 
         /// <summary>
-        /// Haritanın üstüne fırtınalı hattı, istasyon yazılarını, bilgi panelini ve düğmeleri çizer. O(istasyon), 0 GC.
+        /// Haritanın üstüne fırtınanın adını, istasyon yazılarını, bilgi panelini ve düğmeleri çizer. O(istasyon), 0 GC.
         /// </summary>
         /// <param name="state">Çizim anındaki durum.</param>
         /// <param name="stationToBuy"><see cref="RouteMapAction.BuyTrack"/> ise hattı alınacak istasyon, değilse 0.</param>
@@ -265,7 +267,7 @@ namespace Game.Runtime
         {
             var layout = new RouteMapLayout(Screen.width, Screen.height);
             float scale = layout.Scale;
-            DrawStormLine();
+            DrawStormName(in layout);
             stationToBuy = DrawStationLabels(state.Credits, layout.LabelLeft * scale, layout.LabelRight * scale);
             RouteMapAction action = stationToBuy != 0 ? RouteMapAction.BuyTrack : RouteMapAction.None;
 
@@ -276,7 +278,7 @@ namespace Game.Runtime
             {
                 const float Width = TelegraphBanner.EventWidth;
                 _telegraph.DrawEvent(new Rect((layout.Width - Width) * 0.5f, 14f, Width, 32f),
-                    state.StormText, state.StormSeconds, StormOrange);
+                    state.StormText, state.StormSeconds, StormRed);
             }
 
             DrawInfoPanel(layout.Info, in state);
@@ -330,46 +332,25 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>
-        /// Fırtınalı hattı haritada turuncu çizer: uyarıda kesikli, fırtına sürerken düz. Hat 3B modele dokunmadan
-        /// ekranda çizilir. O(1), 0 GC.
-        /// </summary>
-        private void DrawStormLine()
+        /// <summary>Haritada gezen kızıl alanın adı, alanın sağ kenarında. Alanı <see cref="StormMapView"/> çizer. O(1), 0 GC.</summary>
+        private void DrawStormName(in RouteMapLayout layout)
         {
-            const float Margin = 1.2f;
-            const float LaneHeight = 0.55f;
-            const int Dashes = 9;
-
+            const float Width = 170f;
+            const float Height = 26f;
+            const float MapHeight = 0.9f;
             if (_worldEvents.Storm == StormPhase.None || !_view.IsReady)
             {
                 return;
             }
 
-            Vector2 from = _view.StationPosition(_worldEvents.StormFromNodeId - 1);
-            Vector2 to = _view.StationPosition(_worldEvents.StormToNodeId - 1);
-            Vector2 inset = (to - from).normalized * Margin;
-            var worldStart = new Vector3(from.x + inset.x, LaneHeight, from.y + inset.y);
-            var worldEnd = new Vector3(to.x - inset.x, LaneHeight, to.y - inset.y);
-            Vector2 start = _view.ScreenPoint(worldStart);
-            Vector2 end = _view.ScreenPoint(worldEnd);
-
-            float length = Vector2.Distance(start, end);
-            float thickness = Mathf.Max(5f, Screen.height / 130f);
+            StormField field = _worldEvents.Field;
+            Vector2 edge = _view.ScreenPoint(new Vector3(field.X + (field.Radius * 0.6f), MapHeight, field.Y)) / layout.Scale;
+            float x = Mathf.Clamp(edge.x, layout.LabelLeft, layout.LabelRight - Width);
             Matrix4x4 oldMatrix = GUI.matrix;
-            GUIUtility.RotateAroundPivot(Mathf.Atan2(end.y - start.y, end.x - start.x) * Mathf.Rad2Deg, start);
-            if (_worldEvents.Storm == StormPhase.Active)
-            {
-                Fill(new Rect(start.x, start.y - (thickness * 0.5f), length, thickness), StormOrange);
-            }
-            else
-            {
-                float step = length / Dashes;
-                for (int i = 0; i < Dashes; i++)
-                {
-                    Fill(new Rect(start.x + (i * step), start.y - (thickness * 0.5f), step * 0.6f, thickness), StormOrange);
-                }
-            }
-
+            GUI.matrix = Matrix4x4.Scale(new Vector3(layout.Scale, layout.Scale, 1f));
+            var rect = new Rect(x, edge.y - (Height * 0.5f), Width, Height);
+            Fill(rect, Navy);
+            Text(rect, "GÜNEŞ FIRTINASI", _stormStyle, StormRed);
             GUI.matrix = oldMatrix;
         }
 
@@ -536,7 +517,7 @@ namespace Game.Runtime
             DrawLegend(legend, y, 175f, "Seçili / planlı rota", _view.SafeLaneColor, dashed: false);
             DrawLegend(legend + 205f, y, 200f, "Kullanılmayan güvenli hat", _view.DimLaneColor, dashed: false);
             DrawLegend(legend, y + 25f, 175f, "Kestirme", _view.ShortLaneColor, dashed: true);
-            DrawLegend(legend + 205f, y + 25f, 200f, "Güneş fırtınası", StormOrange, dashed: false);
+            DrawLegend(legend + 205f, y + 25f, 200f, "Güneş fırtınası", StormRed, dashed: false);
 
             Fill(new Rect(x, panel.y + 96f, w, 2f), Slate);
             Text(new Rect(x, panel.y + 102f, w, 24f), _texts.FuelText, _infoStyle, OffWhite);

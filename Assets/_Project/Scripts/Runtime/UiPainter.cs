@@ -19,7 +19,7 @@ namespace Game.Runtime
         public static readonly Color OffWhite = new Color(0.92f, 0.94f, 0.97f, 1f);
         public static readonly Color Muted = new Color(0.62f, 0.68f, 0.78f, 1f);
         public static readonly Color Warning = new Color(0.95f, 0.5f, 0.32f, 1f);
-        public static readonly Color StormOrange = new Color(1f, 0.48f, 0.12f, 1f);
+        public static readonly Color StormRed = new Color(1f, 0.38f, 0.33f, 1f);
 
         private const float AccentWidth = 6f;
         private const float HoverLighten = 0.18f;
