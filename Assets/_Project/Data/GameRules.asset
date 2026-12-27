@@ -1,0 +1,153 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7437e69383ac4253a26cbd7f9986d929, type: 3}
+  m_Name: GameRules
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.GameRulesDefinition
+  startingReputation: 100
+  startingCredits: 300
+  growth:
+    StartWagons: 2
+    FullWagons: 6
+    WagonShare: 0.5
+    StartChance: 0.5
+    StartStormChance: 0.75
+    StartInterval: 1.5
+    StartRaidShips: 1
+    StartWaveStones: 2
+    StartCargoUnits: 10
+  brokeHelpFuel: 60
+  goalStations: 6
+  goalEarnings: 10000
+  goalOpenedStations: 3
+  goalWrecks: 5
+  unitsPerMapUnit: 22
+  shortcutHazard: 2.3
+  stationViewMargin: 6
+  tankerPricing:
+    PackPrice: 300
+    PackFuel: 150
+    FillPricePerUnit: 2
+  tanker:
+    ApproachSeconds: 4
+    RefuelSeconds: 2
+    LeaveSeconds: 3
+    StartDistance: 42
+    ExitDistance: 55
+  hoseSeconds: 0.8
+  hullRescue:
+    PriceFactor: 2
+    ApproachSeconds: 4
+    RepairSeconds: 4
+    LeaveSeconds: 3
+    StartDistance: 42
+    ExitDistance: 55
+  repairShow:
+    ApproachSeconds: 1.2
+    ReachSeconds: 0.7
+    LeaveSeconds: 2.2
+    StartDistance: 26
+    ExitDistance: 40
+    WeldInterval: 0.09
+    Weld:
+      Radius: 0.55
+      Seconds: 0.4
+      Sparks: 8
+    Ring:
+      Radius: 2
+      Seconds: 0.9
+      Sparks: 0
+    RowFlashSeconds: 1.2
+    RowFlashBlinks: 2
+  wagons:
+    MaxWagons: 12
+    MaxRepairKits: 5
+    MalfunctionPercent: 30
+    FaultyDecayRate: 2
+  repairSeconds: 5
+  thrusters:
+    IdleLength: 0.13
+    CruiseLength: 0.42
+    BoostLength: 0.78
+    IdleWidth: 0.75
+    BoostWidth: 1.3
+    IdleBrightness: 0.6
+    BoostBrightness: 1.6
+    MoveSpeed: 0.5
+    ChangePerSecond: 3
+    FlickerShare: 0.08
+    FlickerSpeed: 38
+  wagonBlast:
+    Radius: 3.2
+    Seconds: 1
+    Sparks: 22
+  sound:
+    NearDistance: 8
+    FarDistance: 35
+    FarVolume: 0.15
+    StartPercent: 100
+    StepPercent: 10
+  safeWreckChance: 0.2
+  shortcutWreckChance: 0.6
+  wreck:
+    SpawnAhead: 40
+    StationMargin: 70
+    IntactBioPercent: 25
+    SpoiledBioPercent: 20
+    PassengersPercent: 20
+    SparePartsPercent: 20
+    TopLanePercent: 50
+  salvage:
+    PullSeconds: 3
+    DockSeconds: 1
+    LaneOffset: 5
+    AlignMargin: 3
+    LeaveDistance: 60
+    LaneReturnSpeed: 4
+    HealthPercent: 80
+    RepairKits: 2
+  firstStormDelay: 60
+  stormWarningSeconds: 8
+  stormDurationMin: 45
+  stormDurationSeconds: 75
+  stormGapMin: 20
+  stormGapMax: 30
+  stormRadius: 3
+  stormSpeed: 0.1
+  stormShow:
+    FadeSeconds: 0.8
+    NoticeSeconds: 2.5
+    ShakeMetres: 0.05
+    ShakeSpeed: 7
+    Volume: 0.45
+  stormRouteCostFactor: 8
+  routeNoticeSeconds: 1.4
+  firstVipDelay: 30
+  vipStaySeconds: 90
+  vipGapMin: 60
+  vipGapMax: 120
+  vipRewardFactor: 1.5
+  passengerPatience:
+    Seconds: 120
+    MedicFactor: 0.75
+    EngineerFactor: 1
+    ScientistFactor: 1.25
+    ColonistFactor: 1.5
+  alerts:
+    LowFuelPercent: 25
+    LowHealthPercent: 30
+    LowAmmoPercent: 20
+    LowBioSeconds: 20
+    DestroyedSeconds: 5
+    MassRaidSeconds: 6
+  rewindHoldSeconds: 0.25
+  rewindSpeed: 3
+  story: {fileID: 11400000, guid: 7e90b3d14c5f4a2886d1f0a95c37e2b8, type: 2}

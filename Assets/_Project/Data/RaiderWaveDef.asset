@@ -1,0 +1,70 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 904a7cacd8ea4c6dbfea8cde92297a81, type: 3}
+  m_Name: RaiderWaveDef
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.RaiderWaveDefinition
+  safeRaidChance: 0.1
+  shortcutRaidChance: 0.4
+  maxShips: 2
+  heavyShare: 0.7
+  graceSeconds: 2.5
+  stationMargin: 10
+  warningSeconds: 1.2
+  shipStaggerSeconds: 0.6
+  earliestStart: 0.1
+  latestStart: 0.45
+  massRaidChance: 0.3
+  massRaidShips: 3
+  massHitsToDetach: 4
+  turretHitsToKill: 3
+  hitPauseSeconds: 1.3
+  shotDamage: 8
+  hitsToDetach: 3
+  fireInterval: 2
+  fireRange: 7
+  shotSpeed: 26
+  sideDistance: 4.5
+  laneGap: 1.6
+  approachSpeed: 12
+  heavySpeedFactor: 1.15
+  hunterSpeedFactor: 1.9
+  heavyScale: 1.25
+  hunterScale: 0.85
+  flight:
+    Acceleration: 14
+    PatrolSeconds: 16
+    ChaseDistance: 2
+    FirstShotDelay: 0.5
+    WithdrawSeconds: 6
+    WithdrawForwardScale: 0.6
+    WithdrawSideScale: 1.3
+    CutDrift: 1.5
+    AlongGain: 1.5
+    SideGain: 2.5
+    ArriveDistance: 0.5
+    CatchUpSpeed: 3
+  debris:
+    Pieces: 6
+    SpeedMin: 3
+    SpeedMax: 8
+    LiftMax: 2
+    LifetimeMin: 0.6
+    LifetimeMax: 1.1
+    SpinMin: 180
+    SpinMax: 620
+    Scale: 0.6
+    StartRadius: 0.3
+    ShrinkShare: 0.5
+  blast:
+    Radius: 2.1
+    Seconds: 0.7
+    Sparks: 14

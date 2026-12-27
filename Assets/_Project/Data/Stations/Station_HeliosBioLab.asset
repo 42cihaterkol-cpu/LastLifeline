@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5ce649716781dbe4bbf1b68d2656b63e, type: 3}
+  m_Name: Station_HeliosBioLab
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.StationDefinition
+  nodeId: 3
+  stationName: Helios BioLab
+  mapPosition: {x: 3.5, y: 6.8}
+  hasDerelictSignal: 1
+  startsLocked: 1
+  fuelPricePerUnit: 1
+  repairPricePerModule: 40
+  contracts:
+  - cargo: {fileID: 11400000, guid: c3000002c8a34d6e9a1f5c2b8e0d4c02, type: 2}
+    destination: {fileID: 11400000, guid: d4000004c8a34d6e9a1f5c2b8e0d4d04, type: 2}
+  - cargo: {fileID: 11400000, guid: c3000001c8a34d6e9a1f5c2b8e0d4c01, type: 2}
+    destination: {fileID: 11400000, guid: d4000005c8a34d6e9a1f5c2b8e0d4d05, type: 2}
+  - cargo: {fileID: 11400000, guid: c300000fc8a34d6e9a1f5c2b8e0d4c0f, type: 2}
+    destination: {fileID: 11400000, guid: d4000001c8a34d6e9a1f5c2b8e0d4d01, type: 2}
+  - cargo: {fileID: 11400000, guid: c3000011c8a34d6e9a1f5c2b8e0d4c11, type: 2}
+    destination: {fileID: 11400000, guid: d4000002c8a34d6e9a1f5c2b8e0d4d02, type: 2}
+  - cargo: {fileID: 11400000, guid: c3000017c8a34d6e9a1f5c2b8e0d4c17, type: 2}
+    destination: {fileID: 11400000, guid: d4000006c8a34d6e9a1f5c2b8e0d4d06, type: 2}
+  - cargo: {fileID: 11400000, guid: c300000cc8a34d6e9a1f5c2b8e0d4c0c, type: 2}
+    destination: {fileID: 11400000, guid: d4000001c8a34d6e9a1f5c2b8e0d4d01, type: 2}

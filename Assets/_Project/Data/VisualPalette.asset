@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5a8c3d19e7b24f08a6c1d3e9f2b47c02, type: 3}
+  m_Name: VisualPalette
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.VisualPaletteConfig
+  spaceBackgroundColor: {r: 0.047, g: 0.075, b: 0.125, a: 1}
+  starMapBackgroundColor: {r: 0.039, g: 0.063, b: 0.11, a: 1}
+  hullOffWhiteColor: {r: 0.894, g: 0.902, b: 0.91, a: 1}
+  panelWarmGreyColor: {r: 0.682, g: 0.698, b: 0.714, a: 1}
+  chassisDarkSlateColor: {r: 0.169, g: 0.196, b: 0.235, a: 1}
+  bioCryoCyanColor: {r: 0.141, g: 0.722, b: 0.788, a: 1}
+  freightMutedOrangeColor: {r: 0.788, g: 0.416, b: 0.169, a: 1}
+  passengerWarmWindowColor: {r: 0.949, g: 0.788, b: 0.541, a: 1}
+  turretDarkAccentColor: {r: 0.208, g: 0.239, b: 0.282, a: 1}
+  thrusterExhaustColor: {r: 0.361, g: 0.882, b: 1, a: 1}
+  malfunctioningYellowColor: {r: 0.969, g: 0.776, b: 0.102, a: 1}
+  detachedWarningColor: {r: 0.788, g: 0.337, b: 0.196, a: 1}
+  derelictSlateColor: {r: 0.498, g: 0.533, b: 0.588, a: 1}
+  hullOffWhiteMaterial: {fileID: 2100000, guid: a1000001c8a34d6e9a1f5c2b8e0d4a01, type: 2}
+  panelWarmGreyMaterial: {fileID: 2100000, guid: a1000002c8a34d6e9a1f5c2b8e0d4a02, type: 2}
+  chassisDarkSlateMaterial: {fileID: 2100000, guid: a1000003c8a34d6e9a1f5c2b8e0d4a03, type: 2}
+  bioCryoCyanMaterial: {fileID: 2100000, guid: a1000004c8a34d6e9a1f5c2b8e0d4a04, type: 2}
+  freightMutedOrangeMaterial: {fileID: 2100000, guid: a1000005c8a34d6e9a1f5c2b8e0d4a05, type: 2}
+  passengerWarmWindowMaterial: {fileID: 2100000, guid: a1000006c8a34d6e9a1f5c2b8e0d4a06, type: 2}
+  turretDarkAccentMaterial: {fileID: 2100000, guid: a1000007c8a34d6e9a1f5c2b8e0d4a07, type: 2}
+  thrusterExhaustMaterial: {fileID: 2100000, guid: a1000008c8a34d6e9a1f5c2b8e0d4a08, type: 2}
+  malfunctioningStateMaterial: {fileID: 2100000, guid: a1000009c8a34d6e9a1f5c2b8e0d4a09, type: 2}
+  detachedStateMaterial: {fileID: 2100000, guid: a1000010c8a34d6e9a1f5c2b8e0d4a10, type: 2}
+  derelictStateMaterial: {fileID: 2100000, guid: a1000011c8a34d6e9a1f5c2b8e0d4a11, type: 2}
+  backdropGuideLineMaterial: {fileID: 2100000, guid: a1000012c8a34d6e9a1f5c2b8e0d4a12, type: 2}
+  backdropStarMaterial: {fileID: 2100000, guid: a1000013c8a34d6e9a1f5c2b8e0d4a13, type: 2}

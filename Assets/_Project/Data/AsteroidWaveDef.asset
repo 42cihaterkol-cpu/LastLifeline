@@ -1,0 +1,90 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c4db07f6aecdf3e429f54366408c35fe, type: 3}
+  m_Name: AsteroidWaveDef
+  m_EditorClassIdentifier: Game.Runtime::Game.Runtime.WaveDefinition
+  spawnIntervalSeconds: 4
+  warningSeconds: 1.2
+  threatSpeed: 7.5
+  threatHitPoints: 60
+  threatDamage: 45
+  safeShowerChance: 0.2
+  shortcutShowerChance: 0.7
+  showerGraceSeconds: 10
+  stormShowerChance: 0.8
+  stormSpawnIntervalScale: 0.4
+  stormGraceSeconds: 1
+  showerHazardFactor: 2
+  waveCount: 3
+  asteroidsPerWave: 3
+  waveGapSeconds: 2.2
+  showerSpeedFactor: 1.1
+  showerHitPoints: 40
+  showerDamage: 35
+  showerZoneHalfWidth: 8
+  shortcutExtraWaves: 2
+  shortcutExtraAsteroids: 2
+  highHazardThreshold: 2
+  highHazardExtraAsteroids: 1
+  shortcutGapScale: 0.75
+  minWaveGapSeconds: 0.8
+  showerEarliestStart: 0.2
+  showerLatestStart: 0.6
+  skippedTurn: 3
+  stationClearDistance: 60
+  asteroid:
+    TopSpeedScale: 1.3
+    BottomSpeedScale: 0.78
+    TopWarningSeconds: 0.9
+    BottomWarningSeconds: 2.15
+    ShowerSpread: 1.8
+    ShowerSpeedScale: 0.85
+    SpawnDelayMax: 0.6
+    SpawnDelayGapShare: 0.35
+    SizeBase: 0.65
+    SizeGrowth: 0.8
+    HitPointsBase: 0.55
+    HitPointsGrowth: 1.15
+    DamageBase: 0.75
+    DamageGrowth: 0.5
+    HitRadius: 1.2
+    RadiusBase: 0.7
+    RadiusGrowth: 0.55
+    BodyRadius: 0.7
+    SizeSpeedBias: 0.14
+    SpeedJitter: 0.15
+    SpeedMin: 0.78
+    SpeedMax: 1.22
+    AngleJitterDegrees: 10
+    CollisionBounce: 0.85
+    SlideSpeed: 8
+    CouplingZone: 0.6
+    CouplingDrift: 1.5
+    CrowdedDelay: 0.4
+    LeadShare: 0.9
+    LeadMax: 120
+  debris:
+    Pieces: 6
+    SpeedMin: 2.5
+    SpeedMax: 6.5
+    LiftMax: 1.5
+    LifetimeMin: 0.55
+    LifetimeMax: 1
+    SpinMin: 120
+    SpinMax: 420
+    Scale: 0.5
+    StartRadius: 0.3
+    ShrinkShare: 0.5
+  blast:
+    Radius: 1.45
+    Seconds: 0.5
+    Sparks: 9
