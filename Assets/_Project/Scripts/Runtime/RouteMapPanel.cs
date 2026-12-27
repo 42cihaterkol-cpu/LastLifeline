@@ -33,6 +33,10 @@ namespace Game.Runtime
         public string RepairMessage;
         public string StormText;
         public string StormSeconds;
+
+        /// <summary>Az önce seçilen rota; <see cref="ChoiceAlpha"/> 0 ise yazı çizilmez.</summary>
+        public RouteChoice Choice;
+        public float ChoiceAlpha;
     }
 
     /// <summary>
@@ -56,6 +60,8 @@ namespace Game.Runtime
         private const float SmallHeight = 42f;
         private const float SmallStep = 48f;
         private const float MaxInfoWidth = 1060f;
+        private const float NoticeWidth = 460f;
+        private const float NoticeHeight = 116f;
 
         // Haritadaki en soldaki istasyonun ekran ortasına uzaklığı ve yazısına bırakılan yer (1080 satırlık 16:9 ekranda)
         private const float FirstStationOffset = 452f;
@@ -100,6 +106,9 @@ namespace Game.Runtime
                 return new Rect((Width - width) * 0.5f, Height - Margin - InfoHeight, width, InfoHeight);
             }
         }
+
+        /// <summary>Ekranın ortasındaki "ROTA SEÇİLDİ" yazısı.</summary>
+        public Rect Notice => new Rect((Width - NoticeWidth) * 0.5f, (Height - NoticeHeight) * 0.5f, NoticeWidth, NoticeHeight);
 
         /// <summary>Soldaki büyük düğme; aşağı indikçe sağa kayar.</summary>
         public Rect Left(int row)
@@ -153,6 +162,7 @@ namespace Game.Runtime
         private GUIStyle _plateStyle;
         private GUIStyle _infoStyle;
         private GUIStyle _smallStyle;
+        private GUIStyle _noticeStyle;
 
         /// <param name="view">3B harita.</param>
         /// <param name="texts">Haritanın yazıları.</param>
@@ -210,6 +220,7 @@ namespace Game.Runtime
                 _plateStyle = CreatePlateStyle();
                 _infoStyle = new GUIStyle(TextStyle) { fontSize = 17, wordWrap = false };
                 _smallStyle = new GUIStyle(TextStyle) { fontSize = 14 };
+                _noticeStyle = CreatePlateStyle();
             }
 
             _labelStyle.fontSize = Mathf.Max(11, Screen.height / 52);
@@ -270,10 +281,37 @@ namespace Game.Runtime
 
             DrawInfoPanel(layout.Info, in state);
             RouteMapAction pressed = DrawButtons(in layout);
+            if (state.ChoiceAlpha > 0f)
+            {
+                DrawChoice(layout.Notice, state.Choice, state.ChoiceAlpha);
+            }
 
             GUI.matrix = oldMatrix;
             return pressed != RouteMapAction.None ? pressed : action;
         }
+
+        /// <summary>Seçilen rotanın türü, düğmesindeki yazıyla. O(1), 0 GC.</summary>
+        public static string ChoiceName(RouteChoice choice) => choice switch
+        {
+            RouteChoice.Shortcut => "KESTİRME ROTA",
+            RouteChoice.Safe => "GÜVENLİ ROTA",
+            _ => "ÖNERİLEN ROTA",
+        };
+
+        /// <summary>Seçim yazısı. Yalnızca çizilir, düğme değildir: altındaki istasyona tıklanabilir. O(1), 0 GC.</summary>
+        private void DrawChoice(Rect box, RouteChoice choice, float alpha)
+        {
+            Color tone = choice == RouteChoice.Shortcut ? ShortcutStrip : choice == RouteChoice.Safe ? SafeStrip : Turquoise;
+            Fill(box, WithAlpha(Navy, alpha * 0.92f));
+            Fill(new Rect(box.x, box.y, box.width, 4f), WithAlpha(tone, alpha));
+            Fill(new Rect(box.x, box.yMax - 4f, box.width, 4f), WithAlpha(tone, alpha));
+            _noticeStyle.fontSize = 36;
+            Text(new Rect(box.x, box.y + 12f, box.width, 48f), "ROTA SEÇİLDİ", _noticeStyle, WithAlpha(OffWhite, alpha));
+            _noticeStyle.fontSize = 24;
+            Text(new Rect(box.x, box.y + 62f, box.width, 38f), ChoiceName(choice), _noticeStyle, WithAlpha(OffWhite, alpha));
+        }
+
+        private static Color WithAlpha(Color color, float alpha) => new Color(color.r, color.g, color.b, alpha);
 
         private void HighlightTour(RouteEdgeKind kind)
         {

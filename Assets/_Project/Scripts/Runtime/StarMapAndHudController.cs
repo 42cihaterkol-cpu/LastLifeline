@@ -97,6 +97,7 @@ namespace Game.Runtime
         private RouteMapTexts _mapTexts;
         private RouteMapPanel _mapPanel;
         private readonly RouteConfirm _routeConfirm = new RouteConfirm();
+        private RouteNotice _routeNotice;
         private RouteDraft _draft;
         private bool _mapDirty = true;
         private RoutePlanner _planner;
@@ -177,6 +178,12 @@ namespace Game.Runtime
         /// <summary>Tankerin borusu kokpite bağlı mı; depo yalnızca o zaman dolar. O(1).</summary>
         public bool IsFuelHoseConnected => _rescues.IsHoseConnected;
 
+        /// <summary>Yardım gemisi tamir edilen kokpitin veya vagonun yanında mı. O(1).</summary>
+        public bool IsRepairShipHere => _rescues.IsRepairShipHere;
+
+        /// <summary>Tamir kolları vagonu tutuyor mu. O(1).</summary>
+        public bool AreRepairArmsGripping => _rescues.AreArmsGripping;
+
         /// <summary>Üst HUD'da 3 saniyelik uyarı gösterir. O(1), 0 GC.</summary>
         public void ShowWarning(string message) => Warn(message);
 
@@ -225,6 +232,7 @@ namespace Game.Runtime
             _routePlan = new RoutePlan(_starMap, startNodeId: StartStation, initialCapacity: 32, isDocked: true);
             _voyage = new Voyage(_routePlan);
             _history = new RouteEditHistory(initialCapacity: 64);
+            _routeNotice = new RouteNotice(rules.RouteNoticeSeconds);
             _draft = new RouteDraft(_routePlan, _history, _tracks);
             _advisor = new RouteAdvisor(_routePlan, _draft, _history, _planner, rules.StormRouteCostFactor);
             _screenStack = new UIScreenStack<GameScreen>(8);
@@ -547,6 +555,8 @@ namespace Game.Runtime
 
         private void OnDestroy()
         {
+            _rescues?.Dispose();
+
             // timeScale sahne değişse de kalır; yeni sahne donuk başlamasın
             if (_isPaused)
             {
@@ -1259,6 +1269,7 @@ namespace Game.Runtime
             {
                 _draft.Reset();
                 _trackPanel.Reset();
+                _routeNotice.Hide();
                 _mapDirty = true;
                 return;
             }
@@ -1314,6 +1325,7 @@ namespace Game.Runtime
                     break;
                 case RouteDraftResult.Done:
                     _topWarningTimer = 0f;
+                    _routeNotice.Show(kind == RouteEdgeKind.Shortcut ? RouteChoice.Shortcut : RouteChoice.Safe, Time.unscaledTime);
                     break;
             }
         }
@@ -1331,6 +1343,7 @@ namespace Game.Runtime
             CancelRouteConfirm();
             _advisor.Forget();
             _mapTexts.ForgetSuggestion();
+            _routeNotice.Hide();
             _topWarningTimer = 0f;
 
             _draft.Clear();
@@ -1370,6 +1383,8 @@ namespace Game.Runtime
                 RepairMessage = chainController != null ? chainController.LastRepairMessage : null,
                 StormText = StormText,
                 StormSeconds = SecondsText(_worldEvents.StormSecondsLeft),
+                Choice = _routeNotice.Choice,
+                ChoiceAlpha = _routeNotice.AlphaAt(Time.unscaledTime),
             };
 
             switch (_mapPanel.Draw(in state, out int stationToBuy))
@@ -1464,6 +1479,7 @@ namespace Game.Runtime
             }
 
             _mapTexts.ShowSuggestion();
+            _routeNotice.Show(RouteChoice.Suggested, Time.unscaledTime);
             _topWarningTimer = 0f;
             _mapDirty = true;
         }

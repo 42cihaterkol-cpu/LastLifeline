@@ -36,11 +36,18 @@ namespace Game.Runtime
         /// <summary>Enkaz çekme bitince tetiklenir: bağlandı veya iptal oldu.</summary>
         public event Action<SalvageStep> SalvageEnded;
 
+        /// <summary>Kokpit veya vagon onarılınca yeriyle tetiklenir (yolda, istasyonda veya yardım gemisiyle).</summary>
+        public event Action<Vector3> ModuleRepaired;
+
         private const string ClosedWagonPath = "Wagons/Wagon_Closed";
 
         private Transform _shipTransform;
         private Transform _closedWagon;
         private TrainThrusters _thrusters;
+        private ModuleView _hullView;
+        private WagonBellows _bellows;
+        private bool _bellowsHidden;
+        private bool _hullViewReady;
         private ShipChain _chain;
         private bool _wasRecoupleBlocked;
         private ModuleView[] _viewsById = new ModuleView[16];
@@ -56,6 +63,12 @@ namespace Game.Runtime
 
         /// <summary>Arka plandaki saf C# modüler vagon zinciri. O(1).</summary>
         public ShipChain Chain => _chain;
+
+        /// <summary>Vagonların arasındaki körüklü geçişler. O(1).</summary>
+        public WagonBellows Bellows => _bellows;
+
+        /// <summary>Tren patladığında geçişleri vagonlarla birlikte gizler. O(1).</summary>
+        public void HideBellows() => _bellowsHidden = true;
 
         /// <summary>Kokpitin ve vagonların itici alevleri. O(1).</summary>
         public TrainThrusters Thrusters => _thrusters;
@@ -92,7 +105,11 @@ namespace Game.Runtime
                 new FlightVector2(startPos.x, startPos.z),
                 startHeadingRad);
             _thrusters = new TrainThrusters();
-            _thrusters.Attach(_shipTransform);
+            _hullView = _shipTransform.gameObject.AddComponent<ModuleView>();
+            _hullView.SetFlame(_thrusters.Attach(_shipTransform));
+
+            // Kopmuş parçaların kendi içindeki geçişler de sayılır
+            _bellows = new WagonBellows(new GameObject("WagonBellowsRoot").transform, ShipChain.MaxChainLength * 2);
             BuildRepairTexts();
         }
 
@@ -305,6 +322,19 @@ namespace Game.Runtime
                 ApplyView(in n.Value, planeY, isDetached: false);
             }
 
+            if (_hullViewReady)
+            {
+                // Parçalanan kokpit onarılana kadar arızalı görünür
+                bool broken = _chain.Hull.Value.Integrity <= 0f;
+                _hullView.ApplyLook(broken ? ModuleHealthStage.Malfunctioning : ModuleHealthStage.Active, isDetached: false);
+            }
+
+            _bellows.Begin();
+            if (!_bellowsHidden)
+            {
+                _bellows.Place(_chain.Attached.Head, planeY);
+            }
+
             int maxSlots = _chain.MaxDetachedSegmentSlots;
             for (int s = 0; s < maxSlots; s++)
             {
@@ -317,12 +347,23 @@ namespace Game.Runtime
                 {
                     ApplyView(in n.Value, planeY, isDetached: true);
                 }
+
+                if (!_bellowsHidden)
+                {
+                    _bellows.Place(_chain.GetDetachedSegment(s).Head, planeY);
+                }
             }
+
+            _bellows.End();
 
             SyncClosedWagon(planeY);
         }
 
-        private void OnDestroy() => _thrusters?.Dispose();
+        private void OnDestroy()
+        {
+            _thrusters?.Dispose();
+            _bellows?.Dispose();
+        }
 
         /// <summary>Bağlanmamış enkazın türü belli olmayan ortak modelini sahne başında bir kez kurar.</summary>
         private void BuildClosedWagon()
@@ -588,6 +629,11 @@ namespace Game.Runtime
 
             view.SetFlame(_thrusters.Attach(view.transform));
             _viewsById[moduleId] = view;
+            if (!_hullViewReady)
+            {
+                _hullViewReady = _hullView.UseStateMaterialsOf(view);
+            }
+
             view.ApplyState(in node.Value, planeY, isDetached: false);
         }
 
@@ -723,6 +769,8 @@ namespace Game.Runtime
         private void HandleModuleRepaired(DLNode<ShipModuleState> repairedNode)
         {
             AudioFeedback.Current?.Play(SfxKind.RepairDone);
+            float planeY = shipController != null ? shipController.FlightPlaneY : _shipTransform.position.y;
+            ModuleRepaired?.Invoke(new Vector3(repairedNode.Value.Position.X, planeY, repairedNode.Value.Position.Z));
 
             if (shipController != null)
             {

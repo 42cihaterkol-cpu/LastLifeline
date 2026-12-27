@@ -60,10 +60,18 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
-        public void FuelHose_TakesTime_ButTheFillStaysTheSame()
+        public void HoseAndRouteNotice_KeepTheirTimes()
         {
             Assert.That(Load().HoseSeconds, Is.EqualTo(0.8f));
+            Assert.That(Load().RouteNoticeSeconds, Is.EqualTo(1.4f));
             Assert.That(Load().Tanker.RefuelSeconds, Is.EqualTo(2f));
+        }
+
+        [Test]
+        public void RepairShow_MatchesTheDefaults_AndRepairItselfIsUnchanged()
+        {
+            Assert.That(Load().RepairShow, Is.EqualTo(RepairShowTuning.Default));
+            Assert.That(Load().RepairSeconds, Is.EqualTo(5f), "Tamir süresi değişmemeli.");
         }
 
         [Test]

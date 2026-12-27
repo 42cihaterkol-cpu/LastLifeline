@@ -49,6 +49,21 @@ MonoBehaviour:
     LeaveSeconds: 3
     StartDistance: 42
     ExitDistance: 55
+  repairShow:
+    ApproachSeconds: 1.2
+    ReachSeconds: 0.7
+    LeaveSeconds: 2.2
+    StartDistance: 26
+    ExitDistance: 40
+    WeldInterval: 0.09
+    Weld:
+      Radius: 0.55
+      Seconds: 0.4
+      Sparks: 8
+    Ring:
+      Radius: 2
+      Seconds: 0.9
+      Sparks: 0
   wagons:
     MaxWagons: 12
     MaxRepairKits: 5
@@ -101,6 +116,7 @@ MonoBehaviour:
   stormGapMin: 60
   stormGapMax: 120
   stormRouteCostFactor: 8
+  routeNoticeSeconds: 1.4
   firstVipDelay: 30
   vipStaySeconds: 90
   vipGapMin: 60

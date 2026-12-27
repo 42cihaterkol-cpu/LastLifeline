@@ -11,6 +11,12 @@ namespace Game.Runtime
         Rock = 0,
         Raider = 1,
         Wagon = 2,
+
+        /// <summary>Tamir kolunun kaynak ışığı.</summary>
+        RepairWeld = 3,
+
+        /// <summary>Biten tamirin halkası.</summary>
+        RepairRing = 4,
     }
 
     /// <summary>
@@ -31,6 +37,7 @@ namespace Game.Runtime
         private static readonly string[] MaterialPaths =
         {
             "Effects/LL_Blast_Rock", "Effects/LL_Blast_Raider", "Effects/LL_Blast_Wagon",
+            "Effects/LL_Repair_Weld", "Effects/LL_Repair_Ring",
         };
 
         private static readonly int AgeId = Shader.PropertyToID("_Age");

@@ -233,8 +233,23 @@ namespace Game.Runtime
             _cachedTransform.position = new Vector3(state.Position.X, planeY, state.Position.Z);
             _cachedTransform.rotation = Quaternion.Euler(0f, state.HeadingRadians * Mathf.Rad2Deg, 0f);
 
-            ModuleHealthStage stage = state.HealthStage;
+            ApplyLook(state.HealthStage, isDetached);
+        }
 
+        /// <summary>Durum malzemelerini başka bir vagondan alır; oyun açılırken üretilen kokpit görünümü içindir. O(1).</summary>
+        /// <returns>O vagonda durum malzemesi yoksa <c>false</c>.</returns>
+        public bool UseStateMaterialsOf(ModuleView other)
+        {
+            visualPalette = other.visualPalette;
+            malfunctioningMaterial = other.malfunctioningMaterial;
+            detachedMaterial = other.detachedMaterial;
+            _hasAppliedVisual = false;
+            return HasAnySharedStateMaterialConfigured();
+        }
+
+        /// <summary>Yalnızca renkleri uygular, yeri değiştirmez. Değişiklik yoksa O(1), varsa O(R); 0 GC.</summary>
+        public void ApplyLook(ModuleHealthStage stage, bool isDetached)
+        {
             if (_renderers.Length == 0
                 || (_hasAppliedVisual
                     && _lastDetachedVisual == isDetached

@@ -16,6 +16,8 @@ namespace Game.Tests.EditMode
         [TestCase("LL_Blast_Rock")]
         [TestCase("LL_Blast_Raider")]
         [TestCase("LL_Blast_Wagon")]
+        [TestCase("LL_Repair_Weld")]
+        [TestCase("LL_Repair_Ring")]
         public void Blasts_StayBehindTheStation(string material)
         {
             string text = File.ReadAllText(Effects + material + ".mat");
@@ -61,6 +63,8 @@ namespace Game.Tests.EditMode
         [TestCase("LL_Blast_Raider")]
         [TestCase("LL_Blast_Wagon")]
         [TestCase("LL_Thruster_Flame")]
+        [TestCase("LL_Repair_Weld")]
+        [TestCase("LL_Repair_Ring")]
         public void EffectColors_AreNeverYellow(string name)
         {
             var material = AssetDatabase.LoadAssetAtPath<Material>(Effects + name + ".mat");

@@ -36,6 +36,9 @@ namespace Game.Runtime
         private readonly FuelOfferScreen _hullOffer;
         private FuelTankerView _tankerView;
         private FuelTankerView _repairView;
+        private readonly RepairVisit _visit;
+        private readonly RepairShowTuning _repairShow;
+        private RepairEffects _effects;
         private RepairArm _arm;
         private FuelHose _hose;
         private float _tankerLead;
@@ -55,6 +58,8 @@ namespace Game.Runtime
         {
             _fuel = new FuelRescue(rules.TankerPricing, rules.Tanker, rules.BrokeHelpFuel, rules.HoseSeconds);
             _hull = new HullRescue(rules.HullRescue, helpsWhenBroke: rules.BrokeHelpFuel > 0f);
+            _repairShow = rules.RepairShow;
+            _visit = new RepairVisit(in _repairShow);
             _wallet = wallet;
             _ship = ship;
             _train = train;
@@ -85,7 +90,7 @@ namespace Game.Runtime
         public float EngineVolume
             => _fuel.Phase == FuelRescuePhase.Approaching || _fuel.Phase == FuelRescuePhase.Leaving ? _fuel.Proximity
                 : _hull.Phase == RescuePhase.Approaching || _hull.Phase == RescuePhase.Leaving ? _hull.Proximity
-                : 0f;
+                : _visit.Proximity;
 
         /// <summary>Uçuş ekranındaki durum yazısı; gemi yoksa <c>null</c>.</summary>
         public string PhaseText => _hull.IsActive ? HullText(_hull.Phase) : _fuel.Phase == FuelRescuePhase.Refueling && !_fuel.IsHoseConnected ? "YAKIT BORUSU" : FuelText(_fuel.Phase);
@@ -112,8 +117,38 @@ namespace Game.Runtime
             // Yük vagonu kokpitin hizasında durur, kol oradan uzanır
             _repairShipLead = cargo != null ? cargo.Spacing : 0f;
             _arm = new RepairArm(
-                _repairView.transform, new Vector3(0f, _repairView.WagonTop, -_repairShipLead), FuelTankerView.LaneOffset);
+                _repairView.transform, new Vector3(0f, _repairView.WagonTop, -_repairShipLead), FuelTankerView.LaneOffset,
+                _repairShow.ReachSeconds);
+            _effects = new RepairEffects(in _repairShow, new GameObject("RepairEffects").transform);
+            if (_train != null)
+            {
+                _train.ModuleRepaired += _effects.Ring;
+                _train.Bellows.AddFixed(_tankerView.transform, _tankerLead);
+                _train.Bellows.AddFixed(_repairView.transform, _repairShipLead);
+            }
         }
+
+        /// <summary>Üretilen mesh'leri siler; sahne kapanırken bir kez çağrılır.</summary>
+        public void Dispose()
+        {
+            if (_effects == null)
+            {
+                return;
+            }
+
+            if (_train != null)
+            {
+                _train.ModuleRepaired -= _effects.Ring;
+            }
+
+            _effects.Dispose();
+        }
+
+        /// <summary>Yardım gemisi görünüyor mu (kokpit veya vagon tamiri).</summary>
+        public bool IsRepairShipHere => _hull.Phase == RescuePhase.Working || _visit.IsActive;
+
+        /// <summary>Robot kollar vagonu veya kokpiti tutuyor mu.</summary>
+        public bool AreArmsGripping => _arm != null && _arm.IsGripping;
 
         /// <summary>Kalkışta bu seferin acil onarım ücretini belirler; iki sorunun yazıları da burada kurulur.</summary>
         /// <param name="stationRepairPrice">Kalkılan istasyonda bir onarımın ücreti.</param>
@@ -131,6 +166,7 @@ namespace Game.Runtime
         /// <summary>Gerekince soruyu açar, çağrılan gemiyi ilerletir ve işi bitince uğurlar. 0 GC.</summary>
         public RescueEvent Tick(float deltaTime, bool isDocked)
         {
+            _effects?.Tick(deltaTime);
             if (_ship == null || _ship.Simulation == null || _train == null || _train.Chain == null || IsOfferOpen)
             {
                 return RescueEvent.None;
@@ -138,6 +174,7 @@ namespace Game.Runtime
 
             if (!IsActive)
             {
+                StepWagonRepair(deltaTime, isDocked);
                 return TryOfferHull(isDocked) || TryOfferFuel(isDocked) ? RescueEvent.Offered : RescueEvent.None;
             }
 
@@ -184,13 +221,15 @@ namespace Game.Runtime
                 return false;
             }
 
+            StopVisit();
             _ship.SetHeld(true);
             Shelter(true);
             Transform place = _ship.transform;
             if (isHull)
             {
                 _train.Chain.CancelRepair();
-                _repairView.Show(place.position + (place.forward * _repairShipLead), place.rotation, _hull.Offset);
+                _arm.Park();
+                ShowRepairShip(place.position, place.rotation, _hull.Offset);
             }
             else
             {
@@ -252,8 +291,84 @@ namespace Game.Runtime
         {
             bool repaired = _hull.Step(deltaTime, _train.Chain);
             _repairView.SetOffset(_hull.Offset);
-            _arm.Animate(IsRepairing, Time.time, deltaTime);
+            WorkArms(IsRepairing, deltaTime);
             return repaired ? RescueEvent.HullDone : RescueEvent.None;
+        }
+
+        /// <summary>
+        /// Yolda R ile başlayan vagon tamirine gemiyi getirir. Tamiri ve süresini zincir yürütür; burası yalnızca onu gösterir.
+        /// İstasyonda gemi gelmez. O(n), 0 GC.
+        /// </summary>
+        private void StepWagonRepair(float deltaTime, bool isDocked)
+        {
+            if (isDocked)
+            {
+                StopVisit();
+                return;
+            }
+
+            bool repairing = _train.Chain.IsRepairing;
+            if (repairing && !_visit.IsAttending)
+            {
+                _visit.Begin();
+                _arm.Park();
+                ShowBeside(_train.Chain.RepairingModuleId);
+            }
+
+            if (!_visit.IsActive)
+            {
+                return;
+            }
+
+            _visit.Step(deltaTime, repairing);
+            _repairView.SetOffset(_visit.Offset);
+            WorkArms(_visit.WantsArms, deltaTime);
+            if (!_visit.IsActive)
+            {
+                _repairView.Hide();
+            }
+        }
+
+        private void ShowBeside(int moduleId)
+        {
+            for (DLNode<ShipModuleState> n = _train.Chain.Attached.Head; n != null; n = n.Next)
+            {
+                if (n.Value.ModuleId == moduleId)
+                {
+                    Quaternion rotation = Quaternion.Euler(0f, n.Value.HeadingRadians * Mathf.Rad2Deg, 0f);
+                    var place = new Vector3(n.Value.Position.X, _ship.FlightPlaneY, n.Value.Position.Z);
+                    ShowRepairShip(place, rotation, _visit.Offset);
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gemiyi yük vagonu onarılan parçanın tam yanına gelecek biçimde koyar. Kollar geminin sağına uzandığı için, vagon
+        /// eğik dursa da şerit onun yönüne göre ölçülür. O(1), 0 GC.
+        /// </summary>
+        private void ShowRepairShip(Vector3 target, Quaternion rotation, float offset)
+        {
+            Vector3 lane = rotation * new Vector3(-FuelTankerView.LaneOffset, 0f, _repairShipLead);
+            _repairView.Show(target + lane - new Vector3(0f, 0f, FuelTankerView.LaneOffset), rotation, offset);
+        }
+
+        private void StopVisit()
+        {
+            if (_visit.IsActive)
+            {
+                _visit.Stop();
+                _repairView.Hide();
+            }
+        }
+
+        private void WorkArms(bool working, float deltaTime)
+        {
+            _arm.Animate(working, deltaTime);
+            if (working && _arm.IsGripping)
+            {
+                _effects.Weld(_arm, deltaTime);
+            }
         }
 
         private RescueEvent StepFuel(float deltaTime)
@@ -291,6 +406,7 @@ namespace Game.Runtime
             }
 
             HideRenderers(_ship.gameObject);
+            _train.HideBellows();
         }
 
         private static void HideRenderers(GameObject root)

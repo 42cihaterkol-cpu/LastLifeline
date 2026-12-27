@@ -48,6 +48,8 @@ namespace Game.Runtime
         [Header("Acil Yardım Gemisi (kokpit canı bitince)")]
         [Tooltip("Ücret, kalkılan istasyondaki onarım ücretinin Price Factor katıdır.")]
         [SerializeField] private HullRescueTuning hullRescue = HullRescueTuning.Default;
+        [Tooltip("Tamirin görüntüsü: R tamirine gelen geminin hareketi, robot kolların hızı, kaynak ışığı ve halka. Tamir süresini değiştirmez.")]
+        [SerializeField] private RepairShowTuning repairShow = RepairShowTuning.Default;
 
         [Header("Vagonlar ve Tamir")]
         [Tooltip("En fazla vagon (kokpit dahil) 12'yi aşamaz: ekranlar 12 vagona göre kuruludur.")]
@@ -84,6 +86,8 @@ namespace Game.Runtime
         [SerializeField, Min(1f)] private float stormGapMax = 120f;
         [Tooltip("Önerilen rota fırtınalı hattı bu kadar kat uzun sayar.")]
         [SerializeField, Min(1f)] private float stormRouteCostFactor = 8f;
+        [Tooltip("Rota seçilince ekranın ortasında çıkan ROTA SEÇİLDİ yazısının süresi (sn).")]
+        [SerializeField, Min(0f)] private float routeNoticeSeconds = 1.4f;
 
         [Header("VIP Yolcu (sn)")]
         [SerializeField, Min(0f)] private float firstVipDelay = 30f;
@@ -124,10 +128,12 @@ namespace Game.Runtime
         public float ShortcutHazard => shortcutHazard;
         public float StationViewMargin => stationViewMargin;
         public TankerPricing TankerPricing => tankerPricing;
+        public float RouteNoticeSeconds => routeNoticeSeconds;
         public float StormRouteCostFactor => stormRouteCostFactor;
         public float VipRewardFactor => vipRewardFactor;
         public TankerTuning Tanker => tanker;
         public float HoseSeconds => hoseSeconds;
+        public RepairShowTuning RepairShow => repairShow;
         public HullRescueTuning HullRescue => hullRescue;
         public WagonTuning Wagons => wagons;
         public float RepairSeconds => repairSeconds;

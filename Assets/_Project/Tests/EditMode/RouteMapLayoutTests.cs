@@ -3,6 +3,7 @@ using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
 using Game.Runtime;
+using Game.Simulation;
 
 namespace Game.Tests.EditMode
 {
@@ -116,6 +117,30 @@ namespace Game.Tests.EditMode
             Assert.That(main.width, Is.EqualTo(layout.Left(0).width).Within(0.01f));
             Assert.That(main.height, Is.EqualTo(layout.Left(0).height).Within(0.01f));
             Assert.That(layout.Small(0).height, Is.LessThan(main.height * 0.6f));
+        }
+
+        [Test]
+        public void EachChoice_HasItsOwnName()
+        {
+            Assert.That(RouteMapPanel.ChoiceName(RouteChoice.Safe), Is.EqualTo("GÜVENLİ ROTA"));
+            Assert.That(RouteMapPanel.ChoiceName(RouteChoice.Shortcut), Is.EqualTo("KESTİRME ROTA"));
+            Assert.That(RouteMapPanel.ChoiceName(RouteChoice.Suggested), Is.EqualTo("ÖNERİLEN ROTA"));
+        }
+
+        /// <summary>Yazı tam ortadadır ve hiçbir düğmenin üstüne gelmez.</summary>
+        [TestCase(1920f, 1080f)]
+        [TestCase(1280f, 1024f)]
+        [TestCase(1024f, 768f)]
+        public void ChoiceNotice_IsCentered_AndCoversNoButton(float width, float height)
+        {
+            var layout = new RouteMapLayout(width, height);
+            Rect notice = layout.Notice;
+            Assert.That(notice.x + (notice.width * 0.5f), Is.EqualTo(layout.Width * 0.5f).Within(0.01f));
+            Assert.That(notice.y + (notice.height * 0.5f), Is.EqualTo(layout.Height * 0.5f).Within(0.01f));
+            foreach (Rect box in Boxes(in layout))
+            {
+                Assert.That(Touch(notice, box), Is.False);
+            }
         }
 
         [Test]
