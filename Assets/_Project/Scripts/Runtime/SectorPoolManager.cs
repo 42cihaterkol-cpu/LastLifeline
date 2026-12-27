@@ -38,6 +38,8 @@ namespace Game.Runtime
         [Header("Patlama Parçaları (yalnızca görünüm)")]
         [Tooltip("Aynı anda uçabilecek en çok parça; hepsi oyun açılırken hazırlanır, fazlası çizilmez.")]
         [SerializeField, Min(6)] private int debrisPoolSize = 96;
+        [Tooltip("Aynı anda görünebilecek en çok patlama ışığı; hepsi oyun açılırken hazırlanır, fazlası çizilmez.")]
+        [SerializeField, Min(1)] private int blastPoolSize = 16;
 
         [SerializeField] private Transform poolRoot;
 
@@ -86,6 +88,7 @@ namespace Game.Runtime
         private ArrayStack<DebrisView> _freeDebris;
         private DebrisView[] _activeDebris;
         private int _activeDebrisCount;
+        private BlastPool _blasts;
 
         private ObjectPool<PooledEntity> _projectilePool;
         private ObjectPool<PooledEntity> _asteroidPool;
@@ -104,6 +107,8 @@ namespace Game.Runtime
         public int AvailableProjectileCount => _projectilePool != null ? _projectilePool.AvailableCount : 0;
         public int ActiveDebrisCount => _activeDebrisCount;
         public int DebrisPoolSize => debrisPoolSize;
+        public int ActiveBlastCount => _blasts != null ? _blasts.ActiveCount : 0;
+        public int BlastPoolSize => blastPoolSize;
         public int ActiveAsteroidCount => _activeAsteroidCount;
         public int AvailableAsteroidCount => _asteroidPool != null ? _asteroidPool.AvailableCount : 0;
 
@@ -139,6 +144,7 @@ namespace Game.Runtime
 
             LoadThreatModels();
             PrepareDebris();
+            _blasts = new BlastPool(poolRoot, blastPoolSize);
 
             if (asteroidPrefab != null)
             {
@@ -161,8 +167,12 @@ namespace Game.Runtime
             TickDebris(dt);
         }
 
+        // Kısa görüntü, ekran hızında akmalı; duraklatmada deltaTime 0'dır
+        private void Update() => _blasts.Tick(Time.deltaTime);
+
         private void OnDestroy()
         {
+            _blasts?.Dispose();
             _projectilePool?.Clear();
             _raiderShotPool?.Clear();
             _asteroidPool?.Clear();
@@ -230,6 +240,18 @@ namespace Game.Runtime
                 _activeDebris[_activeDebrisCount++] = view;
             }
         }
+
+        /// <summary>
+        /// Patlama ışığını gösterir: parlama, genişleyen halka, kıvılcım ve duman. Parçaları <see cref="SpawnDebris"/> saçar.
+        /// Havuz boşsa çizilmez. O(1), 0 GC.
+        /// </summary>
+        /// <param name="kind">Renk.</param>
+        /// <param name="center">Patlamanın yeri.</param>
+        /// <param name="drift">Patlamanın kayma hızı.</param>
+        /// <param name="settings">Boy, süre ve kıvılcım sayısı.</param>
+        /// <param name="seed">Kıvılcımların yönünü değiştiren tohum.</param>
+        public void SpawnBlast(BlastKind kind, Vector3 center, Vector3 drift, in BlastSettings settings, uint seed)
+            => _blasts?.Spawn(kind, center, drift, in settings, (seed * 137u) % 360u);
 
         private void TickDebris(float dt)
         {

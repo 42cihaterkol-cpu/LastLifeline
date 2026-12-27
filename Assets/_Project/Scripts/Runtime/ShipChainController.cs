@@ -40,6 +40,7 @@ namespace Game.Runtime
 
         private Transform _shipTransform;
         private Transform _closedWagon;
+        private TrainThrusters _thrusters;
         private ShipChain _chain;
         private bool _wasRecoupleBlocked;
         private ModuleView[] _viewsById = new ModuleView[16];
@@ -55,6 +56,12 @@ namespace Game.Runtime
 
         /// <summary>Arka plandaki saf C# modüler vagon zinciri. O(1).</summary>
         public ShipChain Chain => _chain;
+
+        /// <summary>Kokpitin ve vagonların itici alevleri. O(1).</summary>
+        public TrainThrusters Thrusters => _thrusters;
+
+        /// <summary>Yok olan vagonun patlama görüntüsü; asset'ten gelir. O(1).</summary>
+        public BlastSettings WagonBlast { get; private set; } = BlastSettings.Wagon;
 
         /// <summary>Oyuna yüklü başlayan vagonun birim ücreti; HUD, <c>Awake</c> içinde ekonomi asset'inden verir. O(1).</summary>
         public float StartingCargoValuePerUnit { get; set; } = EconomyRules.Default.FallbackValuePerUnit;
@@ -81,14 +88,18 @@ namespace Game.Runtime
                 recoupleCooldown,
                 new FlightVector2(startPos.x, startPos.z),
                 startHeadingRad);
+            _thrusters = new TrainThrusters();
+            _thrusters.Attach(_shipTransform);
             BuildRepairTexts();
         }
 
-        /// <summary>Tamir, enkaz ve vagon kurallarını asset'ten alır; HUD oyun açılırken bir kez çağırır. O(n + kit).</summary>
+        /// <summary>Tamir, enkaz ve vagon kurallarını, alev ve patlama görüntüsünü asset'ten alır; HUD oyun açılırken bir kez çağırır. O(n + kit).</summary>
         public void Configure(GameRulesDefinition rules)
         {
             _chain.ConfigureService(rules.RepairSeconds, rules.Salvage);
             _chain.ConfigureWagons(rules.Wagons);
+            _thrusters.Configure(rules.Thrusters);
+            WagonBlast = rules.WagonBlast;
             BuildRepairTexts();
         }
 
@@ -280,6 +291,10 @@ namespace Game.Runtime
             ShipFlightState hull = shipController.CurrentState;
             _chain.UpdateFollow(hull.Position, hull.HeadingRadians, hull.CorridorDistance);
 
+            FlightVector2 ahead = hull.Forward;
+            float forwardSpeed = (hull.Velocity.X * ahead.X) + (hull.Velocity.Z * ahead.Z);
+            _thrusters.Tick(forwardSpeed, shipController.IsBoosting, Time.deltaTime);
+
             float planeY = shipController.FlightPlaneY;
 
             for (DLNode<ShipModuleState> n = _chain.Attached.Head.Next; n != null; n = n.Next)
@@ -303,6 +318,8 @@ namespace Game.Runtime
 
             SyncClosedWagon(planeY);
         }
+
+        private void OnDestroy() => _thrusters?.Dispose();
 
         /// <summary>Bağlanmamış enkazın türü belli olmayan ortak modelini sahne başında bir kez kurar.</summary>
         private void BuildClosedWagon()
@@ -566,6 +583,7 @@ namespace Game.Runtime
                 view = instance.AddComponent<ModuleView>();
             }
 
+            view.SetFlame(_thrusters.Attach(view.transform));
             _viewsById[moduleId] = view;
             view.ApplyState(in node.Value, planeY, isDetached: false);
         }

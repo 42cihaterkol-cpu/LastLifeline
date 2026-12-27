@@ -64,3 +64,7 @@ MonoBehaviour:
     Scale: 0.6
     StartRadius: 0.3
     ShrinkShare: 0.5
+  blast:
+    Radius: 2.1
+    Seconds: 0.7
+    Sparks: 14

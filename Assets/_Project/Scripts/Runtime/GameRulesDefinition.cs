@@ -48,6 +48,12 @@ namespace Game.Runtime
         [Tooltip("Durarak yapılan bir tamirin süresi (sn).")]
         [SerializeField, Min(0.1f)] private float repairSeconds = ShipChain.RepairDurationSeconds;
 
+        [Header("Tren görüntüsü (oyunu etkilemez)")]
+        [Tooltip("İtici alevinin boyu, genişliği ve parlaklığı: dururken, giderken ve Shift ile.")]
+        [SerializeField] private ThrusterTuning thrusters = ThrusterTuning.Default;
+        [Tooltip("Yok olan vagonun patlaması: halkanın yarıçapı, süre (sn) ve kıvılcım sayısı (en çok 24).")]
+        [SerializeField] private BlastSettings wagonBlast = BlastSettings.Wagon;
+
         [Header("Enkaz Avcılığı")]
         [Tooltip("Güvenli etapta yan şeritte enkaz çıkma olasılığı; 0 = hiç, 1 = her etap.")]
         [SerializeField, Range(0f, 1f)] private float safeWreckChance = 0.2f;
@@ -110,6 +116,8 @@ namespace Game.Runtime
         public HullRescueTuning HullRescue => hullRescue;
         public WagonTuning Wagons => wagons;
         public float RepairSeconds => repairSeconds;
+        public ThrusterTuning Thrusters => thrusters;
+        public BlastSettings WagonBlast => wagonBlast;
         public WreckTuning Wreck => wreck;
         public SalvageTuning Salvage => salvage;
         public PassengerPatience PassengerPatience => passengerPatience;

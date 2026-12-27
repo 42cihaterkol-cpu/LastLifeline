@@ -44,6 +44,22 @@ MonoBehaviour:
     MalfunctionPercent: 30
     FaultyDecayRate: 2
   repairSeconds: 5
+  thrusters:
+    IdleLength: 0.13
+    CruiseLength: 0.42
+    BoostLength: 0.78
+    IdleWidth: 0.75
+    BoostWidth: 1.3
+    IdleBrightness: 0.6
+    BoostBrightness: 1.6
+    MoveSpeed: 0.5
+    ChangePerSecond: 3
+    FlickerShare: 0.08
+    FlickerSpeed: 38
+  wagonBlast:
+    Radius: 3.2
+    Seconds: 1
+    Sparks: 22
   safeWreckChance: 0.2
   shortcutWreckChance: 0.6
   wreck:

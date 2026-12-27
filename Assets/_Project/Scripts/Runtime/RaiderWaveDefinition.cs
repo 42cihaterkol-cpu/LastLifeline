@@ -53,8 +53,11 @@ namespace Game.Runtime
 
         [Header("Patlama görüntüsü (hasar vermez)")]
         [SerializeField] private DebrisSettings debris = DebrisSettings.Metal;
+        [Tooltip("Parlama, halka, kıvılcım ve duman: halkanın yarıçapı, süre (sn) ve kıvılcım sayısı (en çok 24).")]
+        [SerializeField] private BlastSettings blast = BlastSettings.Raider;
 
         public ref readonly DebrisSettings Debris => ref debris;
+        public ref readonly BlastSettings Blast => ref blast;
         public float SafeRaidChance => safeRaidChance;
         public float ShortcutRaidChance => shortcutRaidChance;
         public int MaxShips => maxShips;

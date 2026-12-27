@@ -40,6 +40,7 @@ namespace Game.Runtime
         private ModuleHealthStage _lastStageVisual;
         private bool _hasAppliedVisual;
         private bool _hasFallbackBlockActive;
+        private GameObject _flame;
 
         // Taret parçaları (yalnızca modelde Turret_Yaw ve Gun_Pitch bulunan vagonlarda dolu)
         private const float AimHoldSeconds = 0.8f;
@@ -95,6 +96,15 @@ namespace Game.Runtime
             }
 
             _fallbackPropertyBlock = new MaterialPropertyBlock();
+        }
+
+        /// <summary>
+        /// Vagonun itici alevini verir. Alev yalnızca sağlam ve trene bağlı vagonda yanar; arıza rengi ona uygulanmaz. O(1).
+        /// </summary>
+        public void SetFlame(GameObject flame)
+        {
+            _flame = flame;
+            _hasAppliedVisual = false;
         }
 
         /// <summary>
@@ -266,6 +276,11 @@ namespace Game.Runtime
                 }
 
                 _hasFallbackBlockActive = true;
+            }
+
+            if (_flame != null)
+            {
+                _flame.SetActive(isNormalAttached);
             }
 
             _lastDetachedVisual = isDetached;

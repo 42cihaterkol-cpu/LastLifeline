@@ -178,6 +178,23 @@ namespace Game.Tests.EditMode
             Assert.That(rules.Alerts, Is.EqualTo(AlertTuning.Default));
         }
 
+        /// <summary>Patlama ve alev görüntüsü onaylanan boylarda; asset ile koddaki varsayılan aynı.</summary>
+        [Test]
+        public void EffectAssets_HoldTheApprovedSizes()
+        {
+            BlastSettings rock = Load<WaveDefinition>("AsteroidWaveDef").Blast;
+            BlastSettings raider = Load<RaiderWaveDefinition>("RaiderWaveDef").Blast;
+            GameRulesDefinition rules = Load<GameRulesDefinition>("GameRules");
+            Assert.That(Values(rock), Is.EqualTo(new[] { 1.45f, 0.5f, 9f }));
+            Assert.That(Values(raider), Is.EqualTo(new[] { 2.1f, 0.7f, 14f }));
+            Assert.That(Values(rules.WagonBlast), Is.EqualTo(new[] { 3.2f, 1f, 22f }));
+            Assert.That(Values(rules.Thrusters), Is.EqualTo(new[] { 0.13f, 0.42f, 0.78f, 0.75f, 1.3f, 0.6f, 1.6f, 0.5f, 3f, 0.08f, 38f }));
+            Assert.That(rock, Is.EqualTo(BlastSettings.Rock));
+            Assert.That(raider, Is.EqualTo(BlastSettings.Raider));
+            Assert.That(rules.WagonBlast, Is.EqualTo(BlastSettings.Wagon));
+            Assert.That(rules.Thrusters, Is.EqualTo(ThrusterTuning.Default));
+        }
+
         [Test]
         public void EconomyAsset_HoldsTheGameValues()
         {
@@ -258,6 +275,25 @@ namespace Game.Tests.EditMode
         [Test]
         public void EveryAsteroidNumber_ChangesTheFlight()
             => AssertEveryFieldMatters(AsteroidTuning.Default, FlyThroughAsteroids, 0.5f, 0.8f, 1.2f, 3f, 0.2f);
+
+        private static long BurnThrusters(ThrusterTuning tuning)
+        {
+            var flame = new ThrusterFlame(in tuning);
+            long hash = 17;
+            for (int i = 0; i < 900; i++)
+            {
+                // Duruş, yavaş kayma, ileri, Shift, geri
+                float speed = i < 100 ? 0f : i < 250 ? 0.6f : i < 650 ? 10f : -10f;
+                flame.Step(speed, i > 450 && i < 650, Dt);
+                hash = Mix(Mix(Mix(hash, flame.Length), flame.Width), flame.Brightness);
+            }
+
+            return hash;
+        }
+
+        [Test]
+        public void EveryThrusterNumber_ChangesTheFlame()
+            => AssertEveryFieldMatters(ThrusterTuning.Default, BurnThrusters, 0.5f, 0.8f, 1.2f, 3f);
 
         private static long FlyThroughRaid(RaiderFlight flight)
         {

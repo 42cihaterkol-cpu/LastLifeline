@@ -6,7 +6,7 @@ namespace Game.Runtime
 {
     /// <summary>
     /// Kamera trene kilitliyken ileri (<c>+X</c>) ve geri (<c>-X</c>) hareket hissini sağlayan Zero-GC
-    /// döngüsel koridor kılavuz çizgileri ve uzak yıldız alanı kontrolcüsü. Katman: <c>Game.Runtime</c>.
+    /// döngüsel uzak yıldız alanı ve bulutsu kontrolcüsü. Katman: <c>Game.Runtime</c>.
     /// <para>
     /// <see cref="DefaultExecutionOrder"/> (<c>250</c>) ile <see cref="CorridorCameraFollow"/> (<c>200</c>)
     /// sonrasında <c>LateUpdate</c> içinde çalışır. Katman başına 1 paylaşımlı prosedürel <see cref="Mesh"/> ve
@@ -20,20 +20,7 @@ namespace Game.Runtime
         [Header("References")]
         [SerializeField] private Camera targetCamera;
         [SerializeField] private VisualPaletteConfig visualPalette;
-        [SerializeField] private Material guideLineMaterial;
         [SerializeField] private Material starMaterial;
-
-        [Header("Center Route Line (Y ≈ -1.5m, düz orta + ufka hafif kıvrım)")]
-        [SerializeField] private float guidePlaneY = -1.5f;
-        [SerializeField, Min(30f)] private float routeHalfSpanX = 75f;
-        [SerializeField, Min(2f)] private float routeFlatAheadX = 10f;
-        [SerializeField, Min(2f)] private float routeFlatBehindX = 12f;
-        [SerializeField, Min(10f)] private float routeCurveRefSpan = 28f;
-        [SerializeField] private float routeCurveMaxZ = 6.0f;
-        [SerializeField, Min(0.01f)] private float routeCoreHalfWidth = 0.055f;
-        [SerializeField, Min(0.02f)] private float routeGlowHalfWidth = 0.14f;
-        [SerializeField, Range(24, 160)] private int routeSegments = 96;
-        [SerializeField, Min(5f)] private float guideTickSpacing = 10f;
 
         [Header("Distant Starfield Layer (Y ≈ -18m, subtle parallax)")]
         [SerializeField] private float starPlaneY = -18f;
@@ -48,16 +35,11 @@ namespace Game.Runtime
         // En geniş ekranı (21:9) da kaplar
         private const float NebulaMaxAspect = 2.6f;
         private const int StarCorners = 8;
-        private const int RouteMarkerCount = 16;
 
         private Transform _nebula;
         private Mesh _nebulaMesh;
         private Transform _cameraTransform;
-        private Transform _routeLine;
-        private readonly Transform[] _routeMarkers = new Transform[RouteMarkerCount];
         private readonly Transform[] _starTiles = new Transform[3];
-        private Mesh _guideMesh;
-        private Mesh _markerMesh;
         private Mesh _starMesh;
         private bool _initialized;
 
@@ -94,18 +76,6 @@ namespace Game.Runtime
 
         private void OnDestroy()
         {
-            if (_guideMesh != null)
-            {
-                Destroy(_guideMesh);
-                _guideMesh = null;
-            }
-
-            if (_markerMesh != null)
-            {
-                Destroy(_markerMesh);
-                _markerMesh = null;
-            }
-
             if (_starMesh != null)
             {
                 Destroy(_starMesh);
@@ -136,30 +106,11 @@ namespace Game.Runtime
 
         private void BuildBackdropLayers()
         {
-            Material resolvedGuideMat = guideLineMaterial != null
-                ? guideLineMaterial
-                : (visualPalette != null ? visualPalette.BackdropGuideLineMaterial : null);
             Material resolvedStarMat = starMaterial != null
                 ? starMaterial
                 : (visualPalette != null ? visualPalette.BackdropStarMaterial : null);
 
-            _guideMesh = BuildRouteLineMesh();
-            _markerMesh = BuildRouteMarkerMesh();
             _starMesh = BuildStarTileMesh();
-
-            _routeLine = CreateBackdropObject("CenterRouteLine", transform, _guideMesh, resolvedGuideMat, 0).transform;
-            _routeLine.localPosition = new Vector3(0f, guidePlaneY, 0f);
-            _routeLine.localRotation = Quaternion.identity;
-            _routeLine.localScale = Vector3.one;
-
-            for (int i = 0; i < RouteMarkerCount; i++)
-            {
-                Transform marker = CreateBackdropObject("RouteMarker", transform, _markerMesh, resolvedGuideMat, 1).transform;
-                marker.localPosition = new Vector3(0f, guidePlaneY + 0.01f, 0f);
-                marker.localRotation = Quaternion.identity;
-                marker.localScale = Vector3.one;
-                _routeMarkers[i] = marker;
-            }
 
             CreateTileTriplet("StarTile", _starMesh, resolvedStarMat, starPlaneY, _starTiles, -2);
             BuildNebula();
@@ -262,35 +213,7 @@ namespace Game.Runtime
 
         private void UpdateTilePositions(float camX)
         {
-            // 1. Trenin tam altındaki tek ince rota çizgisi: merkezde düz, ileride ve geride ufka hafif kıvrılır (0 GC)
-            if (_routeLine != null)
-            {
-                _routeLine.position = new Vector3(camX, guidePlaneY, 0f);
-            }
-
-            // Rota çizgisi boyunca 1:1 dünya hızında akan küçük yön/mesafe çentikleri (0 GC)
-            float spacing = Mathf.Max(5f, guideTickSpacing);
-            float startWorldX = Mathf.Floor((camX - (spacing * (RouteMarkerCount * 0.5f))) / spacing) * spacing;
-            float markerY = guidePlaneY + 0.01f;
-            for (int i = 0; i < RouteMarkerCount; i++)
-            {
-                Transform marker = _routeMarkers[i];
-                if (marker == null)
-                {
-                    continue;
-                }
-
-                float worldX = startWorldX + (i * spacing);
-                float localX = worldX - camX;
-                float z = EvaluateRouteCurveZ(localX);
-                float slope = EvaluateRouteCurveSlope(localX);
-                float yawDegrees = -Mathf.Atan(slope) * Mathf.Rad2Deg;
-                marker.SetPositionAndRotation(
-                    new Vector3(worldX, markerY, z),
-                    Quaternion.Euler(0f, yawDegrees, 0f));
-            }
-
-            // 2. Uzak yıldız alanı (hafif parallax, kesintisiz +X / -X sarma)
+            // Uzak yıldız alanı (hafif parallax, kesintisiz +X / -X sarma)
             float parallaxOffset = camX * starParallax;
             float localCamX = camX - parallaxOffset;
             float starCenter = Mathf.Floor(localCamX / starTileLength);
@@ -299,140 +222,6 @@ namespace Game.Runtime
                 float tileX = parallaxOffset + ((starCenter + (i - 1)) * starTileLength);
                 _starTiles[i].position = new Vector3(tileX, starPlaneY, 0f);
             }
-        }
-
-        private float EvaluateRouteCurveZ(float localX)
-        {
-            float excess;
-            if (localX > routeFlatAheadX)
-            {
-                excess = localX - routeFlatAheadX;
-            }
-            else if (localX < -routeFlatBehindX)
-            {
-                excess = -localX - routeFlatBehindX;
-            }
-            else
-            {
-                return 0f;
-            }
-
-            float t = excess / Mathf.Max(1f, routeCurveRefSpan);
-            return routeCurveMaxZ * t * t;
-        }
-
-        private float EvaluateRouteCurveSlope(float localX)
-        {
-            float invSpan = 1f / Mathf.Max(1f, routeCurveRefSpan);
-            if (localX > routeFlatAheadX)
-            {
-                float t = (localX - routeFlatAheadX) * invSpan;
-                return 2f * routeCurveMaxZ * t * invSpan;
-            }
-
-            if (localX < -routeFlatBehindX)
-            {
-                float t = (-localX - routeFlatBehindX) * invSpan;
-                return -2f * routeCurveMaxZ * t * invSpan;
-            }
-
-            return 0f;
-        }
-
-        /// <summary>
-        /// Trenin tam altında düz, ileride ve geride ufka (+Z) doğru hafif kıvrılan tek ince şerit mesh'i üretir.
-        /// Kenar yumuşatmalı 4 köşeli kesit kullanır; yalnızca kurulumda çağrılır. O(S).
-        /// </summary>
-        private Mesh BuildRouteLineMesh()
-        {
-            int segs = Mathf.Clamp(routeSegments, 24, 160);
-            int rings = segs + 1;
-            var vertices = new Vector3[rings * 4];
-            var colors = new Color[rings * 4];
-            var triangles = new int[segs * 18];
-
-            float coreW = routeCoreHalfWidth;
-            float glowW = Mathf.Max(coreW + 0.02f, routeGlowHalfWidth);
-
-            for (int i = 0; i < rings; i++)
-            {
-                float u = i / (float)segs;
-                float localX = Mathf.Lerp(-routeHalfSpanX, routeHalfSpanX, u);
-                float z = EvaluateRouteCurveZ(localX);
-                float slope = EvaluateRouteCurveSlope(localX);
-
-                // Eğriye dik yatay birim normal vektörü (-slope, 1) normalize
-                float invLen = 1f / Mathf.Sqrt((slope * slope) + 1f);
-                float nx = -slope * invLen;
-                float nz = invLen;
-
-                // Ufka yaklaştıkça saydamlaşarak uzay zeminine yumuşak karışır (sarı yok: soğuk camgöbeği/arduvaz)
-                float edgeFactor = Mathf.Abs(localX) / routeHalfSpanX;
-                float alpha = edgeFactor <= 0.55f
-                    ? 1f
-                    : Mathf.Clamp01(1f - ((edgeFactor - 0.55f) / 0.45f));
-
-                var coreColor = new Color(0.76f, 0.93f, 1f, 0.88f * alpha);
-                var edgeColor = new Color(0.70f, 0.88f, 1f, 0f);
-
-                int v = i * 4;
-                vertices[v] = new Vector3(localX - (nx * glowW), 0f, z - (nz * glowW));
-                vertices[v + 1] = new Vector3(localX - (nx * coreW), 0f, z - (nz * coreW));
-                vertices[v + 2] = new Vector3(localX + (nx * coreW), 0f, z + (nz * coreW));
-                vertices[v + 3] = new Vector3(localX + (nx * glowW), 0f, z + (nz * glowW));
-
-                colors[v] = edgeColor;
-                colors[v + 1] = coreColor;
-                colors[v + 2] = coreColor;
-                colors[v + 3] = edgeColor;
-            }
-
-            int tIndex = 0;
-            for (int i = 0; i < segs; i++)
-            {
-                int a = i * 4;
-                int b = (i + 1) * 4;
-                for (int strip = 0; strip < 3; strip++)
-                {
-                    int v0 = a + strip;
-                    int v1 = a + strip + 1;
-                    int v2 = b + strip + 1;
-                    int v3 = b + strip;
-
-                    triangles[tIndex++] = v0;
-                    triangles[tIndex++] = v1;
-                    triangles[tIndex++] = v2;
-                    triangles[tIndex++] = v0;
-                    triangles[tIndex++] = v2;
-                    triangles[tIndex++] = v3;
-                }
-            }
-
-            var mesh = new Mesh { name = "CorridorCenterRouteMesh" };
-            mesh.vertices = vertices;
-            mesh.colors = colors;
-            mesh.triangles = triangles;
-            mesh.RecalculateBounds();
-            return mesh;
-        }
-
-        /// <summary>Rota çizgisi üzerinde hareket hissini veren tekil küçük çentik mesh'i. Yalnızca kurulumda çağrılır. O(1).</summary>
-        private static Mesh BuildRouteMarkerMesh()
-        {
-            var vertices = new Vector3[4];
-            var colors = new Color[4];
-            var triangles = new int[6];
-            int quadIndex = 0;
-
-            Color markerColor = new Color(0.84f, 0.96f, 1f, 0.80f);
-            AddQuadXZ(vertices, colors, triangles, ref quadIndex, -0.07f, 0.07f, -0.24f, 0.24f, markerColor);
-
-            var mesh = new Mesh { name = "CorridorRouteMarkerMesh" };
-            mesh.vertices = vertices;
-            mesh.colors = colors;
-            mesh.triangles = triangles;
-            mesh.RecalculateBounds();
-            return mesh;
         }
 
         private Mesh BuildStarTileMesh()
@@ -482,40 +271,6 @@ namespace Game.Runtime
             mesh.triangles = triangles;
             mesh.RecalculateBounds();
             return mesh;
-        }
-
-        private static void AddQuadXZ(
-            Vector3[] vertices,
-            Color[] colors,
-            int[] triangles,
-            ref int quadIndex,
-            float xMin,
-            float xMax,
-            float zMin,
-            float zMax,
-            Color color)
-        {
-            int v = quadIndex * 4;
-            int t = quadIndex * 6;
-
-            vertices[v] = new Vector3(xMin, 0f, zMin);
-            vertices[v + 1] = new Vector3(xMin, 0f, zMax);
-            vertices[v + 2] = new Vector3(xMax, 0f, zMax);
-            vertices[v + 3] = new Vector3(xMax, 0f, zMin);
-
-            colors[v] = color;
-            colors[v + 1] = color;
-            colors[v + 2] = color;
-            colors[v + 3] = color;
-
-            triangles[t] = v;
-            triangles[t + 1] = v + 1;
-            triangles[t + 2] = v + 2;
-            triangles[t + 3] = v;
-            triangles[t + 4] = v + 2;
-            triangles[t + 5] = v + 3;
-
-            quadIndex++;
         }
     }
 }

@@ -164,6 +164,11 @@ namespace Game.Runtime
                 return;
             }
 
+            if (chainController != null)
+            {
+                chainController.WagonDestroyed += HandleWagonDestroyed;
+            }
+
             _combat.ThreatWarningStarted += HandleThreatWarningStarted;
             _combat.TurretFired += HandleTurretFired;
             _combat.ThreatImpactedModule += HandleThreatImpactedModule;
@@ -588,6 +593,11 @@ namespace Game.Runtime
                 return;
             }
 
+            if (chainController != null)
+            {
+                chainController.WagonDestroyed -= HandleWagonDestroyed;
+            }
+
             _combat.ThreatWarningStarted -= HandleThreatWarningStarted;
             _combat.TurretFired -= HandleTurretFired;
             _combat.ThreatImpactedModule -= HandleThreatImpactedModule;
@@ -952,7 +962,7 @@ namespace Game.Runtime
             if (shot.TargetDestroyed && shot.TargetKind == ThreatKind.Pirate)
             {
                 // Korsan trenle birlikte uçuyordu; parçaları da bir süre onunla gider
-                SpawnMetalBurst(target, new Vector3(_combat.TrainVelocityX, 0f, 0f));
+                SpawnMetalBurst(target, new Vector3(_combat.TrainVelocityX, 0f, 0f), BlastKind.Raider, in raiderWaves.Blast);
             }
             else if (shot.TargetDestroyed)
             {
@@ -960,14 +970,30 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>Verilen noktada bir gemi patlaması gösterir: havuzdan metal parçalar saçılır. O(parça), 0 GC.</summary>
-        public void SpawnExplosion(Vector3 center) => SpawnMetalBurst(center, Vector3.zero);
+        /// <summary>Verilen noktada bir vagon patlaması gösterir: en büyük ışık ve metal parçalar. O(parça), 0 GC.</summary>
+        public void SpawnExplosion(Vector3 center) => SpawnWagonBurst(center, Vector3.zero);
 
-        private void SpawnMetalBurst(Vector3 center, Vector3 drift)
+        private void HandleWagonDestroyed(int moduleId, ModuleKind kind)
+        {
+            ModuleView view = chainController.GetView(moduleId);
+            if (view != null)
+            {
+                SpawnWagonBurst(view.transform.position, new Vector3(_combat.TrainVelocityX, 0f, 0f));
+            }
+        }
+
+        private void SpawnWagonBurst(Vector3 center, Vector3 drift)
+        {
+            BlastSettings blast = chainController != null ? chainController.WagonBlast : BlastSettings.Wagon;
+            SpawnMetalBurst(center, drift, BlastKind.Wagon, in blast);
+        }
+
+        private void SpawnMetalBurst(Vector3 center, Vector3 drift, BlastKind kind, in BlastSettings blast)
         {
             if (poolManager != null)
             {
                 poolManager.SpawnDebris(DebrisKind.Metal, center, drift, in raiderWaves.Debris, ++_burstSeed);
+                poolManager.SpawnBlast(kind, center, drift, in blast, _burstSeed);
             }
         }
 
@@ -976,6 +1002,7 @@ namespace Game.Runtime
             if (poolManager != null)
             {
                 poolManager.SpawnDebris(DebrisKind.Rock, center, Vector3.zero, in asteroidWaves.Debris, ++_burstSeed);
+                poolManager.SpawnBlast(BlastKind.Rock, center, Vector3.zero, in asteroidWaves.Blast, _burstSeed);
             }
         }
 

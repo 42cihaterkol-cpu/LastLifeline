@@ -56,6 +56,8 @@ namespace Game.Runtime
 
         [Header("Parçalanma görüntüsü (hasar vermez)")]
         [SerializeField] private DebrisSettings debris = DebrisSettings.Rock;
+        [Tooltip("Parlama, halka, kıvılcım ve duman: halkanın yarıçapı, süre (sn) ve kıvılcım sayısı (en çok 24).")]
+        [SerializeField] private BlastSettings blast = BlastSettings.Rock;
 
         public float SpawnIntervalSeconds => spawnIntervalSeconds;
         public float WarningSeconds => warningSeconds;
@@ -87,6 +89,7 @@ namespace Game.Runtime
         public float StationClearDistance => stationClearDistance;
         public AsteroidTuning Asteroid => asteroid;
         public ref readonly DebrisSettings Debris => ref debris;
+        public ref readonly BlastSettings Blast => ref blast;
 
         /// <summary>Simülasyona aktarılacak yoğunlaşma değerleri. O(1), 0 GC.</summary>
         public ShowerScaling Scaling => new ShowerScaling

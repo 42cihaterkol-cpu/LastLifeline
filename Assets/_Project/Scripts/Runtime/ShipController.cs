@@ -84,6 +84,10 @@ namespace Game.Runtime
         /// <summary>Yatay uçuş düzlemi Y yüksekliği. O(1).</summary>
         public float FlightPlaneY => flightPlaneY;
 
+        /// <summary>Shift ile hızlanıyor mu: gaz basılı, yakıt var ve tren serbest. Alevin görüntüsü içindir. O(1), 0 GC.</summary>
+        public bool IsBoosting => _pendingInput.Boost && _pendingInput.Throttle > 0f && !CurrentState.IsOutOfFuel
+            && !_docked && !_rewinding && !_held;
+
         /// <summary>Uçuş girdisi kilitliyse (ör. Game Over) <c>true</c>. O(1).</summary>
         public bool IsInputLocked => _inputLocked;
 
