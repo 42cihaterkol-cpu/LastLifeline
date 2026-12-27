@@ -26,6 +26,9 @@ namespace Game.Runtime
     /// </summary>
     public sealed class RescueShips
     {
+        private const string TankerModelPath = "Wagons/Rescue_Tanker";
+        private const string RepairModelPath = "Wagons/Rescue_Repair";
+
         private readonly FuelRescue _fuel;
         private readonly HullRescue _hull;
         private readonly CreditWallet _wallet;
@@ -101,33 +104,25 @@ namespace Game.Runtime
         /// <summary>Tanker işini bitirince gösterilen hazır yazı.</summary>
         public string FuelDoneText { get; private set; } = string.Empty;
 
-        /// <summary>
-        /// Modelleri sahne başında bir kez kurar. Vagon modelleri istasyonda satılan vagonlardan gelir; yoksa gemi yalnızca
-        /// lokomotiftir.
-        /// </summary>
-        /// <param name="station">Satılan vagonların tanımları.</param>
+        /// <summary>Gemileri, boruyu ve kolları sahne başında bir kez kurar.</summary>
         /// <param name="stations">Gemilerin içinden geçmemesi gereken istasyonlar.</param>
-        public void Build(StationScreenController station, StationObstacles stations)
+        public void Build(StationObstacles stations)
         {
             _stations = stations;
-            ModuleDefinition tank = station != null ? station.FindPurchasable(ModuleKind.FuelCryo) : null;
-            ModuleDefinition cargo = station != null ? station.FindPurchasable(ModuleKind.Freight) : null;
-            _tankerView = BuildView("FuelTanker", tank);
-            _repairView = BuildView("RepairShip", cargo);
+            _tankerView = BuildView("FuelTanker", TankerModelPath);
+            _repairView = BuildView("RepairShip", RepairModelPath);
 
-            // Yakıt vagonu da kokpitin hizasında durur, boru oradan uzanır
-            _hose = new FuelHose(_tankerView.Rig, new Vector3(0f, _tankerView.WagonTop, 0f), FuelTankerView.LaneOffset);
+            // Pompa kulesi kokpitin hizasında durur, boru oradan uzanır
+            _hose = new FuelHose(_tankerView.Rig, new Vector3(0f, _tankerView.MountHeight, 0f), FuelTankerView.LaneOffset);
 
-            // Yük vagonu kokpitin hizasında durur, kol oradan uzanır
+            // Kol kaideleri kokpitin hizasında durur, kollar oradan uzanır
             _arm = new RepairArm(
-                _repairView.Rig, new Vector3(0f, _repairView.WagonTop, 0f), FuelTankerView.LaneOffset,
+                _repairView.Rig, new Vector3(0f, _repairView.MountHeight, 0f), FuelTankerView.LaneOffset,
                 _repairShow.ReachSeconds);
             _effects = new RepairEffects(in _repairShow, new GameObject("RepairEffects").transform);
             if (_train != null)
             {
                 _train.ModuleRepaired += _effects.Ring;
-                _train.Bellows.AddFixed(_tankerView.transform, tank != null ? tank.Spacing : 0f);
-                _train.Bellows.AddFixed(_repairView.transform, cargo != null ? cargo.Spacing : 0f);
             }
         }
 
@@ -437,17 +432,16 @@ namespace Game.Runtime
             }
         }
 
-        private FuelTankerView BuildView(string name, ModuleDefinition wagon)
+        private FuelTankerView BuildView(string name, string modelPath)
         {
-            bool hasWagon = wagon != null && wagon.Prefab != null;
-            if (!hasWagon)
+            var model = Resources.Load<GameObject>(modelPath);
+            if (model == null)
             {
-                Debug.LogWarning("[RescueShips] Vagon modeli bulunamadı: " + name, _ship);
+                Debug.LogWarning("[RescueShips] Gemi modeli bulunamadı: " + modelPath, _ship);
             }
 
             FuelTankerView view = new GameObject(name).AddComponent<FuelTankerView>();
-            view.Build(
-                _ship != null ? _ship.transform : null, hasWagon ? wagon.Prefab : null, wagon != null ? wagon.Spacing : 0f);
+            view.Build(model, _ship != null ? _ship.transform : null);
             return view;
         }
 

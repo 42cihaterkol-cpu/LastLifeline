@@ -345,7 +345,7 @@ namespace Game.Runtime
 
             RefreshDanger();
             ArriveAtStation();
-            _rescues.Build(_stationScreen, _station.Obstacles);
+            _rescues.Build(_station.Obstacles);
         }
 
         private void OnDisable()

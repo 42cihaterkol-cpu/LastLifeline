@@ -7,6 +7,7 @@ Bu klasör (`Tools/Blender/`, Unity `Assets/` klasörü dışındadır) **Last L
 | Script | Üretilen Koleksiyonlar / Varlıklar | Hedef FBX Klasörü |
 | :--- | :--- | :--- |
 | `build_shell_modules.py` | **Oyundaki güncel modüller:** kokpit, 6 modül, kapalı enkaz, kenetlenme bağlantısı ve HUD ikonları | `Assets/_Project/Models/`, `Resources/Wagons/`, `Resources/Hud/` |
+| `build_support_ships.py` | **Oyundaki güncel yardım gemileri ve korsanlar** (`build_shell_modules.py` ile aynı klasörde durmalıdır) | `Resources/Wagons/`, `Resources/Threats/` |
 | `build_wagon_base_and_modules.py` (eski vagonlar) | 7 vagon koleksiyonu (`01_Hull` – `07_Thruster`), ortak pahlı alt şasi, açık `%20` mekanik kenetlenme çeneleri (`Coupler_Front`, `Coupler_Rear`) ve ayrı yaw pivotlu `Turret_Head` | `Assets/_Project/Models/Wagons/` |
 | `build_stations_blockout.py` | `01_Station_BioHub` (`Docking_SideRail` 34m yan iskele + 3 kollu merkez) ve `02_Station_DryDock` (36m arkası açık/klip-güvenli U-kanal + `GuideLight_*` + `Antenna_Outer_*`) | `Assets/_Project/Models/Stations/` |
 | `build_asteroids_and_raider.py` | `01_Asteroids` (`Asteroid_Var01` – `Asteroid_Var06`, deterministik seed) ve `02_Raider` (`Raider_Blockout`) | `Assets/_Project/Models/Threats/` |

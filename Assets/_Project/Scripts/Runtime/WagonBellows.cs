@@ -50,20 +50,6 @@ namespace Game.Runtime
         /// <summary>Bu karede görünen geçiş sayısı.</summary>
         public int ShownCount => _shown;
 
-        /// <summary>Trenden bağımsız tek geçiş ekler (yardım gemilerinin iki vagonu arası). Yalnızca kurulumda çağrılır.</summary>
-        /// <param name="parent">Geminin kökü.</param>
-        /// <param name="spacing">Lokomotif ile vagonun merkez aralığı (m).</param>
-        public void AddFixed(Transform parent, float spacing)
-        {
-            float length = spacing - (2f * WagonGap.BodyHalfLength);
-            if (length > 0f)
-            {
-                Transform piece = CreatePiece(parent);
-                piece.localPosition = new Vector3(0f, 0f, -spacing * 0.5f);
-                piece.localScale = new Vector3(1f, 1f, length);
-            }
-        }
-
         /// <summary>Yeni kareye başlar; ardından her vagon dizisi için <see cref="Place"/>, sonunda <see cref="End"/> çağrılır.</summary>
         public void Begin() => _used = 0;
 

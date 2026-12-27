@@ -45,6 +45,12 @@ Bu doküman; **Last Lifeline** için Unity 6 LTS (URP `17.6.0`) ve Blender 5.1 (
 
 **Kenetlenme bağlantısı (`Docking_Link`):** Gövdeyle aynı kesit ve renk, ortasında ince lacivert çizgi. Kodda `WagonBellows` çizer (adı körükten kalmadır); kopan yerde görünmez.
 
+### Yardım gemileri ve korsanlar
+- **Yakıt gemisi (`Rescue_Tanker`):** Küt burun, iki dev küre tank, ortada pompa kulesi. Boru direği kulenin üstüne oturur. Palet gemiyle aynıdır.
+- **Tamir gemisi (`Rescue_Repair`):** Küt burun, artı işaretli atölye, açık çalışma güvertesi, iki vinç köprüsü. Robot kollar iki kaideye oturur.
+- **Ağır akıncı (`LL_Enemy_Raider`):** Dişli iki kıskaç, üst üste zırh plakaları. Koyu gövde, kırmızı ışık.
+- **Hızlı avcı (`LL_Enemy_Hunter`):** Öne süpürük kanat, dar gövde, kanat uçlarında toplar. Koyu gövde, kırmızı ışık.
+
 ### 6 İstasyon
 Her istasyonun kendi modeli (`Resources/Stations`) ve kendi malzeme klasörü vardır; hangisinin hangi istasyona ait olduğu `StationBackdrop.cs` içindedir. Renk, ışık ve malzeme kuralları: [gorsel-stil.md](gorsel-stil.md).
 
@@ -102,7 +108,7 @@ Büyük rota haritasının renkleri ayrıdır: güvenli hat yeşil, kestirme kes
 
 ## 6. Modeller nerede
 
-- Modül modelleri: `Assets/_Project/Models/Wagon_*.fbx`; kapalı enkaz ve kenetlenme bağlantısı: `Assets/_Project/Resources/Wagons/`. Hepsini ve HUD ikonlarını `Tools/Blender/build_shell_modules.py` üretir.
+- Modül modelleri: `Assets/_Project/Models/Wagon_*.fbx`; kapalı enkaz ve kenetlenme bağlantısı: `Assets/_Project/Resources/Wagons/`. Hepsini ve HUD ikonlarını `Tools/Blender/build_shell_modules.py` üretir. Yardım gemileri de oradadır; onları ve korsanları `build_support_ships.py` üretir.
 - İstasyon, asteroit, korsan, kapalı enkaz ve rota haritası modelleri: `Assets/_Project/Resources/`
 - Blender kaynakları ve üretim scriptleri: `Tools/Blender/`
 - Vagon modellerini prefab'lara bağlayan editör aracı: `Assets/_Project/Editor/WagonModelSetup.cs`
