@@ -50,16 +50,25 @@ namespace Game.Simulation
         private readonly RescueVisit _visit;
         private readonly TankerPricing _pricing;
         private readonly float _brokeFuel;
+        private readonly float _hoseSeconds;
+        private readonly float _workSeconds;
         private float _orderedFuel;
+        private float _workDone;
 
         /// <param name="pricing">Asset'ten gelen ücretler ve paket miktarı.</param>
         /// <param name="tuning">Asset'ten gelen süreler ve mesafeler.</param>
         /// <param name="brokeFuel">Parası yetmeyen oyuncuya verilen yakıt; 0 ise yardım yoktur.</param>
+        /// <param name="hoseSeconds">Borunun bağlanması ve ayrılması için dolumdan önce ve sonra geçen süre (sn).</param>
         /// <exception cref="ArgumentOutOfRangeException">
         /// Ücretlerden biri negatifse veya paket yakıtı, süre ya da mesafe pozitif değilse.
         /// </exception>
-        public FuelRescue(in TankerPricing pricing, in TankerTuning tuning, float brokeFuel = 0f)
+        public FuelRescue(in TankerPricing pricing, in TankerTuning tuning, float brokeFuel = 0f, float hoseSeconds = 0f)
         {
+            if (!(hoseSeconds >= 0f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(hoseSeconds), hoseSeconds, "Boru süresi negatif olamaz.");
+            }
+
             if (!(brokeFuel >= 0f))
             {
                 throw new ArgumentOutOfRangeException(nameof(brokeFuel), brokeFuel, "Yardım yakıtı negatif olamaz.");
@@ -77,8 +86,10 @@ namespace Game.Simulation
 
             _pricing = pricing;
             _brokeFuel = brokeFuel;
+            _hoseSeconds = hoseSeconds;
+            _workSeconds = tuning.RefuelSeconds + (2f * hoseSeconds);
             _visit = new RescueVisit(
-                tuning.ApproachSeconds, tuning.RefuelSeconds, tuning.LeaveSeconds, tuning.StartDistance, tuning.ExitDistance);
+                tuning.ApproachSeconds, _workSeconds, tuning.LeaveSeconds, tuning.StartDistance, tuning.ExitDistance);
         }
 
         /// <summary>Teklif açıldığında depoda eksik olan yakıt; ücret ve miktar buna göre sabitlenir.</summary>
@@ -167,6 +178,7 @@ namespace Game.Simulation
             }
 
             _orderedFuel = FuelOf(option);
+            _workDone = 0f;
             return true;
         }
 
@@ -177,6 +189,38 @@ namespace Game.Simulation
         /// Tankeri ilerletir ve bu adımda depoya eklenecek yakıtı döndürür. Büyük adımda bile yakıt eksik kalmaz.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="deltaTime"/> negatifse.</exception>
-        public float Step(float deltaTime) => _visit.Step(deltaTime) * _orderedFuel;
+        public float Step(float deltaTime)
+        {
+            float before = Poured;
+            _workDone += _visit.Step(deltaTime);
+            if (_visit.Phase == RescuePhase.Leaving || _visit.Phase == RescuePhase.None)
+            {
+                _workDone = 1f;
+            }
+
+            return (Poured - before) * _orderedFuel;
+        }
+
+        /// <summary>Boru kokpite ne kadar uzandı: 0 toplu, 1 bağlı.</summary>
+        public float HoseExtension
+        {
+            get
+            {
+                if (_visit.Phase != RescuePhase.Working)
+                {
+                    return 0f;
+                }
+
+                float time = _workDone * _workSeconds;
+                return _hoseSeconds <= 0f ? 1f : Math.Clamp(Math.Min(time, _workSeconds - time) / _hoseSeconds, 0f, 1f);
+            }
+        }
+
+        /// <summary>Boru bağlı mı; yakıt yalnızca o zaman dolar.</summary>
+        public bool IsHoseConnected => HoseExtension >= 1f;
+
+        /// <summary>Siparişin bugüne kadar depoya giren payı (0..1).</summary>
+        private float Poured
+            => Math.Clamp(((_workDone * _workSeconds) - _hoseSeconds) / (_workSeconds - (2f * _hoseSeconds)), 0f, 1f);
     }
 }

@@ -41,6 +41,7 @@ MonoBehaviour:
     LeaveSeconds: 3
     StartDistance: 42
     ExitDistance: 55
+  hoseSeconds: 0.8
   hullRescue:
     PriceFactor: 2
     ApproachSeconds: 4

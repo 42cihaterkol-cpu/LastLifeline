@@ -9,7 +9,7 @@ using Is = NUnit.Framework.Is;
 namespace Game.Tests.EditMode
 {
     /// <summary>
-    /// Katman: <c>Game.Tests.EditMode</c>. Rota haritasının yazıları ve GÜZERGÂHI ONAYLA kuralı. Harita 6 istasyonlu
+    /// Katman: <c>Game.Tests.EditMode</c>. Rota haritasının yazıları ve güzergâhın kilidi. Harita 6 istasyonlu
     /// halkadır; yazılar ekran sınıfından taşınmadan önceki yazılarla aynı olmalıdır.
     /// </summary>
     public class RouteMapPanelTests
@@ -112,7 +112,7 @@ namespace Game.Tests.EditMode
                 Is.EqualTo("Depo: 60/100 yakıt. İstasyonları sırayla tıkla, sonra Güvenli veya Kestirme."));
             Assert.That(Info(), Is.EqualTo(new[] { "Seç...", "-", "-", "-" }));
             Assert.That(_texts.SelectionText, Is.Empty);
-            Assert.That(_texts.SuggestButtonText, Is.EqualTo("Önerilen Rota"));
+            Assert.That(_texts.SuggestButtonText, Is.EqualTo("ÖNERİLEN ROTA"));
             Assert.That(_texts.IsRouteTooLong, Is.False);
             Assert.That(_texts.StationLabel(0), Is.EqualTo("S1"));
             Assert.That(_texts.StationLabel(1), Is.EqualTo("S2 (1 durak)"));
@@ -215,12 +215,12 @@ namespace Game.Tests.EditMode
             _texts.Refresh(60f, 100f);
             Assert.That(_texts.SelectionText, Does.StartWith("Öneri 1/" + _advisor.Count + ": net +"));
             Assert.That(_texts.SelectionText, Does.EndWith(" sn. Hasar hesaba katılmaz."));
-            Assert.That(_texts.SuggestButtonText, Is.EqualTo("Sonraki Öneri"));
+            Assert.That(_texts.SuggestButtonText, Is.EqualTo("SONRAKİ ÖNERİ"));
 
             _draft.Clear();
             _texts.Refresh(60f, 100f);
             Assert.That(_texts.SelectionText, Is.Empty);
-            Assert.That(_texts.SuggestButtonText, Is.EqualTo("Önerilen Rota"));
+            Assert.That(_texts.SuggestButtonText, Is.EqualTo("ÖNERİLEN ROTA"));
         }
 
         [Test]
@@ -255,64 +255,80 @@ namespace Game.Tests.EditMode
         {
             Plan(RouteEdgeKind.Safe, 3);
             _texts.ShowConfirmation();
-            Assert.That(_texts.ConfirmText, Is.EqualTo("Güzergâh onaylandı: S1  ->  1. S2  ->  2. S3"));
-        }
-
-        // ------------------------------------------------------------------ Onay
-
-        [Test]
-        public void Confirm_ClosesTheMapAfterTheDelay_Once()
-        {
-            Plan(RouteEdgeKind.Safe, 2);
-            var confirm = new RouteConfirm();
-            Assert.That(confirm.Tick(_plan, true, 100f), Is.EqualTo(RouteConfirmStep.None));
-
-            confirm.Confirm(_plan, 10f);
-            Assert.That(confirm.IsConfirmed, Is.True);
-            Assert.That(confirm.Tick(_plan, true, 11.4f), Is.EqualTo(RouteConfirmStep.None));
-            Assert.That(confirm.Tick(_plan, true, 11.5f), Is.EqualTo(RouteConfirmStep.Finished));
-            Assert.That(confirm.Tick(_plan, true, 12f), Is.EqualTo(RouteConfirmStep.None));
-            Assert.That(confirm.IsConfirmed, Is.True, "Harita kapansa da rota onaylı kalır.");
+            Assert.That(_texts.ConfirmText, Is.EqualTo("Güzergâh kilitli: S1  ->  1. S2  ->  2. S3"));
         }
 
         [Test]
-        public void Confirm_DoesNotWait_WhenTheMapIsAlreadyClosed()
+        public void ConfirmText_KeepsTheProfitOfTheSuggestion()
+        {
+            var chain = new ShipChain(ModuleSpec.CreateHull());
+            DLNode<ShipModuleState> wagon = chain.AddModuleLast(new ModuleSpec(1, ModuleKind.Freight, 10f, 20, 100f));
+            chain.LoadPayload(wagon, 10);
+            wagon.Value.CargoValue = 800f;
+            wagon.Value.CargoDestinationId = 2;
+            RouteCostModel costs = RouteAdvisor.BuildCosts(10f, 5f, 10f, 100f, 2f);
+            Assert.That(_advisor.Suggest(chain, new ReputationModel(100f), in costs), Is.EqualTo(RouteAdviceResult.Shown));
+            _texts.ShowSuggestion();
+            _texts.Refresh(60f, 100f);
+            _texts.ShowConfirmation();
+            Assert.That(_texts.ConfirmText, Does.StartWith("Güzergâh kilitli: S1  ->  1. S2\nÖneri 1/"));
+        }
+
+        // ------------------------------------------------------------------ Kilit
+
+        [Test]
+        public void Lock_KeepsTheMapOpen_AndGivesTheHintOnce_WhenItCloses()
         {
             Plan(RouteEdgeKind.Safe, 2);
-            var confirm = new RouteConfirm();
-            confirm.Confirm(_plan, 10f);
-            Assert.That(confirm.Tick(_plan, false, 10.1f), Is.EqualTo(RouteConfirmStep.Finished));
+            var route = new RouteConfirm();
+            Assert.That(route.Tick(_plan, false), Is.EqualTo(RouteConfirmStep.None));
+
+            route.Confirm(_plan);
+            Assert.That(route.IsConfirmed, Is.True);
+            for (int i = 0; i < 1000; i++)
+            {
+                Assert.That(route.Tick(_plan, true), Is.EqualTo(RouteConfirmStep.None), "Harita kendiliğinden kapanmamalı.");
+            }
+
+            Assert.That(route.Tick(_plan, false), Is.EqualTo(RouteConfirmStep.Finished));
+            Assert.That(route.Tick(_plan, false), Is.EqualTo(RouteConfirmStep.None));
+            Assert.That(route.IsConfirmed, Is.True, "Harita kapansa da rota kilitli kalır.");
         }
 
         [Test]
-        public void Confirm_IsLost_WhenTheRouteChanges()
+        public void Lock_MovesToTheNewRoute_AndIsLostWhenTheRouteChangesOutsideTheMap()
         {
-            Plan(RouteEdgeKind.Safe, 2);
-            var confirm = new RouteConfirm();
-            confirm.Confirm(_plan, 10f);
             Plan(RouteEdgeKind.Safe, 3);
-            Assert.That(confirm.Tick(_plan, true, 20f), Is.EqualTo(RouteConfirmStep.Cancelled));
-            Assert.That(confirm.IsConfirmed, Is.False);
-            Assert.That(confirm.Tick(_plan, true, 20f), Is.EqualTo(RouteConfirmStep.None));
+            var route = new RouteConfirm();
+            route.Confirm(_plan);
+            _draft.Plan(RouteEdgeKind.Shortcut);
+            Assert.That(route.Tick(_plan, true), Is.EqualTo(RouteConfirmStep.None));
+            route.Confirm(_plan);
+            Assert.That(route.Tick(_plan, false), Is.EqualTo(RouteConfirmStep.Finished));
 
-            confirm.Confirm(_plan, 30f);
-            confirm.Cancel();
-            Assert.That(confirm.IsConfirmed, Is.False);
-            Assert.That(confirm.Tick(_plan, true, 40f), Is.EqualTo(RouteConfirmStep.None));
-            Assert.Throws<ArgumentNullException>(() => confirm.Confirm(null, 0f));
+            _draft.Undo(); // harita kapalıyken Ctrl+Z
+            Assert.That(route.Tick(_plan, false), Is.EqualTo(RouteConfirmStep.Cancelled));
+            Assert.That(route.IsConfirmed, Is.False);
+            Assert.That(route.Tick(_plan, false), Is.EqualTo(RouteConfirmStep.None));
+
+            route.Confirm(_plan);
+            route.Cancel();
+            Assert.That(route.IsConfirmed, Is.False);
+            Assert.That(route.Tick(_plan, false), Is.EqualTo(RouteConfirmStep.None));
+            Assert.Throws<ArgumentNullException>(() => route.Confirm(null));
         }
 
         [Test]
-        public void Confirm_DoesNotAllocate()
+        public void Lock_DoesNotAllocate()
         {
             Plan(RouteEdgeKind.Safe, 2, 3);
-            var confirm = new RouteConfirm();
+            var route = new RouteConfirm();
             TestDelegate cycle = () =>
             {
-                confirm.Confirm(_plan, 10f);
-                confirm.Tick(_plan, true, 10.5f);
-                confirm.Tick(_plan, true, 12f);
-                confirm.Cancel();
+                route.Confirm(_plan);
+                route.Tick(_plan, true);
+                route.Tick(_plan, false);
+                route.Cancel();
             };
 
             cycle();

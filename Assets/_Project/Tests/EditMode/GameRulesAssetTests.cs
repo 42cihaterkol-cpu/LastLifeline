@@ -60,6 +60,13 @@ namespace Game.Tests.EditMode
         }
 
         [Test]
+        public void FuelHose_TakesTime_ButTheFillStaysTheSame()
+        {
+            Assert.That(Load().HoseSeconds, Is.EqualTo(0.8f));
+            Assert.That(Load().Tanker.RefuelSeconds, Is.EqualTo(2f));
+        }
+
+        [Test]
         public void StormAndVipTimes_KeepTheOldValues()
         {
             WorldEventSettings settings = Load().ToWorldEvents();

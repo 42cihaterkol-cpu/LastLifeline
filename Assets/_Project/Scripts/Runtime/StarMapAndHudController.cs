@@ -174,6 +174,9 @@ namespace Game.Runtime
         /// <summary>Yardım gemisi (yakıt veya kokpit) sorulurken, yaklaşırken veya çalışırken <c>true</c>; o sürede geri sarma kaydı tutulmaz. O(1).</summary>
         public bool IsWaitingForTanker => _rescues.HoldsShip;
 
+        /// <summary>Tankerin borusu kokpite bağlı mı; depo yalnızca o zaman dolar. O(1).</summary>
+        public bool IsFuelHoseConnected => _rescues.IsHoseConnected;
+
         /// <summary>Üst HUD'da 3 saniyelik uyarı gösterir. O(1), 0 GC.</summary>
         public void ShowWarning(string message) => Warn(message);
 
@@ -805,6 +808,8 @@ namespace Game.Runtime
             }
 
             _advisor.ResetFuelWarning();
+            _routeConfirm.Cancel();
+            _draft.ForgetChoice();
             _rescues.BeginLeg(StationServices.RepairPrice(_reputationModel, _stationScreen != null ? _stationScreen.Prices : null));
 
             _history.Clear();
@@ -865,6 +870,7 @@ namespace Game.Runtime
         private void DockAt(int station, bool opened)
         {
             _history.Clear();
+            _draft.ForgetChoice();
             ArriveAtStation(); // geri sarma kayıtları burada silinir
             LeaveLostWagons();
             int inspected = RevealWrecks();
@@ -1306,11 +1312,14 @@ namespace Game.Runtime
                 case RouteDraftResult.ExpeditionEndsHere:
                     Warn(ExpeditionHint);
                     break;
+                case RouteDraftResult.Done:
+                    _topWarningTimer = 0f;
+                    break;
             }
         }
 
         /// <summary>
-        /// İstasyondayken seçili ve onaylanmış rotayı tek hamlede temizler; Geri Al ile geri getirilebilir. O(L).
+        /// İstasyondayken seçili ve kilitli rotayı tek hamlede temizler; Geri Al ile geri getirilebilir. O(L).
         /// </summary>
         private void ClearRoute()
         {
@@ -1328,7 +1337,7 @@ namespace Game.Runtime
             _mapDirty = true;
         }
 
-        /// <summary>Harita yazılarını ve hatlarını yalnızca bir şey değiştiğinde yeniler; depoya sığmayan rotanın onayı kalkar.</summary>
+        /// <summary>Harita yazılarını ve hatlarını yalnızca bir şey değiştiğinde yeniler; rota varsa ve depoya sığıyorsa onu kilitler.</summary>
         private void RefreshRouteMap()
         {
             _mapDirty = false;
@@ -1336,10 +1345,14 @@ namespace Game.Runtime
             _mapTexts.Refresh(
                 shipController != null ? shipController.CurrentState.Fuel : 0f,
                 shipController != null ? shipController.CurrentState.MaxFuel : 0f);
-            if (_mapTexts.IsRouteTooLong && _routeConfirm.IsConfirmed)
+            if (_routePlan.EdgeCount == 0 || _mapTexts.IsRouteTooLong)
             {
                 CancelRouteConfirm();
+                return;
             }
+
+            _mapTexts.ShowConfirmation();
+            _routeConfirm.Confirm(_routePlan);
         }
 
         /// <summary>Haritayı çizer ve basılan düğmenin işini yapar. Yazılar değişmedikçe 0 GC.</summary>
@@ -1351,7 +1364,7 @@ namespace Game.Runtime
             var state = new RouteMapState
             {
                 Credits = Credits,
-                IsConfirmed = _routeConfirm.IsConfirmed,
+                IsConfirmed = _routeConfirm.IsConfirmed && _draft.Count == 0,
                 IsWarning = isWarning,
                 Notice = isWarning ? _topWarningMessage : StatusNotice(),
                 RepairMessage = chainController != null ? chainController.LastRepairMessage : null,
@@ -1376,9 +1389,6 @@ namespace Game.Runtime
                 case RouteMapAction.ChangeLast:
                     ChangeLastStation();
                     break;
-                case RouteMapAction.Confirm:
-                    ConfirmRoute();
-                    break;
                 case RouteMapAction.Clear:
                     ClearRoute();
                     break;
@@ -1386,14 +1396,6 @@ namespace Game.Runtime
                     SuggestRoute();
                     break;
             }
-        }
-
-        /// <summary>Planlı rotayı onaylar; yalnızca bilgilendirir, kalkış kurallarını etkilemez. O(n).</summary>
-        private void ConfirmRoute()
-        {
-            _mapTexts.ShowConfirmation();
-            _routeConfirm.Confirm(_routePlan, Time.unscaledTime);
-            _topWarningTimer = 0f;
         }
 
         private void CancelRouteConfirm()
@@ -1410,21 +1412,16 @@ namespace Game.Runtime
             }
         }
 
-        /// <summary>Rota değişince onayı sıfırlar; süre dolunca haritayı kapatır. O(n), 0 GC.</summary>
+        /// <summary>Kilitli güzergâhla harita kapanınca kalkış ipucunu gösterir. O(n), 0 GC.</summary>
         private void TickRouteConfirm()
         {
             bool mapOnTop = _screenStack.TryPeek(out GameScreen top) && top == GameScreen.StarMapEditor;
-            switch (_routeConfirm.Tick(_routePlan, mapOnTop, Time.unscaledTime))
+            switch (_routeConfirm.Tick(_routePlan, mapOnTop))
             {
                 case RouteConfirmStep.Cancelled:
                     ClearDepartHint();
                     break;
                 case RouteConfirmStep.Finished:
-                    if (mapOnTop)
-                    {
-                        _screenStack.TryPop(out _);
-                    }
-
                     _statusNotice = DepartHint;
                     break;
             }
@@ -1572,7 +1569,7 @@ namespace Game.Runtime
         }
 
         /// <summary>Yardım gemisini çağırır; geri sarma, parası ödenmiş yardımın öncesine dönemez. O(n), 0 GC.</summary>
-        private void AcceptRescue(TankerOption option)
+        public void AcceptRescue(TankerOption option)
         {
             if (_rescues.TryAccept(option, out string notice))
             {

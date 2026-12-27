@@ -195,6 +195,58 @@ namespace Game.Tests.EditMode
             Assert.That(rescue.TryOffer(true, Missing), Is.True, "Yakıt yeniden biterse tanker yeniden çağrılabilir.");
         }
 
+        /// <summary>Boru uzanırken ve toplanırken depoya yakıt girmez; toplam yakıt ve dolum süresi değişmez.</summary>
+        [TestCase(TankerOption.FullTank, 500, 250f)]
+        [TestCase(TankerOption.EmergencyPack, 300, 150f)]
+        [TestCase(TankerOption.BrokeHelp, 10, 60f)]
+        public void Fuel_FlowsOnlyWhileTheHoseIsConnected(TankerOption option, int credits, float expected)
+        {
+            var rescue = new FuelRescue(TankerPricing.Default, TankerTuning.Default, brokeFuel: 60f, hoseSeconds: 0.8f);
+            rescue.TryOffer(true, Missing);
+            Assert.That(rescue.TryAccept(Wallet(credits), option), Is.True);
+            float total = 0f;
+            float flowing = 0f;
+            float held = 0f;
+            bool wasOut = false;
+            while (rescue.HoldsShip)
+            {
+                bool before = rescue.IsHoseConnected;
+                float fuel = rescue.Step(0.01f);
+                held += 0.01f;
+                total += fuel;
+                if (fuel > 0f)
+                {
+                    flowing += 0.01f;
+                    Assert.That(before || rescue.IsHoseConnected, Is.True, "Boru bağlı değilken yakıt aktı.");
+                }
+
+                Assert.That(rescue.HoseExtension, Is.InRange(0f, 1f));
+                Assert.That(rescue.Phase == FuelRescuePhase.Refueling || rescue.HoseExtension == 0f, Is.True, "Tanker yürürken boru toplu olmalı.");
+                wasOut |= rescue.HoseExtension > 0.4f && rescue.HoseExtension < 0.6f;
+            }
+
+            Assert.That(wasOut, Is.True, "Boru birden belirmemeli, uzamalı.");
+            Assert.That(total, Is.EqualTo(expected).Within(0.05f));
+            Assert.That(flowing, Is.EqualTo(2f).Within(0.05f));
+            Assert.That(held, Is.EqualTo(4f + 0.8f + 2f + 0.8f).Within(0.05f));
+        }
+
+        [TestCase(0.7f)]
+        [TestCase(60f)]
+        public void HoseNeverLosesFuel_AtBigSteps(float step)
+        {
+            var rescue = new FuelRescue(TankerPricing.Default, TankerTuning.Default, hoseSeconds: 0.8f);
+            for (int visit = 0; visit < 2; visit++)
+            {
+                rescue.TryOffer(true, 100f);
+                Assert.That(rescue.TryAccept(Wallet(200), Full), Is.True);
+                Assert.That(Run(rescue, FuelRescuePhase.None, step), Is.EqualTo(100f).Within(0.05f));
+            }
+
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => new FuelRescue(TankerPricing.Default, TankerTuning.Default, hoseSeconds: -1f));
+        }
+
         private static FuelRescue Priced(int pack, float fuel, float unit) => new FuelRescue(
             new TankerPricing { PackPrice = pack, PackFuel = fuel, FillPricePerUnit = unit }, TankerTuning.Default);
 

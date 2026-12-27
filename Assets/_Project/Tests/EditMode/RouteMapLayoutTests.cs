@@ -105,6 +105,19 @@ namespace Game.Tests.EditMode
             Assert.That(middle, Is.EqualTo(layout.Height * 0.5f).Within(0.01f));
         }
 
+        /// <summary>Onay düğmesi yoktur; onun büyük yerinde öneri düğmesi durur, altında yalnızca "Rotayı Temizle" kalır.</summary>
+        [Test]
+        public void SuggestButton_TakesTheConfirmPlace()
+        {
+            Assert.That(Enum.GetNames(typeof(RouteMapAction)), Has.None.EqualTo("Confirm"));
+            Assert.That(RouteMapLayout.SmallCount, Is.EqualTo(1));
+            var layout = new RouteMapLayout(1920f, 1080f);
+            Rect main = layout.Left(RouteMapLayout.LeftCount - 1);
+            Assert.That(main.width, Is.EqualTo(layout.Left(0).width).Within(0.01f));
+            Assert.That(main.height, Is.EqualTo(layout.Left(0).height).Within(0.01f));
+            Assert.That(layout.Small(0).height, Is.LessThan(main.height * 0.6f));
+        }
+
         [Test]
         public void StationButtons_KeepOneOrderOnEveryScreen()
         {

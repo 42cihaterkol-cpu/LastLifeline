@@ -57,6 +57,10 @@ namespace Game.Simulation
         private readonly int[] _segment;
         private int _clearedCount;
 
+        // Rotayı kuran seçim: başlangıçtan sonra uğranacak istasyonlar. Rota türü değişince aynı duraklar yeniden kurulur
+        private int[] _choice = Array.Empty<int>();
+        private int _choiceHash;
+
         /// <param name="plan">Düzenlenen rota.</param>
         /// <param name="history">Geri alma geçmişi.</param>
         /// <param name="tracks">Kilitli istasyonlar; verilmezse bütün istasyonlar açıktır.</param>
@@ -135,7 +139,7 @@ namespace Game.Simulation
         {
             if (Count == 0)
             {
-                return RouteDraftResult.NothingSelected;
+                return SwitchKind(kind);
             }
 
             if (_plan.EdgeCount > 0 && _tracks != null && !_tracks.IsOpen(_plan.CurrentEndNodeId))
@@ -149,9 +153,80 @@ namespace Game.Simulation
                 return RouteDraftResult.NoPath;
             }
 
+            int[] choice = ExtendedChoice();
             Reset();
-            _history.Do(new AddPathCommand(_plan, _tour, count));
+            _history.Do(new ChoiceCommand(this, new AddPathCommand(_plan, _tour, count), choice));
             return RouteDraftResult.Done;
+        }
+
+        /// <summary>Son seçimi unutur: kalkıştan ve varıştan sonra rota türü yalnızca yeni seçimle değişir. O(1), 0 GC.</summary>
+        public void ForgetChoice() => _choice = Array.Empty<int>();
+
+        /// <summary>
+        /// Yeni istasyon seçilmeden basılan rota türü: son seçilen durakları bu türle yeniden kurar. Rota zaten öyleyse geçmişe
+        /// adım eklenmez.
+        /// </summary>
+        private RouteDraftResult SwitchKind(RouteEdgeKind kind)
+        {
+            if (_choice.Length == 0)
+            {
+                return RouteDraftResult.NothingSelected;
+            }
+
+            int count = BuildTour(_plan.StartNodeId, _choice, _choice.Length, kind, _tour);
+            if (count == 0)
+            {
+                return RouteDraftResult.NoPath;
+            }
+
+            Reset();
+            if (!IsPlanned(count))
+            {
+                _history.Do(new ChoiceCommand(this, new ReplaceRouteCommand(_plan, _tour, count), _choice));
+            }
+
+            return RouteDraftResult.Done;
+        }
+
+        private bool IsPlanned(int count)
+        {
+            if (_plan.EdgeCount != count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                if (_plan.GetEdgeIdAt(i) != _tour[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>Rotanın durakları ile yeni seçilenler. Rota son seçimden kurulmadıysa (ör. öneri) bütün durakları sayılır.</summary>
+        private int[] ExtendedChoice()
+        {
+            int[] before = _plan.EdgeCount == 0 ? Array.Empty<int>()
+                : _choice.Length > 0 && _choiceHash == RouteAdvisor.HashOf(_plan) ? _choice
+                : PlannedStops();
+            var choice = new int[before.Length + Count];
+            Array.Copy(before, choice, before.Length);
+            Array.Copy(_waypoints, 0, choice, before.Length, Count);
+            return choice;
+        }
+
+        private int[] PlannedStops()
+        {
+            var stops = new int[_plan.EdgeCount];
+            for (int i = 0; i < stops.Length; i++)
+            {
+                stops[i] = _plan.GetStopAt(i + 1);
+            }
+
+            return stops;
         }
 
         /// <summary>
@@ -180,7 +255,7 @@ namespace Game.Simulation
             }
 
             Reset();
-            _history.Do(new AddPathCommand(_plan, _segment, count, replaceLast: true));
+            _history.Do(new ChoiceCommand(this, new AddPathCommand(_plan, _segment, count, replaceLast: true), null));
             return RouteDraftResult.Done;
         }
 
@@ -199,7 +274,7 @@ namespace Game.Simulation
             if (_plan.EdgeCount > 0)
             {
                 Reset();
-                _history.Do(new ClearRouteCommand(_plan));
+                _history.Do(new ChoiceCommand(this, new ClearRouteCommand(_plan), Array.Empty<int>()));
             }
             else
             {
@@ -254,11 +329,15 @@ namespace Game.Simulation
                 throw new ArgumentNullException(nameof(edgeBuffer));
             }
 
-            int from = _plan.CurrentEndNodeId;
+            return BuildTour(_plan.CurrentEndNodeId, _waypoints, Count, kind, edgeBuffer);
+        }
+
+        private int BuildTour(int from, int[] stops, int stopCount, RouteEdgeKind kind, int[] edgeBuffer)
+        {
             int total = 0;
-            for (int i = 0; i < Count; i++)
+            for (int i = 0; i < stopCount; i++)
             {
-                int length = BuildSegment(from, _waypoints[i], kind);
+                int length = BuildSegment(from, stops[i], kind);
                 if (length == 0 || total + length > edgeBuffer.Length)
                 {
                     return 0;
@@ -266,7 +345,7 @@ namespace Game.Simulation
 
                 Array.Copy(_segment, 0, edgeBuffer, total, length);
                 total += length;
-                from = _waypoints[i];
+                from = stops[i];
             }
 
             return total;
@@ -291,6 +370,42 @@ namespace Game.Simulation
             }
 
             return _pathFinder.Find(from, to, _segment);
+        }
+
+        /// <summary>Rotayı değiştiren komutu, o rotayı kuran seçimle birlikte yapar ve geri alır.</summary>
+        private sealed class ChoiceCommand : INavigationCommand
+        {
+            private readonly RouteDraft _draft;
+            private readonly INavigationCommand _inner;
+            private readonly int[] _newChoice;
+            private int[] _oldChoice;
+            private int _oldHash;
+
+            /// <param name="draft">Seçimi tutan sınıf.</param>
+            /// <param name="inner">Rotayı değiştiren komut.</param>
+            /// <param name="newChoice">Yeni rotanın durakları; <c>null</c> ise değişen rotadan okunur.</param>
+            public ChoiceCommand(RouteDraft draft, INavigationCommand inner, int[] newChoice)
+            {
+                _draft = draft;
+                _inner = inner;
+                _newChoice = newChoice;
+            }
+
+            public void Execute()
+            {
+                _oldChoice = _draft._choice;
+                _oldHash = _draft._choiceHash;
+                _inner.Execute();
+                _draft._choice = _newChoice ?? _draft.PlannedStops();
+                _draft._choiceHash = RouteAdvisor.HashOf(_draft._plan);
+            }
+
+            public void Undo()
+            {
+                _inner.Undo();
+                _draft._choice = _oldChoice;
+                _draft._choiceHash = _oldHash;
+            }
         }
     }
 }

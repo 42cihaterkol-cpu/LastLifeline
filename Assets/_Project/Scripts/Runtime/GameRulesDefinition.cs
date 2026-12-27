@@ -42,6 +42,9 @@ namespace Game.Runtime
         [SerializeField] private TankerPricing tankerPricing = TankerPricing.Default;
         [SerializeField] private TankerTuning tanker = TankerTuning.Default;
 
+        [Tooltip("Yakıt borusunun kokpite uzanma ve geri toplanma süresi (sn). Dolum Refuel Seconds kadar sürer ve yalnız boru bağlıyken olur.")]
+        [SerializeField, Min(0f)] private float hoseSeconds = 0.8f;
+
         [Header("Acil Yardım Gemisi (kokpit canı bitince)")]
         [Tooltip("Ücret, kalkılan istasyondaki onarım ücretinin Price Factor katıdır.")]
         [SerializeField] private HullRescueTuning hullRescue = HullRescueTuning.Default;
@@ -124,6 +127,7 @@ namespace Game.Runtime
         public float StormRouteCostFactor => stormRouteCostFactor;
         public float VipRewardFactor => vipRewardFactor;
         public TankerTuning Tanker => tanker;
+        public float HoseSeconds => hoseSeconds;
         public HullRescueTuning HullRescue => hullRescue;
         public WagonTuning Wagons => wagons;
         public float RepairSeconds => repairSeconds;

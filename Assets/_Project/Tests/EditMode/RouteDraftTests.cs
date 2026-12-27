@@ -178,6 +178,99 @@ namespace Game.Tests.EditMode
             AssertRoute(1);
         }
 
+        // ------------------------------------------------------------------ Kilitli rotanın türünü değiştirme
+
+        [Test]
+        public void OtherKind_WithoutANewSelection_RebuildsTheSameStops_InOneUndoStep()
+        {
+            Select(3, 5);
+            _draft.Plan(RouteEdgeKind.Safe);
+            Assert.That(_draft.Plan(RouteEdgeKind.Shortcut), Is.EqualTo(RouteDraftResult.Done));
+            AssertRoute(1, 3, 5);
+            Assert.That(_history.UndoCount, Is.EqualTo(2));
+
+            _draft.Undo();
+            AssertRoute(1, 2, 3, 4, 5);
+            _draft.Plan(RouteEdgeKind.Shortcut);
+            AssertRoute(1, 3, 5);
+            _draft.Plan(RouteEdgeKind.Safe);
+            AssertRoute(1, 2, 3, 4, 5);
+            _draft.Undo();
+            _draft.Undo();
+            _draft.Undo();
+            AssertRoute(1);
+            Assert.That(_draft.Plan(RouteEdgeKind.Safe), Is.EqualTo(RouteDraftResult.NothingSelected), "Geri alınan seçim unutulmalı.");
+        }
+
+        [Test]
+        public void SameKind_PressedAgain_AddsNoUndoStep()
+        {
+            Select(3);
+            _draft.Plan(RouteEdgeKind.Safe);
+            Assert.That(_draft.Plan(RouteEdgeKind.Safe), Is.EqualTo(RouteDraftResult.Done));
+            AssertRoute(1, 2, 3);
+            Assert.That(_history.UndoCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void OtherKind_RebuildsTheWholeRoute_AfterItWasExtended()
+        {
+            Select(3);
+            _draft.Plan(RouteEdgeKind.Safe);
+            Select(5);
+            _draft.Plan(RouteEdgeKind.Shortcut);
+            AssertRoute(1, 2, 3, 5);
+            _draft.Plan(RouteEdgeKind.Shortcut);
+            AssertRoute(1, 3, 5);
+            _draft.Undo();
+            AssertRoute(1, 2, 3, 5);
+            _draft.Undo();
+            AssertRoute(1, 2, 3);
+            _draft.Plan(RouteEdgeKind.Shortcut);
+            AssertRoute(1, 3);
+        }
+
+        [Test]
+        public void AfterASuggestion_TheOwnSelectionComesBack_AndNewStopsExtendTheSuggestion()
+        {
+            Select(3);
+            _draft.Plan(RouteEdgeKind.Shortcut);
+            Assert.That(_plan.Map.TryFindEdge(1, 6, RouteEdgeKind.Safe, out RouteEdge suggested), Is.True);
+            _history.Do(new ReplaceRouteCommand(_plan, new[] { suggested.EdgeId }, 1)); // önerinin yaptığı
+            AssertRoute(1, 6);
+            _draft.Plan(RouteEdgeKind.Safe);
+            AssertRoute(1, 2, 3);
+
+            _draft.Undo();
+            AssertRoute(1, 6);
+            Select(4);
+            _draft.Plan(RouteEdgeKind.Shortcut);
+            AssertRoute(1, 6, 4);
+            _draft.Plan(RouteEdgeKind.Safe);
+            AssertRoute(1, 6, 5, 4);
+        }
+
+        [Test]
+        public void OtherKind_FollowsTheChangedLastStop_ButNotAClearedOrFinishedRoute()
+        {
+            Select(3);
+            _draft.Plan(RouteEdgeKind.Shortcut);
+            Select(5);
+            _draft.ChangeLastStop();
+            _draft.Plan(RouteEdgeKind.Safe);
+            AssertRoute(1, 6, 5);
+
+            _draft.Clear();
+            Assert.That(_draft.Plan(RouteEdgeKind.Safe), Is.EqualTo(RouteDraftResult.NothingSelected));
+            _draft.Undo();
+            _draft.Plan(RouteEdgeKind.Shortcut);
+            AssertRoute(1, 5);
+
+            _draft.ForgetChoice(); // kalkış
+            Assert.That(_draft.Plan(RouteEdgeKind.Safe), Is.EqualTo(RouteDraftResult.NothingSelected));
+            AssertRoute(1, 5);
+        }
+
         // ------------------------------------------------------------------ Son durağı değiştirme
 
         [Test]

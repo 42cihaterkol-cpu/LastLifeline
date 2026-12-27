@@ -37,6 +37,8 @@ namespace Game.Runtime
         private FuelTankerView _tankerView;
         private FuelTankerView _repairView;
         private RepairArm _arm;
+        private FuelHose _hose;
+        private float _tankerLead;
         private float _repairShipLead;
         private readonly string _packDoneText;
         private readonly string _helpDoneText;
@@ -51,7 +53,7 @@ namespace Game.Runtime
             GameRulesDefinition rules, MenuWindow window, CreditWallet wallet, ShipController ship, ShipChainController train,
             CorridorDefenseController defense)
         {
-            _fuel = new FuelRescue(rules.TankerPricing, rules.Tanker, rules.BrokeHelpFuel);
+            _fuel = new FuelRescue(rules.TankerPricing, rules.Tanker, rules.BrokeHelpFuel, rules.HoseSeconds);
             _hull = new HullRescue(rules.HullRescue, helpsWhenBroke: rules.BrokeHelpFuel > 0f);
             _wallet = wallet;
             _ship = ship;
@@ -73,6 +75,9 @@ namespace Game.Runtime
 
         public bool IsOfferOpen => _fuel.Phase == FuelRescuePhase.Offer || _hull.Phase == RescuePhase.Offer;
 
+        /// <summary>Yakıt borusu kokpite bağlı mı; depo yalnızca o zaman dolar.</summary>
+        public bool IsHoseConnected => _fuel.IsHoseConnected;
+
         /// <summary>Tamir sesi için: kol kokpitte çalışıyor.</summary>
         public bool IsRepairing => _hull.Phase == RescuePhase.Working;
 
@@ -83,7 +88,7 @@ namespace Game.Runtime
                 : 0f;
 
         /// <summary>Uçuş ekranındaki durum yazısı; gemi yoksa <c>null</c>.</summary>
-        public string PhaseText => _hull.IsActive ? HullText(_hull.Phase) : FuelText(_fuel.Phase);
+        public string PhaseText => _hull.IsActive ? HullText(_hull.Phase) : _fuel.Phase == FuelRescuePhase.Refueling && !_fuel.IsHoseConnected ? "YAKIT BORUSU" : FuelText(_fuel.Phase);
 
         /// <summary>Tanker işini bitirince gösterilen hazır yazı.</summary>
         public string FuelDoneText { get; private set; } = string.Empty;
@@ -98,6 +103,11 @@ namespace Game.Runtime
             ModuleDefinition cargo = station != null ? station.FindPurchasable(ModuleKind.Freight) : null;
             _tankerView = BuildView("FuelTanker", tank);
             _repairView = BuildView("RepairShip", cargo);
+
+            // Yakıt vagonu da kokpitin hizasında durur, boru oradan uzanır
+            _tankerLead = tank != null ? tank.Spacing : 0f;
+            _hose = new FuelHose(
+                _tankerView.transform, new Vector3(0f, _tankerView.WagonTop, -_tankerLead), FuelTankerView.LaneOffset);
 
             // Yük vagonu kokpitin hizasında durur, kol oradan uzanır
             _repairShipLead = cargo != null ? cargo.Spacing : 0f;
@@ -187,7 +197,8 @@ namespace Game.Runtime
                 FuelDoneText = option == TankerOption.EmergencyPack ? _packDoneText
                     : option == TankerOption.BrokeHelp ? _helpDoneText
                     : "Depo doldu, sefer devam ediyor.";
-                _tankerView.Show(place.position, place.rotation, _fuel.TankerOffset);
+                _hose.SetExtension(0f, connected: false);
+                _tankerView.Show(place.position + (place.forward * _tankerLead), place.rotation, _fuel.TankerOffset);
             }
 
             return true;
@@ -255,6 +266,7 @@ namespace Game.Runtime
             }
 
             _tankerView.SetOffset(_fuel.TankerOffset);
+            _hose.SetExtension(_fuel.HoseExtension, _fuel.IsHoseConnected);
             return wasHeld && !_fuel.HoldsShip ? RescueEvent.FuelDone : RescueEvent.None;
         }
 

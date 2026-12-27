@@ -21,7 +21,8 @@ namespace Game.Runtime
     /// </summary>
     public sealed class RouteMapTexts
     {
-        private const string SuggestLabel = "Önerilen Rota";
+        private const string SuggestLabel = "ÖNERİLEN ROTA";
+        private const string NextSuggestLabel = "SONRAKİ ÖNERİ";
 
         private readonly StarMap _map;
         private readonly RoutePlan _plan;
@@ -84,7 +85,7 @@ namespace Game.Runtime
         /// <summary>Seçilen istasyonlar, gösterilen öneri veya fırtına notu; yoksa boş.</summary>
         public string SelectionText { get; private set; } = string.Empty;
 
-        /// <summary>Onaylanan güzergâh; <see cref="ShowConfirmation"/> kurar.</summary>
+        /// <summary>Kilitli güzergâhın durakları, altında varsa öneri veya fırtına notu; <see cref="ShowConfirmation"/> kurar.</summary>
         public string ConfirmText { get; private set; } = string.Empty;
 
         /// <summary>Öneri düğmesinin yazısı.</summary>
@@ -112,17 +113,17 @@ namespace Game.Runtime
                     + "Hasar hesaba katılmaz."
                 : $"Boş sefer önerisi {_advisor.Rank + 1}/{_advisor.Count}: yakıt ~{suggestion.FuelCost:F0} kr, "
                     + $"yaklaşık {suggestion.Seconds:F0} sn.";
-            SuggestButtonText = _advisor.Count > 1 ? "Sonraki Öneri" : SuggestLabel;
+            SuggestButtonText = _advisor.Count > 1 ? NextSuggestLabel : SuggestLabel;
         }
 
         /// <summary>Öneri düğmesini ilk haline döndürür. O(1), 0 GC.</summary>
         public void ForgetSuggestion() => SuggestButtonText = SuggestLabel;
 
-        /// <summary>Onaylanan güzergâhın yazısını kurar. O(n).</summary>
+        /// <summary>Kilitli güzergâhın yazısını kurar; <see cref="Refresh"/> sonrasında çağrılır. O(n).</summary>
         public void ShowConfirmation()
         {
             _builder.Clear();
-            _builder.Append("Güzergâh onaylandı: ");
+            _builder.Append("Güzergâh kilitli: ");
             for (int i = 0; i < _plan.StopCount; i++)
             {
                 if (i > 0)
@@ -131,6 +132,11 @@ namespace Game.Runtime
                 }
 
                 _builder.Append(NameOf(_plan.GetStopAt(i)));
+            }
+
+            if (SelectionText.Length > 0)
+            {
+                _builder.Append('\n').Append(SelectionText);
             }
 
             ConfirmText = _builder.ToString();

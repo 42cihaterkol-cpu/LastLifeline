@@ -15,7 +15,6 @@ namespace Game.Runtime
         PlanSafe,
         Undo,
         ChangeLast,
-        Confirm,
         Clear,
         Suggest,
     }
@@ -25,7 +24,7 @@ namespace Game.Runtime
     {
         public int Credits;
 
-        /// <summary>Şu anki güzergâh onaylı mı.</summary>
+        /// <summary>Güzergâh kilitli mi (rota seçildi ve depoya sığıyor).</summary>
         public bool IsConfirmed;
 
         /// <summary><see cref="Notice"/> kısa süreli bir uyarı mı.</summary>
@@ -43,10 +42,10 @@ namespace Game.Runtime
     /// </summary>
     public readonly struct RouteMapLayout
     {
-        /// <summary>Soldaki büyük düğme sayısı; sonuncusu GÜZERGÂHI ONAYLA'dır.</summary>
+        /// <summary>Soldaki büyük düğme sayısı; sonuncusu ana düğme ÖNERİLEN ROTA'dır.</summary>
         public const int LeftCount = 5;
         public const int RightCount = 3;
-        public const int SmallCount = 2;
+        public const int SmallCount = 1;
         public const float InfoHeight = 170f;
 
         private const float Margin = 12f;
@@ -113,7 +112,7 @@ namespace Game.Runtime
             return new Rect(Width - _left - (row * _stagger) - _plateWidth, top + (row * RowStep), _plateWidth, PlateHeight);
         }
 
-        /// <summary>GÜZERGÂHI ONAYLA'nın altındaki küçük düğme.</summary>
+        /// <summary>ÖNERİLEN ROTA'nın altındaki küçük düğme.</summary>
         public Rect Small(int row)
         {
             Rect last = Left(LeftCount - 1);
@@ -130,6 +129,7 @@ namespace Game.Runtime
     {
         private static readonly string[] InfoTitles = { "İstasyon", "Mesafe", "Risk", "Süre" };
         private const float StripWidth = 9f;
+        private const int LeftSuggest = RouteMapLayout.LeftCount - 1;
 
         // Harita modelindeki düğmelerin ekrandaki renkleri
         public static readonly Color Plate = new Color(0.145f, 0.277f, 0.349f, 1f);
@@ -269,7 +269,7 @@ namespace Game.Runtime
             }
 
             DrawInfoPanel(layout.Info, in state);
-            RouteMapAction pressed = DrawButtons(in layout, state.IsConfirmed);
+            RouteMapAction pressed = DrawButtons(in layout);
 
             GUI.matrix = oldMatrix;
             return pressed != RouteMapAction.None ? pressed : action;
@@ -388,8 +388,8 @@ namespace Game.Runtime
             return _trackPanel.Draw(index + 1, _tracks, credits, _view.StationCenterPoint(index), button);
         }
 
-        /// <summary>Soldaki harita düğmeleri ve altlarındaki iki küçük düğme. O(1).</summary>
-        private RouteMapAction DrawButtons(in RouteMapLayout layout, bool confirmed)
+        /// <summary>Soldaki harita düğmeleri ve altlarındaki küçük düğme. O(1).</summary>
+        private RouteMapAction DrawButtons(in RouteMapLayout layout)
         {
             _plateStyle.fontSize = layout.PlateFontSize;
             RouteMapAction action = RouteMapAction.None;
@@ -413,19 +413,12 @@ namespace Game.Runtime
                 action = RouteMapAction.ChangeLast;
             }
 
-            bool canConfirm = !confirmed && !_texts.IsRouteTooLong && _plan.EdgeCount > 0;
-            if (PlateButton(layout.Left(4), confirmed ? "ONAYLANDI" : "GÜZERGÂHI ONAYLA", PlateEdge, false, Plate,
-                canConfirm, !canConfirm && !confirmed, _plateStyle))
-            {
-                action = RouteMapAction.Confirm;
-            }
-
-            if (Button(layout.Small(0), _texts.SuggestButtonText, true, Turquoise, ButtonStyle))
+            if (PlateButton(layout.Left(LeftSuggest), _texts.SuggestButtonText, OffWhite, false, Turquoise, true, false, _plateStyle))
             {
                 action = RouteMapAction.Suggest;
             }
 
-            if (Button(layout.Small(1), "Rotayı Temizle", _draft.CanClear, Slate, ButtonStyle))
+            if (Button(layout.Small(0), "Rotayı Temizle", _draft.CanClear, Slate, ButtonStyle))
             {
                 action = RouteMapAction.Clear;
             }
@@ -490,7 +483,9 @@ namespace Game.Runtime
             Text(new Rect(x + 200f, panel.y + 13f, w - 200f, 24f), _draft.Count > 0
                 ? "Yeşil değer: güvenli rota. Kırmızı değer: kestirme rota."
                 : _plan.EdgeCount > 0
-                    ? "Planlı rotanın toplamı."
+                    ? state.IsConfirmed
+                        ? "Güzergâh kilitli. M ile haritayı kapat, D / W ile yola çık."
+                        : "Planlı rotanın toplamı."
                     : "İstasyonlara sırayla tıkla, sonra Güvenli ya da Kestirme Rota'ya bas.", _infoStyle, Muted);
 
             float y = panel.y + 42f;
@@ -512,7 +507,7 @@ namespace Game.Runtime
         }
 
         /// <summary>
-        /// Bilgi kutusundaki tek mesaj: önce uyarı, sonra onay, seçim veya öneri, istasyon haberi ve tamir sonucu. O(1), 0 GC.
+        /// Bilgi kutusundaki tek mesaj: önce uyarı, sonra kilitli güzergâh (öneriyse kârıyla), seçim, istasyon haberi ve tamir sonucu. O(1), 0 GC.
         /// </summary>
         public static string PickMessage(in RouteMapState state, string confirmText, string selectionText, out Color tone)
         {
