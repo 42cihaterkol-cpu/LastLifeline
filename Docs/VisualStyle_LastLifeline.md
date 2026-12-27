@@ -7,12 +7,13 @@ Bu doküman; **Last Lifeline** için Unity 6 LTS (URP `17.6.0`) ve Blender 5.1 (
 ---
 
 ## 1. Sanat Yönü: Stilize NASA-Punk / Ağır Endüstriyel
-- **Görsel Dil:** Temiz pahlı (chamfered/beveled) endüstriyel bloklar, mat kırık beyaz ana zırh panelleri, sıcak açık gri ikincil plakalar, koyu arduvaz-çelik alt şasi ve mekanik uç kenetlenme çeneleri. Gürültülü mikro greeble yerine uzaktan tek bakışta okunan güçlü silüetler hedeflenir.
+- **Görsel Dil ("Kabuk"):** Bütün modüller tek bir uzay gemisinin parçasıdır. Hepsi aynı keskin kenarlı gövde kesitini paylaşır; hatlar burundan motora kesintisiz akar. Ek yerlerinde körük yoktur, kenetlenme bağlantısı vardır. Küçük süs yerine uzaktan tek bakışta okunan güçlü silüetler hedeflenir.
+- **Ana palet:** gri-beyaz gövde, lacivert ayrıntı, turkuaz ışık. Normal modüllerde sarı ve turuncu kullanılmaz.
 - **Okunabilirlik Önceliği:** Kamera 45° izometrik açıdan baktığı için vagon türleri üstten/çaprazdan hem **silüet** hem **renk vurgusu** ile ayrışmalıdır. Trenin zeminden kopması için vagonlarda ve istasyonlarda arkadan gelen mavi **kenar ışığı** kullanılır (`LastLifelineStation.shader`).
 
 ### Kesin Renk Kuralı: Geniş Parlak Sarı Panel Yasağı
 - **Parlak sarı / kehribar (`#F7C61A`) yalnızca `<= %30` "Sarı Arızalı" (`Malfunctioning`) durumuna ayrılmıştır** (yanıp sönen emisyonlu `Mat_State_Malfunctioning.mat`).
-- Ana gövde, vagon veya istasyon panellerinde geniş parlak sarı/kehribar şerit kullanımı **YASAKTIR**. İstasyon ve kargo aksanları **muted endüstriyel turuncu (`#C96A2B`)**, **tıbbi/buz camgöbeği (`#24B8C9`)** veya **koyu arduvaz (`#2B323C`)** tonlarına çekilir.
+- Ana gövde, modül veya istasyon panellerinde geniş parlak sarı/kehribar şerit kullanımı **YASAKTIR**. İstasyon aksanları **muted endüstriyel turuncu (`#C96A2B`)**, **tıbbi/buz camgöbeği (`#24B8C9`)** veya **koyu arduvaz (`#2B323C`)** tonlarına çekilir; gemi modüllerinde turuncu yoktur.
 
 ---
 
@@ -23,8 +24,8 @@ Bu doküman; **Last Lifeline** için Unity 6 LTS (URP `17.6.0`) ve Blender 5.1 (
 | **Dünya Koridor İlerleme Yönü** | `+X` (`corridorHeadingDegrees = 90°`) | Mekiğin yatay koridor ekseni. |
 | **Prefab Lokal İleri Ekseni** | **`+Z`** (`Y = +90°` dönüşü uygulanır) | `ShipController`, `ModuleView` ve `Projectile_Base` (`LookRotation`) lokal `+Z` ileri varsayar. Blender export'unda burun Unity `+Z`'ye bakmalıdır. |
 | **Vagon Aralığı (`spacing`)** | `2.5m` | Tüm `ModuleDefinition` varlıklarında sabit merkez-merkez mesafe. |
-| **Vagon Boyu (`Z` Uzunluğu)** | **`1.8m – 2.1m`** | `2.5m` aralık içinde `0.4–0.7m` kuplaj çenesi payı bırakır; iç içe geçmeyi önler. |
-| **Vagon Genişliği (`X`) / Yüksekliği (`Y`)** | `W: 1.0m – 1.3m`, `H: 0.8m – 1.2m` | İzometrik 45° kadrajda kalın ve okunabilir tren profili. |
+| **Modül Boyu (`Z` Uzunluğu)** | **`2.4m`**, kokpit burnuyla `2.5m` | `2.5m` aralıkta `0.1m` boşluk kalır; onu kenetlenme bağlantısı kapatır. Modüller birbirine göre `10°` dönene kadar iç içe girmez. |
+| **Modül Genişliği (`X`) / Yüksekliği (`Y`)** | Gövde `W: 1.25m`, `H: 0.8m – 1.0m` | Kanatlar gövdeden taşar: kokpit `1.9m`, itici `2.1m`. Kanatlar yalnız görüntüdür, çarpışmayı etkilemez. |
 | **Kök Pivot** | `(0, 0, 0)` (merkez hizalı) | `Module_Base` ve yeni prefab'larda kök ofseti sıfır tutulur. |
 
 ---
@@ -32,13 +33,17 @@ Bu doküman; **Last Lifeline** için Unity 6 LTS (URP `17.6.0`) ve Blender 5.1 (
 ## 3. Kesinleşen 7 Vagon Silüeti ve 6 İstasyon
 
 ### 7 Vagon Tipi (`ModuleKind`)
-1. **`Hull` (Kokpit / Head):** Eğimli zırhlı lokomotif burnu, koyu camlı üst köprü, mat kırık beyaz ana gövde, yan manevra nozülleri (`L ≈ 2.1m`).
-2. **`BioCargo` (Biyo-Kargo):** Kırık beyaz çerçeve içinde tıbbi/buz camgöbeği (`#24B8C9`) aydınlatmalı silindirik/kapsül biyo-tanklar.
-3. **`Passenger` (Yolcu):** Uzun yan pencere şeridi boyunca **buz beyazı** ışık (`Wagon_Passenger_WarmWindow.mat`; adındaki "Warm" eskiden kalmadır, sarıyla karışmasın diye renk değişti) ve yuvarlatılmış üst kabin.
-4. **`Freight` (Ağır Yük):** Koyu şasi üzerine oturan kilitli ağır sanayi konteynerleri, **muted endüstriyel turuncu (`#C96A2B`)** şeritler ve yedek parça sandıkları.
-5. **`Turret` (Taret):** Alçak koyu arduvaz-çelik kaide, üstte yüksek kontrastlı döner çift namlu tareti ve muted turuncu hedefleme aksanı.
-6. **`FuelCryo` (Yakıt / Kriyo):** Soğutma kanatçıklı yatay kriyo basınç tankları, buz camgöbeği boru hatları ve koyu çelik kelepçeler.
-7. **`Thruster` (İtki / Motor):** Arkaya doğru açılan çift ağır itici çanı, çelik ısı kalkanı ve parlak buz-mavi egzoz çekirdeği (`#5CE1FF`).
+1. **`Hull` (Kokpit):** Sivri burun, koyu ön cam, geriye süpürük iki kuyruk ve iki kısa kanat; sırtta yakıt ağzı.
+2. **`BioCargo` (Biyo-Kargo):** Gövdeye oturan, beyaz kafesli üç turkuaz kubbe.
+3. **`Passenger` (Yolcu):** Kapalı gövde, uzun **buz beyazı** pencere sırası (`Wagon_Passenger_WarmWindow.mat`; adındaki "Warm" eskiden kalmadır).
+4. **`Freight` (Ağır Yük):** Kargo ambarı: gövde kesitini tamamlayan üç büyük gri-beyaz sandık, aralarında koyu kelepçe kaburgaları ve turkuaz kilitler. **Turuncu değildir.**
+5. **`Turret` (Taret):** Alçaltılmış sırt, turkuaz halkalı döner kule, çift namlu, arkada iki lacivert cephane kutusu.
+6. **`FuelCryo` (Yakıt / Kriyo):** Gövdeye yarı gömülü iki uzun tank, lacivert kuşaklar, turkuaz seviye camları.
+7. **`Thruster` (İtki / Motor):** Omuzlardan çıkan iki büyük motor çanı ve iki yanda delta kanat.
+
+**Kapalı enkaz (`Wagon_Closed`):** Aynı gövde, ama gri; beyaz mühür kuşakları, kapalı kepenkler ve sırtta X kilit. Hiçbir ışığı yanmaz.
+
+**Kenetlenme bağlantısı (`Docking_Link`):** Gövdeyle aynı kesit ve renk, ortasında ince lacivert çizgi. Kodda `WagonBellows` çizer (adı körükten kalmadır); kopan yerde görünmez.
 
 ### 6 İstasyon
 Her istasyonun kendi modeli (`Resources/Stations`) ve kendi malzeme klasörü vardır; hangisinin hangi istasyona ait olduğu `StationBackdrop.cs` içindedir. Renk, ışık ve malzeme kuralları: [gorsel-stil.md](gorsel-stil.md).
@@ -54,13 +59,15 @@ Vagonlar bu tonların `Materials/Wagons/Wagon_*` sürümlerini kullanır (`LastL
 
 | Materyal | Kullanım | Temel Ton |
 | :--- | :--- | :--- |
+| `Wagons/Wagon_Module_Navy.mat` | Modüllerde alt gövde, kuşak, kuyruk | `#1F305C` (lacivert) |
+| `Wagons/Wagon_Module_Glass.mat` | Kokpit camı, pencere çerçevesi | `#081221` (koyu cam) |
 | `Mat_Hull_OffWhite.mat` | Ana gövde zırhı | `#E4E6E8` (mat kırık beyaz) |
 | `Mat_Panel_WarmGrey.mat` | İkincil paneller & istasyon gövdesi | `#AEB2B6` (sıcak açık gri) |
 | `Mat_Chassis_DarkSlate.mat` | Alt şasi & `%20` uç kenetlenme çeneleri | `#2B323C` (koyu arduvaz/çelik) |
 | `Mat_BioCryo_Cyan.mat` | `BioCargo` & `FuelCryo` tank vurgusu | `#24B8C9` (tıbbi/buz camgöbeği) |
-| `Mat_Freight_MutedOrange.mat` | `Freight` konteynerleri & istasyon şeridi | `#C96A2B` (muted endüstriyel turuncu) |
+| `Mat_Freight_MutedOrange.mat` | İstasyon şeridi (yük modülünde artık kullanılmaz) | `#C96A2B` (muted endüstriyel turuncu) |
 | `Mat_Passenger_WarmWindow.mat` | Eski sıcak pencere tonu; yolcu vagonu artık `Wagons/Wagon_Passenger_WarmWindow.mat` (buz beyazı) kullanır | `#F2C98A` |
-| `Mat_Turret_DarkAccent.mat` | `Turret` gövde/namlu | `#353D48` (yüksek kontrast koyu çelik) |
+| `Mat_Turret_DarkAccent.mat` | Eski taret gövdesi; yeni modüllerde kullanılmaz | `#353D48` (yüksek kontrast koyu çelik) |
 | `Mat_Thruster_Exhaust.mat` | `Thruster` egzoz çekirdeği | `#5CE1FF` (parlak buz-mavi emisyon) |
 | `Mat_State_Malfunctioning.mat` | **Yalnızca `<= %30` Sarı Arıza** | `#F7C61A` (yanıp sönen emisyon) |
 | `Mat_State_Detached.mat` | Kopuk / sürüklenen vagon | `#C95632` (bakır-turuncu uyarı) |
@@ -95,7 +102,7 @@ Büyük rota haritasının renkleri ayrıdır: güvenli hat yeşil, kestirme kes
 
 ## 6. Modeller nerede
 
-- Vagon modelleri: `Assets/_Project/Models/Wagon_*.fbx`
+- Modül modelleri: `Assets/_Project/Models/Wagon_*.fbx`; kapalı enkaz ve kenetlenme bağlantısı: `Assets/_Project/Resources/Wagons/`. Hepsini ve HUD ikonlarını `Tools/Blender/build_shell_modules.py` üretir.
 - İstasyon, asteroit, korsan, kapalı enkaz ve rota haritası modelleri: `Assets/_Project/Resources/`
 - Blender kaynakları ve üretim scriptleri: `Tools/Blender/`
 - Vagon modellerini prefab'lara bağlayan editör aracı: `Assets/_Project/Editor/WagonModelSetup.cs`

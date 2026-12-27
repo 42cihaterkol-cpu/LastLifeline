@@ -6,7 +6,8 @@ Bu klasör (`Tools/Blender/`, Unity `Assets/` klasörü dışındadır) **Last L
 
 | Script | Üretilen Koleksiyonlar / Varlıklar | Hedef FBX Klasörü |
 | :--- | :--- | :--- |
-| `build_wagon_base_and_modules.py` | 7 vagon koleksiyonu (`01_Hull` – `07_Thruster`), ortak pahlı alt şasi, açık `%20` mekanik kenetlenme çeneleri (`Coupler_Front`, `Coupler_Rear`) ve ayrı yaw pivotlu `Turret_Head` | `Assets/_Project/Models/Wagons/` |
+| `build_shell_modules.py` | **Oyundaki güncel modüller:** kokpit, 6 modül, kapalı enkaz, kenetlenme bağlantısı ve HUD ikonları | `Assets/_Project/Models/`, `Resources/Wagons/`, `Resources/Hud/` |
+| `build_wagon_base_and_modules.py` (eski vagonlar) | 7 vagon koleksiyonu (`01_Hull` – `07_Thruster`), ortak pahlı alt şasi, açık `%20` mekanik kenetlenme çeneleri (`Coupler_Front`, `Coupler_Rear`) ve ayrı yaw pivotlu `Turret_Head` | `Assets/_Project/Models/Wagons/` |
 | `build_stations_blockout.py` | `01_Station_BioHub` (`Docking_SideRail` 34m yan iskele + 3 kollu merkez) ve `02_Station_DryDock` (36m arkası açık/klip-güvenli U-kanal + `GuideLight_*` + `Antenna_Outer_*`) | `Assets/_Project/Models/Stations/` |
 | `build_asteroids_and_raider.py` | `01_Asteroids` (`Asteroid_Var01` – `Asteroid_Var06`, deterministik seed) ve `02_Raider` (`Raider_Blockout`) | `Assets/_Project/Models/Threats/` |
 
@@ -23,7 +24,7 @@ Tüm scriptler ortak FBX dönüşümü kullanır:
 
 | Varlık Grubu | Blender Modelleme Yönü | Unity Sonuç Yönü | Ölçüler & Kök Pivot |
 | :--- | :--- | :--- | :--- |
-| **Vagonlar, Kokpit, Korsan** | İleri (Burun) = **`+Y`**, Yukarı = `+Z`, Sağ = `+X` | Lokal İleri (Mavi Ok) = **`+Z`**, Yukarı = `+Y`, Sağ = `+X` | Kök `(0, 0, 0)`; Vagon boyu **`1.85m – 2.08m`** (`spacing = 2.5m`), W: `1.14–1.28m`, H: `0.96–1.06m` |
+| **Vagonlar, Kokpit, Korsan** | İleri (Burun) = **`+Y`**, Yukarı = `+Z`, Sağ = `+X` | Lokal İleri (Mavi Ok) = **`+Z`**, Yukarı = `+Y`, Sağ = `+X` | Kök `(0, 0, 0)`; Modül boyu **`2.4m`** (kokpit `2.5m`, `spacing = 2.5m`), gövde W: `1.25m` (kanatlar `1.9–2.1m`), H: `0.8–1.0m`. `build_shell_modules.py` içinde burun `-Y`'dir; ekseni script çevirir |
 | **İstasyonlar (`BioHub`, `DryDock`)** | Yanaşma koridoru doğrudan **`+X`**, Yukarı = `+Z` | Dünya koridoru doğrudan **`+X`** (`Rotation = 0, 0, 0` — ek `90°` dönüş gerekmez) | Kök `(0, 0, 0)`; 12 vagon (`~30m`) için `34m` yan ray / `36m` arkası açık U-kanal |
 | **Asteroidler (`Var01–06`)** | Kütle merkezi `(0, 0, 0)` | Kütle merkezi `(0, 0, 0)` | Yatay yarıçap `~0.70m` (`1.4m` çap), dikey yarıçap `~0.60m` (`1.2m` yükseklik) |
 
@@ -65,5 +66,5 @@ blender --background --python Tools/Blender/build_asteroids_and_raider.py
 5. **Unity Import Doğrulaması:**
    - **Lokal Mavi Ok (`+Z`) Kontrolü:** FBX'i sahneye bırakıp Gizmo'yu **Local** moda alın; **lokal mavi ok (`+Z`)** gemi, vagon ve korsan modellerinde doğrudan **burun yönünü** göstermelidir. Kök Transform `Rotation = (0, 0, 0)` ve `Scale = (1, 1, 1)` olmalıdır.
    - **İstasyon Ekseni:** `SM_Station_BioHub` ve `SM_Station_DryDock` `Rotation = (0, 0, 0)` iken yanaşma hattı doğrudan dünya **`+X`** eksenine paralel olmalıdır.
-   - **`spacing = 2.5m` Boşluk Kontrolü:** İki vagonu `2.5m` aralıkla yerleştirin; açık `Coupler_Front` / `Coupler_Rear` çeneleri arasında iç içe geçme olmadan `0.4–0.65m` temiz mekanik boşluk görünmelidir.
+   - **`spacing = 2.5m` Boşluk Kontrolü:** İki vagonu `2.5m` aralıkla yerleştirin; iç içe geçme olmadan `0.1m` boşluk kalmalıdır; oyunda onu `Docking_Link` kapatır.
    - **Materyal Remapping (SRP Batcher):** Unity FBX Inspector → **Materials** sekmesinde `Location: Use External Materials` veya **Remapped Materials** üzerinden tüm `Mat_*` slotlarını doğrudan `Assets/_Project/Materials/Mat_*.mat` paylaşımlı URP materyallerine eşleyin (gömülü kopya materyal bırakmayın).

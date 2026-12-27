@@ -48,26 +48,6 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
-    - target: {fileID: -2040953274854277169, guid: 55eaa84d568ae1049889a6d5d8179e29, type: 3}
-      propertyPath: 'm_Materials.Array.data[0]'
-      value: 
-      objectReference: {fileID: 2100000, guid: c1dec22ceeff5b0a99694de09f92cb45, type: 2}
-    - target: {fileID: -2040953274854277169, guid: 55eaa84d568ae1049889a6d5d8179e29, type: 3}
-      propertyPath: 'm_Materials.Array.data[1]'
-      value: 
-      objectReference: {fileID: 2100000, guid: 0f11258ceec8579d99643d5a95b72431, type: 2}
-    - target: {fileID: -2040953274854277169, guid: 55eaa84d568ae1049889a6d5d8179e29, type: 3}
-      propertyPath: 'm_Materials.Array.data[2]'
-      value: 
-      objectReference: {fileID: 2100000, guid: 7eb24995804d57738c56258527f1af38, type: 2}
-    - target: {fileID: -2040953274854277169, guid: 55eaa84d568ae1049889a6d5d8179e29, type: 3}
-      propertyPath: 'm_Materials.Array.data[3]'
-      value: 
-      objectReference: {fileID: 2100000, guid: 331e2fd83eeb57a6b04dda10fa5995a3, type: 2}
-    - target: {fileID: -2040953274854277169, guid: 55eaa84d568ae1049889a6d5d8179e29, type: 3}
-      propertyPath: 'm_Materials.Array.data[4]'
-      value: 
-      objectReference: {fileID: 2100000, guid: c629ca76fbde5ed0b084f9cfb5405c1a, type: 2}
     - target: {fileID: 919132149155446097, guid: 55eaa84d568ae1049889a6d5d8179e29, type: 3}
       propertyPath: m_Name
       value: Model

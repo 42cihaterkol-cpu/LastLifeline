@@ -3,16 +3,16 @@ using System;
 namespace Game.Simulation
 {
     /// <summary>
-    /// Arka arkaya iki vagonun arasındaki boşluk: körüklü geçiş buraya oturur. Vagonların yerini değiştirmez, yalnızca ölçer.
+    /// Arka arkaya iki modülün arası: kenetlenme bağlantısı buraya oturur. Vagonların yerini değiştirmez, yalnızca ölçer.
     /// Katman: <c>Game.Simulation</c> (saf C#). O(1), 0 GC.
     /// </summary>
     public readonly struct WagonGap
     {
-        /// <summary>Vagon merkezinden körüğün takıldığı uca uzaklık (m).</summary>
-        public const float BodyHalfLength = 0.86f;
+        /// <summary>Modül merkezinden bağlantının ucuna uzaklık (m); modelin ucu 1,2'dedir, bağlantı 7 cm içeri girer.</summary>
+        public const float BodyHalfLength = 1.13f;
 
-        /// <summary>Bundan uzun boşluk kopmuş sayılır, körük çizilmez (m).</summary>
-        public const float MaxLength = 1.6f;
+        /// <summary>Bundan uzun boşluk kopmuş sayılır, bağlantı çizilmez (m). Merkezler arası 3,32 m'ye denk gelir.</summary>
+        public const float MaxLength = 1.06f;
 
         private const float MinLength = 0.05f;
 
@@ -22,7 +22,7 @@ namespace Game.Simulation
         public readonly float HeadingRadians;
         public readonly float Length;
 
-        /// <summary>Boşluk körükle kapatılabilir mi.</summary>
+        /// <summary>Boşluk bağlantıyla kapatılabilir mi.</summary>
         public readonly bool IsBridged;
 
         /// <param name="front">Öndeki vagon.</param>

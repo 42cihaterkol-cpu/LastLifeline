@@ -6,7 +6,7 @@ using Is = NUnit.Framework.Is;
 
 namespace Game.Tests.EditMode
 {
-    /// <summary>Katman: <c>Game.Tests.EditMode</c>. Körüklü geçişin iki vagonun arasına oturması.</summary>
+    /// <summary>Katman: <c>Game.Tests.EditMode</c>. Kenetlenme bağlantısının iki modülün arasına oturması.</summary>
     public sealed class WagonGapTests
     {
         private static ShipModuleState Wagon(float x, float z, float heading)
@@ -42,6 +42,17 @@ namespace Game.Tests.EditMode
         {
             var gap = new WagonGap(Wagon(spacing, 0f, MathF.PI * 0.5f), Wagon(0f, 0f, MathF.PI * 0.5f));
             Assert.That(gap.IsBridged, Is.False);
+        }
+
+        [TestCase(2.5f, true)]
+        [TestCase(3.3f, true)]
+        [TestCase(3.4f, false)]
+        public void Link_ReachesIntoBothHulls_AndBreaksWhenTheyDriftApart(float spacing, bool bridged)
+        {
+            const float HullEnd = 1.2f; // modelin ucu (Tools/Blender/build_shell_modules.py)
+            var gap = new WagonGap(Wagon(spacing, 0f, MathF.PI * 0.5f), Wagon(0f, 0f, MathF.PI * 0.5f));
+            Assert.That(gap.Length, Is.GreaterThan(spacing - (2f * HullEnd)), "Bağlantı iki gövdenin de içine girmeli.");
+            Assert.That(gap.IsBridged, Is.EqualTo(bridged));
         }
 
         [Test]

@@ -17,13 +17,13 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
-      name: Mat_Panel_WarmGrey
-    second: {fileID: 2100000, guid: 0f11258ceec8579d99643d5a95b72431, type: 2}
+      name: Mat_Module_Navy
+    second: {fileID: 2100000, guid: 5d0c7e41a9b24f3c8e16f2a07b3d9c58, type: 2}
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
-      name: Mat_Thruster_Exhaust
-    second: {fileID: 2100000, guid: 331e2fd83eeb57a6b04dda10fa5995a3, type: 2}
+      name: Mat_Panel_WarmGrey
+    second: {fileID: 2100000, guid: 0f11258ceec8579d99643d5a95b72431, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0
