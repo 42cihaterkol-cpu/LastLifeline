@@ -71,3 +71,15 @@ MonoBehaviour:
     CrowdedDelay: 0.4
     LeadShare: 0.9
     LeadMax: 120
+  debris:
+    Pieces: 6
+    SpeedMin: 2.5
+    SpeedMax: 6.5
+    LiftMax: 1.5
+    LifetimeMin: 0.55
+    LifetimeMax: 1
+    SpinMin: 120
+    SpinMax: 420
+    Scale: 0.5
+    StartRadius: 0.3
+    ShrinkShare: 0.5

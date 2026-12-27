@@ -54,6 +54,9 @@ namespace Game.Runtime
         [Header("Taşların hızı, boyu, sekmesi ve uzaklaşması")]
         [SerializeField] private AsteroidTuning asteroid = AsteroidTuning.Default;
 
+        [Header("Parçalanma görüntüsü (hasar vermez)")]
+        [SerializeField] private DebrisSettings debris = DebrisSettings.Rock;
+
         public float SpawnIntervalSeconds => spawnIntervalSeconds;
         public float WarningSeconds => warningSeconds;
         public float ThreatSpeed => threatSpeed;
@@ -83,6 +86,7 @@ namespace Game.Runtime
         public int SkippedTurn => skippedTurn;
         public float StationClearDistance => stationClearDistance;
         public AsteroidTuning Asteroid => asteroid;
+        public ref readonly DebrisSettings Debris => ref debris;
 
         /// <summary>Simülasyona aktarılacak yoğunlaşma değerleri. O(1), 0 GC.</summary>
         public ShowerScaling Scaling => new ShowerScaling

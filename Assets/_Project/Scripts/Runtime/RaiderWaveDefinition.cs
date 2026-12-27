@@ -51,6 +51,10 @@ namespace Game.Runtime
         [SerializeField, Min(0.1f)] private float hunterScale = 0.85f;
         [SerializeField] private RaiderFlight flight = RaiderFlight.Default;
 
+        [Header("Patlama görüntüsü (hasar vermez)")]
+        [SerializeField] private DebrisSettings debris = DebrisSettings.Metal;
+
+        public ref readonly DebrisSettings Debris => ref debris;
         public float SafeRaidChance => safeRaidChance;
         public float ShortcutRaidChance => shortcutRaidChance;
         public int MaxShips => maxShips;

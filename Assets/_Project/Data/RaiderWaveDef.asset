@@ -52,3 +52,15 @@ MonoBehaviour:
     SideGain: 2.5
     ArriveDistance: 0.5
     CatchUpSpeed: 3
+  debris:
+    Pieces: 6
+    SpeedMin: 3
+    SpeedMax: 8
+    LiftMax: 2
+    LifetimeMin: 0.6
+    LifetimeMax: 1.1
+    SpinMin: 180
+    SpinMax: 620
+    Scale: 0.6
+    StartRadius: 0.3
+    ShrinkShare: 0.5

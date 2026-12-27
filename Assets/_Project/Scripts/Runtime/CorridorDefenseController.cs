@@ -182,6 +182,9 @@ namespace Game.Runtime
             }
         }
 
+        // Her patlama farklı dağılsın
+        private uint _burstSeed;
+
         private bool _safeZone;
         private bool _nearStation;
         private bool _rewinding;
@@ -554,7 +557,7 @@ namespace Game.Runtime
                     // Aynı slot aynı karede yeni küçük bir parçayla yeniden kullanıldıysa ölçeği hemen güncelle (0 GC)
                     if (_threatViewIds[i] != state.ThreatId)
                     {
-                        int model = state.Kind == ThreatKind.Pirate ? SectorPoolManager.RaiderModel : state.ThreatId % 3;
+                        int model = state.Kind == ThreatKind.Pirate ? RaiderModelOf(state.Raider) : state.ThreatId % 3;
                         poolManager.SetThreatModel(
                             view, model, new Vector3(state.Velocity.X, 0f, state.Velocity.Z), (state.ThreatId * 67) % 360);
 
@@ -568,11 +571,15 @@ namespace Game.Runtime
                     if (state.Raider != RaiderType.None)
                     {
                         // Burun ileri bakar; yana kayarken hafifçe o yöne döner
-                        poolManager.AimRaiderModel(view, new Vector3(Mathf.Max(8f, state.Velocity.X), 0f, state.Velocity.Z));
+                        poolManager.AimRaiderModel(
+                            view, RaiderModelOf(state.Raider), new Vector3(Mathf.Max(8f, state.Velocity.X), 0f, state.Velocity.Z));
                     }
                 }
             }
         }
+
+        private static int RaiderModelOf(RaiderType type)
+            => type == RaiderType.Hunter ? SectorPoolManager.HunterModel : SectorPoolManager.HeavyModel;
 
         private void OnDisable()
         {
@@ -885,7 +892,7 @@ namespace Game.Runtime
         {
             AudioFeedback.Current?.Play(SfxKind.Impact);
             float planeY = shipController != null ? shipController.FlightPlaneY : 0f;
-            SpawnExplosion(new Vector3(impact.Position.X, planeY, impact.Position.Z));
+            SpawnRockBurst(new Vector3(impact.Position.X, planeY, impact.Position.Z));
         }
 
         private void HandleTurretFired(TurretShotEvent shot)
@@ -942,30 +949,34 @@ namespace Game.Runtime
             float travelTime = Mathf.Clamp(distance / tracerSpeed, 0.05f, 1.5f);
             poolManager.SpawnProjectile(origin, Quaternion.LookRotation(dir, Vector3.up), dir * tracerSpeed, travelTime);
 
-            // Havuzlanmış parçalanma kıvılcımları (0 Instantiate / Destroy, 0 GC)
-            if (shot.TargetDestroyed)
+            if (shot.TargetDestroyed && shot.TargetKind == ThreatKind.Pirate)
             {
-                SpawnPooledShatterBurst(target);
+                // Korsan trenle birlikte uçuyordu; parçaları da bir süre onunla gider
+                SpawnMetalBurst(target, new Vector3(_combat.TrainVelocityX, 0f, 0f));
+            }
+            else if (shot.TargetDestroyed)
+            {
+                SpawnRockBurst(target);
             }
         }
 
-        /// <summary>Verilen noktada havuzdan bir patlama kıvılcımı çıkarır. O(1), 0 GC.</summary>
-        public void SpawnExplosion(Vector3 center)
+        /// <summary>Verilen noktada bir gemi patlaması gösterir: havuzdan metal parçalar saçılır. O(parça), 0 GC.</summary>
+        public void SpawnExplosion(Vector3 center) => SpawnMetalBurst(center, Vector3.zero);
+
+        private void SpawnMetalBurst(Vector3 center, Vector3 drift)
         {
             if (poolManager != null)
             {
-                SpawnPooledShatterBurst(center);
+                poolManager.SpawnDebris(DebrisKind.Metal, center, drift, in raiderWaves.Debris, ++_burstSeed);
             }
         }
 
-        private void SpawnPooledShatterBurst(Vector3 center)
+        private void SpawnRockBurst(Vector3 center)
         {
-            const float sparkSpeed = 11f;
-            const float sparkLifetime = 0.28f;
-            poolManager.SpawnProjectile(center, Quaternion.identity, new Vector3(sparkSpeed, 0f, sparkSpeed), sparkLifetime);
-            poolManager.SpawnProjectile(center, Quaternion.identity, new Vector3(-sparkSpeed, 0f, sparkSpeed), sparkLifetime);
-            poolManager.SpawnProjectile(center, Quaternion.identity, new Vector3(sparkSpeed, 0f, -sparkSpeed), sparkLifetime);
-            poolManager.SpawnProjectile(center, Quaternion.identity, new Vector3(-sparkSpeed, 0f, -sparkSpeed), sparkLifetime);
+            if (poolManager != null)
+            {
+                poolManager.SpawnDebris(DebrisKind.Rock, center, Vector3.zero, in asteroidWaves.Debris, ++_burstSeed);
+            }
         }
 
         private void HandleRaiderFired(RaiderShotEvent shot)
