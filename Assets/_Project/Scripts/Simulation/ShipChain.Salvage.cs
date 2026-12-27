@@ -33,7 +33,7 @@ namespace Game.Simulation
         // Bu dört sayı yalnızca varsayılandır; oyunda asset'ten gelen SalvageTuning geçerlidir
         public const float SalvageSeconds = 3f;
 
-        /// <summary>Enkaz şeridinin tren eksenine uzaklığı (m). Alt taraftadır; yakıt tankeri üst taraftan gelir.</summary>
+        /// <summary>Enkaz şeridinin tren eksenine uzaklığı (m). Enkaz üstte de altta da durabilir.</summary>
         public const float SalvageLaneOffset = 5f;
 
         /// <summary>Trenin iki ucundan bu kadar taşan enkaz da hizada sayılır (m).</summary>
@@ -120,11 +120,29 @@ namespace Game.Simulation
             }
         }
 
+        /// <summary>Boştaki enkazın kokpite göre yeri; enkaz yoksa <c>false</c>. O(S), 0 GC.</summary>
+        /// <param name="ahead">Kokpitin ne kadar ilerisinde (m); gerideyse eksi.</param>
+        /// <param name="isTop">Üst şeritte mi.</param>
+        public bool TryGetWreckPlace(out float ahead, out bool isTop)
+        {
+            DLNode<ShipModuleState> wreck = FreeWreck;
+            ahead = wreck != null ? AheadOf(_attached.Head, wreck) : 0f;
+            isTop = wreck != null && wreck.Value.IsInTopLane;
+            return wreck != null;
+        }
+
         /// <summary>Kokpitin <paramref name="ahead"/> metre önüne, yan şeride enkaz bırakır. O(S).</summary>
+        /// <param name="spec">Enkazın vagon türü.</param>
+        /// <param name="hullPosition">Kokpitin yeri.</param>
+        /// <param name="hullHeadingRadians">Kokpitin yönü.</param>
+        /// <param name="ahead">Kokpitin ne kadar önüne (m).</param>
+        /// <param name="outcome">İstasyona kadar gizli kalan içerik.</param>
+        /// <param name="hint">Ekranda görünen ipucu.</param>
+        /// <param name="isTop">Üst şeride mi konacak.</param>
         /// <returns>Sahada zaten enkaz varsa veya boş yuva yoksa <c>null</c>.</returns>
         public DLNode<ShipModuleState> SpawnWreckInLane(
             in ModuleSpec spec, FlightVector2 hullPosition, float hullHeadingRadians, float ahead,
-            DerelictRevealOutcome outcome, DerelictHintKind hint)
+            DerelictRevealOutcome outcome, DerelictHintKind hint, bool isTop = false)
         {
             if (FindWreckSlot() >= 0)
             {
@@ -133,10 +151,12 @@ namespace Game.Simulation
 
             var position = new FlightVector2(
                 hullPosition.X + (MathF.Sin(hullHeadingRadians) * ahead),
-                hullPosition.Z + (MathF.Cos(hullHeadingRadians) * ahead) - _salvage.LaneOffset);
+                hullPosition.Z + (MathF.Cos(hullHeadingRadians) * ahead) + LaneOf(isTop));
             DLNode<ShipModuleState> node = SpawnDerelictWagon(in spec, position, hullHeadingRadians, outcome, hint);
             if (node != null)
             {
+                node.Value.IsInTopLane = isTop;
+
                 // Yanından geçerken kendiliğinden kenetlenmesin; yalnızca StepSalvage bağlar
                 _detachedSlots[FindWreckSlot()].CooldownRemaining = float.PositiveInfinity;
             }
@@ -211,7 +231,7 @@ namespace Game.Simulation
                     return SalvageStep.None;
                 }
 
-                float lane = _attached.Head.Value.Position.Z - _salvage.LaneOffset;
+                float lane = _attached.Head.Value.Position.Z + LaneOf(state.IsInTopLane);
                 float step = _salvage.LaneReturnSpeed * deltaTime;
                 float gap = Math.Clamp(lane - state.Position.Z, -step, step);
                 state.Position = new FlightVector2(state.Position.X, state.Position.Z + gap);
@@ -268,6 +288,8 @@ namespace Game.Simulation
             ModuleRemoved?.Invoke(wreck);
             RecycleNode(wreck);
         }
+
+        private float LaneOf(bool isTop) => isTop ? _salvage.LaneOffset : -_salvage.LaneOffset;
 
         private int FindWreckSlot()
         {

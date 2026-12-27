@@ -337,7 +337,7 @@ namespace Game.Runtime
 
             RefreshDanger();
             ArriveAtStation();
-            _rescues.Build(_stationScreen);
+            _rescues.Build(_stationScreen, _station.Obstacles);
         }
 
         private void OnDisable()
@@ -982,11 +982,12 @@ namespace Game.Runtime
             }
 
             ModuleDefinition definition = _stationScreen.FindPurchasable(WreckSchedule.KindOf(_wrecks.Outcome));
-            DLNode<ShipModuleState> node = chainController.SpawnWreck(definition, ahead, _wrecks.Outcome);
+            DLNode<ShipModuleState> node = chainController.SpawnWreck(
+                definition, ahead, _wrecks.Outcome, _wrecks.IsTopLane, _station.Obstacles);
             if (node != null)
             {
                 _wrecks.ModuleId = node.Value.ModuleId;
-                Telegraph(SignalPriority.Trade, TelegraphKind.WreckSighted);
+                Telegraph(SignalPriority.Trade, TelegraphKind.WreckSighted, node.Value.IsInTopLane ? 1 : 0);
             }
         }
 

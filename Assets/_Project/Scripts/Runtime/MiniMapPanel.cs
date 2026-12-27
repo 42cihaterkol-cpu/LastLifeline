@@ -28,12 +28,14 @@ namespace Game.Runtime
         private const float NameHeight = 14f;
         private const int StarCount = 26;
         private const int Dashes = 9;
+        private const float WreckDistance = 13f;
         private const string UnknownLabel = "?";
 
         public static readonly Color Background = new Color(0.03f, 0.05f, 0.11f, 0.94f);
         public static readonly Color SafeLine = new Color(0.25f, 0.82f, 0.88f, 0.45f);
         public static readonly Color ShortcutLine = new Color(0.25f, 0.82f, 0.88f, 0.28f);
         public static readonly Color RouteLine = new Color(0.45f, 0.95f, 1f, 1f);
+        public static readonly Color WreckMark = new Color(0.93f, 0.96f, 1f, 1f);
         private static readonly Color Star = new Color(0.80f, 0.93f, 1f, 0.35f);
 
         private readonly RoutePlan _plan;
@@ -116,6 +118,20 @@ namespace Game.Runtime
             return found;
         }
 
+        /// <summary>Yan şeritteki enkazın panel içindeki yeri; sefer veya enkaz yoksa <c>false</c>. O(V + S), 0 GC.</summary>
+        public bool TryGetWreck(ShipChain chain, out Vector2 point)
+        {
+            point = default;
+            if (chain == null || !chain.TryGetWreckPlace(out float ahead, out bool isTop)
+                || !_projection.TryGetSidePoint(_voyage, ahead, isTop, WreckDistance, out FlightVector2 wreck))
+            {
+                return false;
+            }
+
+            point = ToPanel(wreck);
+            return true;
+        }
+
         /// <summary>Yazı stilini verir; ilk çizimden önce bir kez çağrılır.</summary>
         public void SetStyles(GUIStyle text)
         {
@@ -123,7 +139,9 @@ namespace Game.Runtime
             _unknownStyle = new GUIStyle(_nameStyle) { fontSize = 20, fontStyle = FontStyle.Bold };
         }
 
-        public void Draw(Rect panel)
+        /// <param name="panel">Haritanın yeri.</param>
+        /// <param name="chain">Yan şeritteki enkaz buradan okunur.</param>
+        public void Draw(Rect panel, ShipChain chain)
         {
             if (Event.current.type != EventType.Repaint)
             {
@@ -141,6 +159,7 @@ namespace Game.Runtime
             DrawLines(origin);
             DrawRoute(origin);
             DrawStations(origin);
+            DrawWreck(origin, chain);
             DrawShip(origin);
         }
 
@@ -196,6 +215,17 @@ namespace Game.Runtime
                 float nameY = _points[i].y < Height * 0.5f ? point.y - NameHeight - 7f : point.y + 7f;
                 Text(new Rect(point.x - (NameWidth * 0.5f), nameY, NameWidth, NameHeight), _names[i], _nameStyle,
                     isTarget ? OffWhite : Muted);
+            }
+        }
+
+        /// <summary>Enkaz: içi boş küçük beyaz kare, trenin hangi yanındaysa o yanda.</summary>
+        private void DrawWreck(Vector2 origin, ShipChain chain)
+        {
+            if (TryGetWreck(chain, out Vector2 wreck))
+            {
+                Fill(Square(origin + wreck, 11f), Background);
+                Fill(Square(origin + wreck, 8f), WreckMark);
+                Fill(Square(origin + wreck, 4f), Background);
             }
         }
 

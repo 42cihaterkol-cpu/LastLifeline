@@ -15,7 +15,8 @@ namespace Game.Runtime
         private readonly string _raiderBottom = "Korsan gemisi yaklaşıyor: alt taraf";
         private readonly string _stormEnded = "Güneş fırtınası sona erdi.";
         private readonly string _delivery = "Teslimat";
-        private readonly string _wreckSighted = "Enkaz sinyali: ileride, alt şeritte.";
+        private readonly string _wreckBottom = "Enkaz sinyali: ileride, alt şeritte.";
+        private readonly string _wreckTop = "Enkaz sinyali: ileride, üst şeritte.";
         private readonly string _wreckIntactBio = "Enkazdan çıkan: sağlam biyo kargo.";
         private readonly string _wreckSpoiledBio = "Enkazdan çıkan: bozulmuş biyo kargo.";
         private readonly string _wreckPassengers = "Enkazdan çıkan: hayatta kalan yolcular.";
@@ -79,7 +80,7 @@ namespace Game.Runtime
                 case TelegraphKind.Delivery:
                     return _delivery;
                 case TelegraphKind.WreckSighted:
-                    return _wreckSighted;
+                    return argument == 0 ? _wreckBottom : _wreckTop;
                 case TelegraphKind.WreckRevealed:
                     return WreckContent((DerelictRevealOutcome)argument);
                 default:

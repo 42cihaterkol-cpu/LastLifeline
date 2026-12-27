@@ -21,6 +21,9 @@ namespace Game.Simulation
 
         private readonly WreckTuning _tuning;
         private XorShift32 _rng;
+
+        // Tarafın zarı ayrıdır: yer ve içerik çekilişi taraf eklenmeden önceki gibi kalır
+        private XorShift32 _laneRng;
         private float _position;
         private bool _spawned;
 
@@ -37,6 +40,7 @@ namespace Game.Simulation
         {
             if (!(tuning.SpawnAhead >= 0f && tuning.StationMargin >= 0f) || tuning.IntactBioPercent < 0 || tuning.SpoiledBioPercent < 0
                 || tuning.PassengersPercent < 0 || tuning.SparePartsPercent < 0
+                || tuning.TopLanePercent < 0 || tuning.TopLanePercent > 100
                 || tuning.IntactBioPercent + tuning.SpoiledBioPercent + tuning.PassengersPercent + tuning.SparePartsPercent > 100)
             {
                 throw new ArgumentOutOfRangeException(nameof(tuning), "Enkaz ayarları geçersiz.");
@@ -44,6 +48,7 @@ namespace Game.Simulation
 
             _tuning = tuning;
             _rng = new XorShift32(seed);
+            _laneRng = new XorShift32((seed * 0x9E3779B9u) | 1u);
         }
 
         /// <summary>Bu etapta enkaz varsa <c>true</c>.</summary>
@@ -51,6 +56,9 @@ namespace Game.Simulation
 
         /// <summary>İstasyona kadar gizli kalan içerik; <see cref="DerelictRevealOutcome.None"/> = boş vagon.</summary>
         public DerelictRevealOutcome Outcome { get; private set; }
+
+        /// <summary>Enkaz trenin üst tarafında mı çıkmak istiyor; o taraf istasyonla doluysa çağıran öbür tarafa koyar.</summary>
+        public bool IsTopLane { get; private set; }
 
         /// <summary>Sahaya bırakılan enkazın vagon kimliği; çağıran yazar.</summary>
         public int ModuleId { get; set; } = NoModule;
@@ -68,6 +76,7 @@ namespace Game.Simulation
             }
 
             _position = _rng.NextRange(_tuning.StationMargin, legLength - _tuning.StationMargin);
+            IsTopLane = _laneRng.NextFloat01() < _tuning.TopLanePercent / 100f;
             float roll = _rng.NextFloat01();
             int spoiled = _tuning.IntactBioPercent + _tuning.SpoiledBioPercent;
             int passengers = spoiled + _tuning.PassengersPercent;

@@ -85,11 +85,56 @@ namespace Game.Simulation
                 return false;
             }
 
+            point = PointOnLeg(voyage, 0f);
+            return true;
+        }
+
+        /// <summary>
+        /// Trenin yanındaki bir şeyin (enkaz) yeri: etap çizgisinin üstünde, trenin ne kadar ilerisindeyse orada; ekranda
+        /// trenin üstündeyse çizginin yukarısında, altındaysa aşağısında. Çizgi hangi yöne giderse gitsin yukarı hep yukarıdır.
+        /// O(V), 0 GC.
+        /// </summary>
+        /// <param name="voyage">Süren sefer.</param>
+        /// <param name="ahead">Trenin ne kadar ilerisinde (m).</param>
+        /// <param name="isTop">Trenin üst tarafında mı.</param>
+        /// <param name="distance">İşaretin çizgiye uzaklığı.</param>
+        /// <param name="point">Alan içindeki yeri.</param>
+        /// <returns>Sefer yoksa <c>false</c>.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="voyage"/> null ise.</exception>
+        public bool TryGetSidePoint(Voyage voyage, float ahead, bool isTop, float distance, out FlightVector2 point)
+        {
+            if (!TryGetShipPoint(voyage, out point))
+            {
+                return false;
+            }
+
             FlightVector2 from = StationPoint(voyage.OriginNodeId);
             FlightVector2 to = StationPoint(voyage.DestinationNodeId);
-            float done = Math.Clamp(voyage.Progress / voyage.LegLength, 0f, 1f);
-            point = new FlightVector2(from.X + ((to.X - from.X) * done), from.Z + ((to.Z - from.Z) * done));
+            float dx = to.X - from.X;
+            float dz = to.Z - from.Z;
+            float length = MathF.Max(0.001f, MathF.Sqrt((dx * dx) + (dz * dz)));
+
+            // Çizgiye dik iki yönden yukarı bakanı; haritada yukarı eksi Z'dir
+            float upX = dz / length;
+            float upZ = -dx / length;
+            if (upZ > 0f)
+            {
+                upX = -upX;
+                upZ = -upZ;
+            }
+
+            float side = isTop ? distance : -distance;
+            FlightVector2 onLine = PointOnLeg(voyage, ahead);
+            point = new FlightVector2(onLine.X + (upX * side), onLine.Z + (upZ * side));
             return true;
+        }
+
+        private FlightVector2 PointOnLeg(Voyage voyage, float ahead)
+        {
+            FlightVector2 from = StationPoint(voyage.OriginNodeId);
+            FlightVector2 to = StationPoint(voyage.DestinationNodeId);
+            float done = Math.Clamp((voyage.Progress + ahead) / voyage.LegLength, 0f, 1f);
+            return new FlightVector2(from.X + ((to.X - from.X) * done), from.Z + ((to.Z - from.Z) * done));
         }
     }
 }

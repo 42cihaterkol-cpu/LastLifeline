@@ -296,6 +296,9 @@ namespace Game.Simulation
 
         /// <summary>Enkazın trene çekilmesine kalan süre (sn); 0 = çekilmiyor.</summary>
         public float SalvageRemaining;
+
+        /// <summary>Enkaz trenin üst şeridinde mi duruyor; değilse alttadır.</summary>
+        public bool IsInTopLane;
         public float Spacing;
         public float CorridorDistance;
         public FlightVector2 Position;

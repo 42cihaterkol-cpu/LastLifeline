@@ -103,6 +103,7 @@ MonoBehaviour:
     SpoiledBioPercent: 20
     PassengersPercent: 20
     SparePartsPercent: 20
+    TopLanePercent: 50
   salvage:
     PullSeconds: 3
     DockSeconds: 1

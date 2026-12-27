@@ -12,11 +12,23 @@ namespace Game.Runtime
         // Yan şerit: korsanların yanaştığı mesafeyle aynı
         public const float LaneOffset = 4.5f;
 
+        /// <summary>Bir vagonun yarı boyu (m).</summary>
+        public const float HalfLength = 1.3f;
+
         private Transform _cachedTransform;
         private Vector3 _anchor;
+        private float _lead;
+
+        /// <summary>Lokomotifin burnundan vagonun arkasına boy (m).</summary>
+        public float Length => _lead + (2f * HalfLength);
 
         /// <summary>Vagonun en üst noktası (yerel Y); vagon yoksa 0.</summary>
         public float WagonTop { get; private set; }
+
+        /// <summary>
+        /// Boru ve robot kolların bağlandığı yer: vagonun ortası. Gemi hangi yandan gelirse gelsin yerel +X'i trene bakar.
+        /// </summary>
+        public Transform Rig { get; private set; }
 
         /// <summary>
         /// Modelleri betiksiz kopyalar (mesh ve malzemeler paylaşılır) ve gizler. <paramref name="wagon"/> boşsa yalnızca
@@ -25,6 +37,7 @@ namespace Game.Runtime
         public void Build(Transform locomotive, GameObject wagon, float spacing)
         {
             _cachedTransform = transform;
+            _lead = spacing;
             if (locomotive != null)
             {
                 CopyVisual(locomotive, _cachedTransform, Vector3.zero, Quaternion.identity);
@@ -36,14 +49,22 @@ namespace Game.Runtime
                 WagonTop = MeasureTop(_cachedTransform.GetChild(_cachedTransform.childCount - 1));
             }
 
+            Rig = new GameObject("Rig").transform;
+            Rig.SetParent(_cachedTransform, false);
+            Rig.localPosition = new Vector3(0f, 0f, -spacing);
             gameObject.SetActive(false);
         }
 
-        /// <summary>Tankeri trenin yan şeridine koyar ve görünür yapar.</summary>
-        public void Show(Vector3 shipPosition, Quaternion shipRotation, float offset)
+        /// <summary>Gemiyi, vagonu verilen yerin tam yanına gelecek biçimde şeride koyar ve görünür yapar. O(1), 0 GC.</summary>
+        /// <param name="target">Yardım edilen kokpitin veya vagonun yeri.</param>
+        /// <param name="rotation">Onun yönü; şerit buna göre ölçülür.</param>
+        /// <param name="top">Üst şerit mi.</param>
+        /// <param name="offset">Durduğu noktaya uzaklığı (m).</param>
+        public void Show(Vector3 target, Quaternion rotation, bool top, float offset)
         {
-            _anchor = shipPosition + new Vector3(0f, 0f, LaneOffset);
-            _cachedTransform.rotation = shipRotation;
+            _anchor = target + (rotation * new Vector3(top ? -LaneOffset : LaneOffset, 0f, _lead));
+            _cachedTransform.rotation = rotation;
+            Rig.localRotation = Quaternion.Euler(0f, top ? 0f : 180f, 0f);
             SetOffset(offset);
             gameObject.SetActive(true);
         }

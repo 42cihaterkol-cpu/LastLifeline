@@ -164,7 +164,7 @@ namespace Game.Tests.EditMode
             Assert.That(Values(rules.Wagons), Is.EqualTo(new[] { 12f, 5f, 30f, 2f }));
             Assert.That(rules.Wagons, Is.EqualTo(WagonTuning.Default));
             Assert.That(Values(rules.Tanker), Is.EqualTo(new[] { 4f, 2f, 3f, 42f, 55f }));
-            Assert.That(Values(rules.Wreck), Is.EqualTo(new[] { 40f, 70f, 25f, 20f, 20f, 20f }));
+            Assert.That(Values(rules.Wreck), Is.EqualTo(new[] { 40f, 70f, 25f, 20f, 20f, 20f, 50f }));
             Assert.That(Values(rules.Salvage), Is.EqualTo(new[] { 3f, 1f, 5f, 3f, 60f, 4f, 80f, 2f }));
             Assert.That(Values(rules.PassengerPatience), Is.EqualTo(new[] { 120f, 0.75f, 1f, 1.25f, 1.5f }));
             Assert.That(Values(rules.Alerts), Is.EqualTo(new[] { 25f, 30f, 20f, 20f, 5f, 6f }));
@@ -400,6 +400,7 @@ namespace Game.Tests.EditMode
             {
                 schedule.BeginLeg(0.8f, 300f);
                 hash = (hash * 31L) + (int)schedule.Outcome;
+                hash = (hash * 31L) + (schedule.IsTopLane ? 1 : 0);
                 for (float progress = 0f; progress < 300f; progress += 10f)
                 {
                     hash = schedule.TrySpawn(progress, out float ahead) ? Mix(hash, ahead) : hash * 31L;

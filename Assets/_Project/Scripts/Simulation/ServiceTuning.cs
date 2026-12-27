@@ -91,6 +91,9 @@ namespace Game.Simulation
         public int PassengersPercent;
         public int SparePartsPercent;
 
+        /// <summary>Enkazın trenin üst tarafında çıkma olasılığı (yüzde); kalanı altta çıkar.</summary>
+        public int TopLanePercent;
+
         /// <summary>Oyunun değerleri. O(1).</summary>
         public static WreckTuning Default => new WreckTuning
         {
@@ -100,6 +103,7 @@ namespace Game.Simulation
             SpoiledBioPercent = 20,
             PassengersPercent = 20,
             SparePartsPercent = 20,
+            TopLanePercent = 50,
         };
     }
 

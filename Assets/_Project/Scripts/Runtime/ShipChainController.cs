@@ -554,8 +554,15 @@ namespace Game.Runtime
         }
 
         /// <summary>Trenin <paramref name="ahead"/> metre önüne, yan şeride gizli içerikli enkaz bırakır; görselini kurar.</summary>
+        /// <param name="definition">Enkazın vagon türü.</param>
+        /// <param name="ahead">Trenin ne kadar önüne (m).</param>
+        /// <param name="outcome">Gizli içerik.</param>
+        /// <param name="preferTop">Üst şerit mi isteniyor.</param>
+        /// <param name="stations">Enkazın içinde belirmemesi ve çekilirken geçmemesi gereken istasyonlar; o taraf doluysa öbürü seçilir.</param>
         /// <returns>Enkaz bırakılamadıysa <c>null</c>.</returns>
-        public DLNode<ShipModuleState> SpawnWreck(ModuleDefinition definition, float ahead, DerelictRevealOutcome outcome)
+        public DLNode<ShipModuleState> SpawnWreck(
+            ModuleDefinition definition, float ahead, DerelictRevealOutcome outcome, bool preferTop = false,
+            StationObstacles stations = null)
         {
             if (definition == null || shipController == null)
             {
@@ -563,9 +570,16 @@ namespace Game.Runtime
             }
 
             ShipFlightState hull = shipController.CurrentState;
+
+            // Çekilen enkaz kendi şeridinde trenin arkasına kadar gider; en uzun trende bile yolu boş olmalı
+            SalvageTuning salvage = _chain.Salvage;
+            FlightVector2 place = SideLane.PointAt(hull.Position, hull.HeadingRadians, 0f, preferTop, ahead);
+            float pull = (_chain.WagonLimit * definition.Spacing) + salvage.AlignMargin;
+            bool isTop = SideLane.PickTop(
+                stations, null, place, hull.HeadingRadians, salvage.LaneOffset, pull, definition.Spacing, preferTop);
             DLNode<ShipModuleState> node = _chain.SpawnWreckInLane(
                 definition.ToSpec(ResolveDefinitionId(definition)), hull.Position, hull.HeadingRadians, ahead,
-                outcome, WreckSchedule.HintOf(outcome));
+                outcome, WreckSchedule.HintOf(outcome), isTop);
             if (node != null)
             {
                 RegisterModuleVisual(node, definition);

@@ -37,6 +37,31 @@ namespace Game.Simulation
         /// <summary>İstasyon sahneden kalktı; artık engel değildir. O(1), 0 GC.</summary>
         public void Remove(int index) => _slots[index] = default;
 
+        /// <summary>
+        /// <paramref name="from"/> noktasından <paramref name="to"/> noktasına düz giden cisim bir istasyona değer mi.
+        /// O(yolun boyu × istasyon), 0 GC.
+        /// </summary>
+        /// <param name="from">Yolun başı.</param>
+        /// <param name="to">Yolun sonu.</param>
+        /// <param name="radius">Cismin yarı genişliği; en çok <see cref="StationFootprint.MaxRadius"/> sayılır.</param>
+        public bool TouchesPath(FlightVector2 from, FlightVector2 to, float radius)
+        {
+            const float Step = 0.5f;
+            float dx = to.X - from.X;
+            float dz = to.Z - from.Z;
+            int steps = (int)MathF.Ceiling(MathF.Sqrt((dx * dx) + (dz * dz)) / Step);
+            for (int i = 0; i <= steps; i++)
+            {
+                float share = steps > 0 ? (float)i / steps : 0f;
+                if (Touches(from.X + (dx * share), from.Z + (dz * share), radius))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>Taş, sahnedeki istasyonlardan birine değiyor mu.</summary>
         public bool Touches(float x, float z, float radius)
         {

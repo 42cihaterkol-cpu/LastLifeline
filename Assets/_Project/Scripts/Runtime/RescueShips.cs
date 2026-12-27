@@ -41,8 +41,9 @@ namespace Game.Runtime
         private RepairEffects _effects;
         private RepairArm _arm;
         private FuelHose _hose;
-        private float _tankerLead;
-        private float _repairShipLead;
+        private StationObstacles _stations;
+        private readonly TankerTuning _tankerPath;
+        private readonly HullRescueTuning _hullPath;
         private readonly string _packDoneText;
         private readonly string _helpDoneText;
 
@@ -59,6 +60,8 @@ namespace Game.Runtime
             _fuel = new FuelRescue(rules.TankerPricing, rules.Tanker, rules.BrokeHelpFuel, rules.HoseSeconds);
             _hull = new HullRescue(rules.HullRescue, helpsWhenBroke: rules.BrokeHelpFuel > 0f);
             _repairShow = rules.RepairShow;
+            _tankerPath = rules.Tanker;
+            _hullPath = rules.HullRescue;
             _visit = new RepairVisit(in _repairShow);
             _wallet = wallet;
             _ship = ship;
@@ -102,29 +105,29 @@ namespace Game.Runtime
         /// Modelleri sahne başında bir kez kurar. Vagon modelleri istasyonda satılan vagonlardan gelir; yoksa gemi yalnızca
         /// lokomotiftir.
         /// </summary>
-        public void Build(StationScreenController station)
+        /// <param name="station">Satılan vagonların tanımları.</param>
+        /// <param name="stations">Gemilerin içinden geçmemesi gereken istasyonlar.</param>
+        public void Build(StationScreenController station, StationObstacles stations)
         {
+            _stations = stations;
             ModuleDefinition tank = station != null ? station.FindPurchasable(ModuleKind.FuelCryo) : null;
             ModuleDefinition cargo = station != null ? station.FindPurchasable(ModuleKind.Freight) : null;
             _tankerView = BuildView("FuelTanker", tank);
             _repairView = BuildView("RepairShip", cargo);
 
             // Yakıt vagonu da kokpitin hizasında durur, boru oradan uzanır
-            _tankerLead = tank != null ? tank.Spacing : 0f;
-            _hose = new FuelHose(
-                _tankerView.transform, new Vector3(0f, _tankerView.WagonTop, -_tankerLead), FuelTankerView.LaneOffset);
+            _hose = new FuelHose(_tankerView.Rig, new Vector3(0f, _tankerView.WagonTop, 0f), FuelTankerView.LaneOffset);
 
             // Yük vagonu kokpitin hizasında durur, kol oradan uzanır
-            _repairShipLead = cargo != null ? cargo.Spacing : 0f;
             _arm = new RepairArm(
-                _repairView.transform, new Vector3(0f, _repairView.WagonTop, -_repairShipLead), FuelTankerView.LaneOffset,
+                _repairView.Rig, new Vector3(0f, _repairView.WagonTop, 0f), FuelTankerView.LaneOffset,
                 _repairShow.ReachSeconds);
             _effects = new RepairEffects(in _repairShow, new GameObject("RepairEffects").transform);
             if (_train != null)
             {
                 _train.ModuleRepaired += _effects.Ring;
-                _train.Bellows.AddFixed(_tankerView.transform, _tankerLead);
-                _train.Bellows.AddFixed(_repairView.transform, _repairShipLead);
+                _train.Bellows.AddFixed(_tankerView.transform, tank != null ? tank.Spacing : 0f);
+                _train.Bellows.AddFixed(_repairView.transform, cargo != null ? cargo.Spacing : 0f);
             }
         }
 
@@ -229,7 +232,7 @@ namespace Game.Runtime
             {
                 _train.Chain.CancelRepair();
                 _arm.Park();
-                ShowRepairShip(place.position, place.rotation, _hull.Offset);
+                ShowBeside(_repairView, place.position, place.rotation, _hullPath.StartDistance, _hullPath.ExitDistance, _hull.Offset);
             }
             else
             {
@@ -237,7 +240,8 @@ namespace Game.Runtime
                     : option == TankerOption.BrokeHelp ? _helpDoneText
                     : "Depo doldu, sefer devam ediyor.";
                 _hose.SetExtension(0f, connected: false);
-                _tankerView.Show(place.position + (place.forward * _tankerLead), place.rotation, _fuel.TankerOffset);
+                ShowBeside(
+                    _tankerView, place.position, place.rotation, _tankerPath.StartDistance, _tankerPath.ExitDistance, _fuel.TankerOffset);
             }
 
             return true;
@@ -312,7 +316,7 @@ namespace Game.Runtime
             {
                 _visit.Begin();
                 _arm.Park();
-                ShowBeside(_train.Chain.RepairingModuleId);
+                ShowBesideWagon(_train.Chain.RepairingModuleId);
             }
 
             if (!_visit.IsActive)
@@ -329,7 +333,7 @@ namespace Game.Runtime
             }
         }
 
-        private void ShowBeside(int moduleId)
+        private void ShowBesideWagon(int moduleId)
         {
             for (DLNode<ShipModuleState> n = _train.Chain.Attached.Head; n != null; n = n.Next)
             {
@@ -337,20 +341,28 @@ namespace Game.Runtime
                 {
                     Quaternion rotation = Quaternion.Euler(0f, n.Value.HeadingRadians * Mathf.Rad2Deg, 0f);
                     var place = new Vector3(n.Value.Position.X, _ship.FlightPlaneY, n.Value.Position.Z);
-                    ShowRepairShip(place, rotation, _visit.Offset);
+                    ShowBeside(_repairView, place, rotation, _repairShow.StartDistance, _repairShow.ExitDistance, _visit.Offset);
                     return;
                 }
             }
         }
 
         /// <summary>
-        /// Gemiyi yük vagonu onarılan parçanın tam yanına gelecek biçimde koyar. Kollar geminin sağına uzandığı için, vagon
-        /// eğik dursa da şerit onun yönüne göre ölçülür. O(1), 0 GC.
+        /// Gemiyi, gelirken de giderken de istasyona girmeyeceği taraftan getirir; iki taraf da boşsa üstten. Taraf çağrılırken
+        /// bir kez seçilir, gemi aynı şeritten gider. O(yolun boyu), 0 GC.
         /// </summary>
-        private void ShowRepairShip(Vector3 target, Quaternion rotation, float offset)
+        /// <param name="view">Gelen gemi.</param>
+        /// <param name="target">Yardım edilen kokpit veya vagon.</param>
+        /// <param name="rotation">Onun yönü.</param>
+        /// <param name="start">Geminin geride belirdiği uzaklık (m).</param>
+        /// <param name="exit">Geminin önde kaybolduğu uzaklık (m).</param>
+        /// <param name="offset">Şu anki uzaklığı (m).</param>
+        private void ShowBeside(FuelTankerView view, Vector3 target, Quaternion rotation, float start, float exit, float offset)
         {
-            Vector3 lane = rotation * new Vector3(-FuelTankerView.LaneOffset, 0f, _repairShipLead);
-            _repairView.Show(target + lane - new Vector3(0f, 0f, FuelTankerView.LaneOffset), rotation, offset);
+            bool top = SideLane.PickTop(
+                _stations, _train.Chain.FreeWreck, new FlightVector2(target.x, target.z), rotation.eulerAngles.y * Mathf.Deg2Rad,
+                FuelTankerView.LaneOffset, start + FuelTankerView.HalfLength, exit + view.Length - FuelTankerView.HalfLength, preferTop: true);
+            view.Show(target, rotation, top, offset);
         }
 
         private void StopVisit()

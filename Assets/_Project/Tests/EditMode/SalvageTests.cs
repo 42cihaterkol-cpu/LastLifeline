@@ -121,6 +121,79 @@ namespace Game.Tests.EditMode
             Assert.That(chain.AttachedCount, Is.EqualTo(4));
         }
 
+        /// <summary>Üstteki enkaz alttakiyle aynı sürede bağlanır; yarıda kalan çekmede kendi şeridine döner.</summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Wreck_OnEitherSide_IsPulledTheSameWay(bool isTop)
+        {
+            ShipChain chain = Train(3);
+            float lane = isTop ? ShipChain.SalvageLaneOffset : -ShipChain.SalvageLaneOffset;
+            DLNode<ShipModuleState> wreck = chain.SpawnWreckInLane(
+                Spec(ModuleKind.Freight), new FlightVector2(0f, 0f), East, 1f, DerelictRevealOutcome.SparePartsFreight,
+                DerelictHintKind.HeavyMetal, isTop);
+            Assert.That(wreck.Value.Position.Z, Is.EqualTo(lane).Within(1e-3f));
+            Assert.That(chain.TryGetWreckPlace(out float ahead, out bool shownOnTop), Is.True);
+            Assert.That(ahead, Is.EqualTo(1f).Within(1e-3f));
+            Assert.That(shownOnTop, Is.EqualTo(isTop));
+
+            Assert.That(chain.TryStartSalvage(0f), Is.EqualTo(SalvageBlock.None));
+            Pull(chain, 2.7f);
+            Assert.That(Pull(chain, Dt, 2f), Is.EqualTo(SalvageStep.Cancelled));
+            Pull(chain, 2f);
+            Assert.That(wreck.Value.Position.Z, Is.EqualTo(lane).Within(1e-3f), "Kendi şeridine dönmeli.");
+
+            Assert.That(chain.TryStartSalvage(0f), Is.EqualTo(SalvageBlock.None));
+            Assert.That(Pull(chain, ShipChain.SalvageSeconds - 0.1f), Is.EqualTo(SalvageStep.None));
+            Assert.That(Pull(chain, 0.2f), Is.EqualTo(SalvageStep.Attached));
+            Assert.That(chain.Attached.Tail, Is.SameAs(wreck));
+            Assert.That(wreck.Value.Position.Z, Is.EqualTo(0f).Within(1e-3f));
+            Assert.That(chain.TryGetWreckPlace(out _, out _), Is.False);
+        }
+
+        [Test]
+        public void Schedule_MixesBothSides_AndEdgePercentsHold()
+        {
+            int CountTop(int percent)
+            {
+                WreckTuning tuning = WreckTuning.Default;
+                tuning.TopLanePercent = percent;
+                var schedule = new WreckSchedule(11u, in tuning);
+                int top = 0;
+                for (int i = 0; i < 2000; i++)
+                {
+                    schedule.BeginLeg(1f, 300f);
+                    top += schedule.IsTopLane ? 1 : 0;
+                }
+
+                return top;
+            }
+
+            Assert.That(CountTop(WreckTuning.Default.TopLanePercent), Is.InRange(900, 1100));
+            Assert.That(CountTop(0), Is.EqualTo(0));
+            Assert.That(CountTop(100), Is.EqualTo(2000));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() => CountTop(101));
+        }
+
+        [Test]
+        public void Rewind_BringsTheWreckBack_ToItsOwnSide()
+        {
+            ShipChain chain = Train(2);
+            chain.SpawnWreckInLane(
+                Spec(ModuleKind.Freight), new FlightVector2(0f, 0f), East, 0f, DerelictRevealOutcome.None, DerelictHintKind.HeavyMetal,
+                isTop: true);
+            var recorder = new BlackBoxRecorder();
+            var flight = new ShipFlightState(new FlightVector2(0f, 0f), default, East, 0f, 50f, 100f);
+            recorder.Record(chain, in flight, 0f);
+            chain.TryStartSalvage(0f);
+            Assert.That(Pull(chain, 3.2f), Is.EqualTo(SalvageStep.Attached));
+
+            Assert.That(recorder.TryRewind(chain, 1, out _, out _), Is.True);
+            Assert.That(chain.TryGetWreckPlace(out _, out bool isTop), Is.True);
+            Assert.That(isTop, Is.True);
+            Pull(chain, 1f);
+            Assert.That(chain.FreeWreck.Value.Position.Z, Is.EqualTo(ShipChain.SalvageLaneOffset).Within(1e-3f));
+        }
+
         [Test]
         public void Salvage_NeedsAlignedAndStoppedTrain()
         {

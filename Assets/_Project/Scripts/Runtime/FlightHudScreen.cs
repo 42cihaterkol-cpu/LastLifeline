@@ -201,7 +201,7 @@ namespace Game.Runtime
                 leftBannerY = Mathf.Max(bannerY, map.yMax + MiniMapPanel.Gap);
                 if (MiniMapPanel.IsShownOn(state.Screen, state.IsDocked, state.IsGameOver))
                 {
-                    _miniMap.Draw(map);
+                    _miniMap.Draw(map, state.Chain);
                     MiniMapPixels = map;
                 }
             }

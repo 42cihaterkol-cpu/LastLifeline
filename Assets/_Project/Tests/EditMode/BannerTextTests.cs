@@ -37,6 +37,7 @@ namespace Game.Tests.EditMode
             Assert.That(Text(texts, TelegraphKind.VipArrived, 4), Is.EqualTo("VIP yolcu: S4 pazarında"));
             Assert.That(Text(texts, TelegraphKind.VipLeft, 4), Is.EqualTo("VIP yolcu ayrıldı: S4"));
             Assert.That(Text(texts, TelegraphKind.WreckSighted), Is.EqualTo("Enkaz sinyali: ileride, alt şeritte."));
+            Assert.That(Text(texts, TelegraphKind.WreckSighted, 1), Is.EqualTo("Enkaz sinyali: ileride, üst şeritte."));
             Assert.That(texts.Delivery(5, 320), Is.EqualTo("Teslimat: S5, +320 kr"));
         }
 
