@@ -67,9 +67,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.ShipChainController
   shipController: {fileID: 1220579634340670424}
   initialModules:
-  - {fileID: 11400000, guid: c9be26cc2a55cbe4199bb025431d4e6b, type: 2}
-  - {fileID: 11400000, guid: c9be26cc2a55cbe4199bb025431d4e6b, type: 2}
   - {fileID: 11400000, guid: dd744d87f9569c24ea9aad38269f476c, type: 2}
+  - {fileID: 11400000, guid: b2000012c8a34d6e9a1f5c2b8e0d4b12, type: 2}
   loadInitialModules: 1
   insertableModule: {fileID: 11400000, guid: b2000013c8a34d6e9a1f5c2b8e0d4b13, type: 2}
   derelictModule: {fileID: 0}

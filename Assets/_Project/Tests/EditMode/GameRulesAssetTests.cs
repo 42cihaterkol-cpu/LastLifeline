@@ -45,7 +45,7 @@ namespace Game.Tests.EditMode
                 rules.WreckChance(false), rules.WreckChance(true),
                 rules.StormRouteCostFactor, rules.VipRewardFactor,
             };
-            float[] expected = { 100f, 500f, 22f, 2.3f, 0.2f, 0.6f, 8f, 1.5f };
+            float[] expected = { 100f, 300f, 22f, 2.3f, 0.2f, 0.6f, 8f, 1.5f };
             Assert.That(actual, Is.EqualTo(expected));
         }
 

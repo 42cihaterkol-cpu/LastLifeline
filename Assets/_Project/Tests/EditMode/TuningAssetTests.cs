@@ -203,7 +203,8 @@ namespace Game.Tests.EditMode
             Assert.That(economy.SpecialtyBonusPercent, Is.EqualTo(25));
             Assert.That(economy.SpecialtyFactor, Is.EqualTo(1.25f));
             Assert.That(economy.FallbackValuePerUnit, Is.EqualTo(15f));
-            Assert.That(economy.DeliveryPayPercent, Is.EqualTo(80));
+            Assert.That(economy.StartPayPercent, Is.EqualTo(60));
+            Assert.That(economy.DeliveryPayPercent, Is.EqualTo(100));
         }
 
         [Test]

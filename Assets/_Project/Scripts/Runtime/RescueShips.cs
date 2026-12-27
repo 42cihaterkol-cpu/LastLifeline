@@ -39,6 +39,7 @@ namespace Game.Runtime
         private RepairArm _arm;
         private float _repairShipLead;
         private readonly string _packDoneText;
+        private readonly string _helpDoneText;
 
         /// <param name="rules">Ücret, süre ve mesafeler.</param>
         /// <param name="window">Soruların çizildiği pencere.</param>
@@ -50,8 +51,8 @@ namespace Game.Runtime
             GameRulesDefinition rules, MenuWindow window, CreditWallet wallet, ShipController ship, ShipChainController train,
             CorridorDefenseController defense)
         {
-            _fuel = new FuelRescue(rules.TankerPricing, rules.Tanker);
-            _hull = new HullRescue(rules.HullRescue);
+            _fuel = new FuelRescue(rules.TankerPricing, rules.Tanker, rules.BrokeHelpFuel);
+            _hull = new HullRescue(rules.HullRescue, helpsWhenBroke: rules.BrokeHelpFuel > 0f);
             _wallet = wallet;
             _ship = ship;
             _train = train;
@@ -59,6 +60,7 @@ namespace Game.Runtime
             _fuelOffer = new FuelOfferScreen(window, 0);
             _fuelOffer.SetPack(rules.TankerPricing.PackFuel, rules.TankerPricing.PackPrice);
             _packDoneText = Mathf.CeilToInt(rules.TankerPricing.PackFuel) + " yakıt alındı, sefer devam ediyor.";
+            _helpDoneText = "Yardım yakıtı alındı, sefer devam ediyor.";
             _hullOffer = new FuelOfferScreen(
                 window, 0, "KOKPİT PARÇALANDI", "Acil yardım gemisi çağrılsın mı?", "Hayır, gemi patlasın");
         }
@@ -126,7 +128,7 @@ namespace Game.Runtime
 
             if (!IsActive)
             {
-                return _hull.TryOffer(_train.Chain, isDocked) || TryOfferFuel(isDocked) ? RescueEvent.Offered : RescueEvent.None;
+                return TryOfferHull(isDocked) || TryOfferFuel(isDocked) ? RescueEvent.Offered : RescueEvent.None;
             }
 
             RescueEvent result = _hull.IsActive ? StepHull(deltaTime) : StepFuel(deltaTime);
@@ -148,7 +150,8 @@ namespace Game.Runtime
         /// <summary>Açık soruyu çizer.</summary>
         public MenuAction Draw()
             => _hull.Phase == RescuePhase.Offer
-                ? _hullOffer.Draw(_wallet.CanAfford(_hull.Price))
+                ? _hullOffer.Draw(_wallet.CanAfford(_hull.PriceFor(_wallet)))
+                : _fuel.HelpsWhenBroke(_wallet) ? _fuelOffer.Draw(affordable: true)
                 : _fuelOffer.Draw(
                     _wallet.CanAfford(_fuel.PriceOf(TankerOption.FullTank)),
                     _fuel.IsOffered(TankerOption.EmergencyPack),
@@ -160,6 +163,11 @@ namespace Game.Runtime
         public bool TryAccept(TankerOption option, out string notice)
         {
             bool isHull = _hull.Phase == RescuePhase.Offer;
+            if (!isHull && _fuel.HelpsWhenBroke(_wallet))
+            {
+                option = TankerOption.BrokeHelp;
+            }
+
             notice = isHull ? "Acil yardım gemisi yolda." : "Acil yakıt tankeri yolda.";
             if (isHull ? !_hull.TryAccept(_wallet) : !_fuel.TryAccept(_wallet, option))
             {
@@ -176,7 +184,9 @@ namespace Game.Runtime
             }
             else
             {
-                FuelDoneText = option == TankerOption.EmergencyPack ? _packDoneText : "Depo doldu, sefer devam ediyor.";
+                FuelDoneText = option == TankerOption.EmergencyPack ? _packDoneText
+                    : option == TankerOption.BrokeHelp ? _helpDoneText
+                    : "Depo doldu, sefer devam ediyor.";
                 _tankerView.Show(place.position, place.rotation, _fuel.TankerOffset);
             }
 
@@ -198,12 +208,29 @@ namespace Game.Runtime
             return GameOverCause.HullLost;
         }
 
+        private bool TryOfferHull(bool isDocked)
+        {
+            if (!_hull.TryOffer(_train.Chain, isDocked))
+            {
+                return false;
+            }
+
+            _hullOffer.SetPrice(_hull.PriceFor(_wallet));
+            return true;
+        }
+
         private bool TryOfferFuel(bool isDocked)
         {
             ShipFlightState state = _ship.CurrentState;
             if (!_fuel.TryOffer(GameOverRules.IsStranded(isDocked, state.Fuel), Mathf.Max(0f, state.MaxFuel - state.Fuel)))
             {
                 return false;
+            }
+
+            if (_fuel.HelpsWhenBroke(_wallet))
+            {
+                _fuelOffer.SetBrokeHelp(_fuel.FuelOf(TankerOption.BrokeHelp), _wallet.Balance);
+                return true;
             }
 
             _fuelOffer.SetFullTank(_fuel.MissingFuel, _fuel.PriceOf(TankerOption.FullTank));

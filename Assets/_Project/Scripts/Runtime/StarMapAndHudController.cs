@@ -111,6 +111,10 @@ namespace Game.Runtime
         private const int StartStation = StationContracts.AlphaDock;
         private const string ExpeditionHint = "Rota keşfedilmemiş istasyonda bitiyor; önce oraya var, sonra devam et.";
         private const string DepartHint = "D / W ile yola çık.";
+        private JourneyGrowth _growth;
+
+        // Bu varışta artan ücret; durum yazısına bir kez eklenir
+        private int _raisedPay;
         private AudioFeedback _audio;
 
         /// <summary>Oyunun asset'teki genel kuralları. O(1).</summary>
@@ -206,6 +210,7 @@ namespace Game.Runtime
             if (chainController != null)
             {
                 chainController.StartingCargoValuePerUnit = Economy.FallbackValuePerUnit;
+                chainController.StartingCargoUnits = rules.Growth.StartCargoUnits;
             }
 
             _trackPanel = new TrackMapPanel(Economy);
@@ -226,6 +231,7 @@ namespace Game.Runtime
 
             _reputationModel = new ReputationModel(rules.StartingReputation);
             _wallet = new CreditWallet(rules.StartingCredits);
+            _growth = new JourneyGrowth(rules.Growth, Economy);
             _victory = new VictoryRules(rules.GoalStations, rules.GoalEarnings, rules.GoalOpenedStations, rules.GoalWrecks);
             _missions = new MissionPanel(_victory);
             _flightHud = new FlightHudScreen(_hudTexts, new WagonBar(_hudTexts, LoadSilhouettes(), Turret.Ammo),
@@ -234,7 +240,7 @@ namespace Game.Runtime
             _wrecks = new WreckSchedule((uint)System.Environment.TickCount * 0x85EBCA6Bu, rules.Wreck);
             _camera = Camera.main;
             _rescues = new RescueShips(rules, _menuWindow, _wallet, shipController, chainController, defenseController);
-            _pauseScreen = new PauseScreen(_menuWindow);
+            _pauseScreen = new PauseScreen(_menuWindow, rules.Sound.StepPercent);
             _gameOverScreen = new GameOverScreen(_menuWindow);
             _victoryScreen = new VictoryScreen(_menuWindow, story.VictoryText);
             _introScreen = new IntroScreen(_menuWindow, story.IntroText);
@@ -265,6 +271,7 @@ namespace Game.Runtime
             _timeCompass.Initialize(this, shipController, chainController, defenseController, Economy.RewindPrice,
                 rules.RewindHoldSeconds, rules.RewindSpeed);
             _audio = new GameObject("AudioFeedback").AddComponent<AudioFeedback>();
+            _audio.Configure(rules.Sound, chainController);
         }
 
         private void OnEnable()
@@ -317,6 +324,7 @@ namespace Game.Runtime
                 defenseController.ConfigureTurrets(Turret);
             }
 
+            RefreshDanger();
             ArriveAtStation();
             _rescues.Build(_stationScreen);
         }
@@ -749,7 +757,7 @@ namespace Game.Runtime
             }
             else if (current == GameScreen.PauseMenu)
             {
-                HandleMenuAction(_pauseScreen.Draw(_routePlan.IsDocked, _audio != null && _audio.IsMuted));
+                HandleMenuAction(_pauseScreen.Draw(_routePlan.IsDocked, _audio.Volume));
             }
             else if (current == GameScreen.Victory)
             {
@@ -806,6 +814,7 @@ namespace Game.Runtime
             SetUndocked();
             if (defenseController != null)
             {
+                RefreshDanger();
                 defenseController.BeginLeg(firstLeg.Kind == RouteEdgeKind.Shortcut);
             }
 
@@ -881,6 +890,8 @@ namespace Game.Runtime
             }
 
             _missions.Refresh(_victory);
+            _raisedPay = _growth.RecordArrival(WagonCount, _victory.AverageProgress) ? _growth.PayPercent : 0;
+            GiveStationAid();
             if (won)
             {
                 _victoryScreen.SetEarnings(_victory.Earnings);
@@ -890,6 +901,48 @@ namespace Game.Runtime
             if (_storyLog.HasNote)
             {
                 _screenStack.Push(GameScreen.StoryNote);
+            }
+        }
+
+        /// <summary>Kokpit hariç bağlı vagon sayısı. O(1).</summary>
+        private int WagonCount => chainController != null && chainController.Chain != null ? chainController.Chain.AttachedCount - 1 : 0;
+
+        /// <summary>Pazardaki yeni yüklerin ücreti (değerin yüzdesi); oyun büyüdükçe artar. O(1).</summary>
+        public int PayPercent => _growth.PayPercent;
+
+        /// <summary>Yolun tehlikesini trenin boyuna ve görevlere göre ayarlar. O(1), 0 GC.</summary>
+        private void RefreshDanger()
+        {
+            if (defenseController != null)
+            {
+                defenseController.SetGrowth(rules.Growth, _growth.DangerLevel(WagonCount));
+            }
+        }
+
+        /// <summary>Yük taşıyamaz hâle gelmiş ve parası yetmeyen oyuncuya bedava onarım veya yük vagonu verir. Varışta bir kez çağrılır. O(n).</summary>
+        private void GiveStationAid()
+        {
+            ModuleDefinition freight = _stationScreen.FindPurchasable(ModuleKind.Freight);
+            if (freight == null || chainController == null || chainController.Chain == null)
+            {
+                return;
+            }
+
+            StationPrices prices = _stationScreen.Prices;
+            StationServices.CheckBuyModule(
+                chainController.Chain, _wallet.Balance, _reputationModel, ModuleKind.Freight, out int freightPrice, prices);
+            switch (StationAid.Check(
+                chainController.Chain, _wallet.Balance, freightPrice, StationServices.RepairPrice(_reputationModel, prices),
+                out DLNode<ShipModuleState> broken))
+            {
+                case AidKind.RepairWagon:
+                    chainController.Chain.RepairModuleFull(broken);
+                    _statusNotice = "İstasyon arızalı yük vagonunu bedava onardı. T: pazardan yük al.";
+                    break;
+                case AidKind.FreightWagon:
+                    chainController.AttachModuleLast(freight);
+                    _statusNotice = "Yük vagonun kalmadı: istasyon bedava bir yük vagonu verdi. T: pazardan yük al.";
+                    break;
             }
         }
 
@@ -1168,7 +1221,7 @@ namespace Game.Runtime
             return silhouettes;
         }
 
-        /// <summary>Durum yazısı; varışta kazanılan tutarı ilk çizimde bir kez ekler. O(1).</summary>
+        /// <summary>Durum yazısı; varışta kazanılan tutarı ve artan ücreti ilk çizimde bir kez ekler. O(1).</summary>
         private string StatusNotice()
         {
             if (_deliveryNotice != null)
@@ -1179,6 +1232,12 @@ namespace Game.Runtime
                 }
 
                 _deliveryNotice = null;
+            }
+
+            if (_raisedPay > 0)
+            {
+                _statusNotice += " Yüklerin ücreti arttı: %" + _raisedPay + ".";
+                _raisedPay = 0;
             }
 
             return _statusNotice;
@@ -1212,6 +1271,7 @@ namespace Game.Runtime
 
             if (_mapDirty)
             {
+                RefreshDanger(); // haritadaki yağmur yüzdesi trenin şimdiki boyuna göredir
                 RefreshRouteMap();
             }
         }
@@ -1564,14 +1624,20 @@ namespace Game.Runtime
                 case MenuAction.CloseNote:
                     CloseNote();
                     break;
-                case MenuAction.OpenMap:
-                    _screenStack.Push(GameScreen.StarMapEditor);
-                    break;
                 case MenuAction.OpenLeaderboard:
                     OpenLeaderboard();
                     break;
                 case MenuAction.ToggleAudio:
-                    ToggleAudio();
+                    _audio.Volume.ToggleMuted();
+                    ApplyVolume();
+                    break;
+                case MenuAction.LowerVolume:
+                    _audio.Volume.Lower();
+                    ApplyVolume();
+                    break;
+                case MenuAction.RaiseVolume:
+                    _audio.Volume.Raise();
+                    ApplyVolume();
                     break;
                 case MenuAction.Restart:
                     RestartScene();
@@ -1591,18 +1657,12 @@ namespace Game.Runtime
             }
         }
 
-        private void ToggleAudio()
+        /// <summary>Yeni ses düzeyini uygular, kaydeder ve duyulsun diye bir tık sesi çalar. O(P).</summary>
+        private void ApplyVolume()
         {
-            if (_audio == null)
-            {
-                return;
-            }
-
-            _audio.ToggleMuted();
-            if (!_audio.IsMuted)
-            {
-                _audio.Play(SfxKind.Click);
-            }
+            _audio.ApplyVolume();
+            _audio.SaveVolume();
+            _audio.Play(SfxKind.Click);
         }
 
         private void TriggerGameOver(GameOverCause cause)

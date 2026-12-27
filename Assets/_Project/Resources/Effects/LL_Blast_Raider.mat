@@ -27,11 +27,12 @@ Material:
     m_Floats:
     - _Age: 0
     - _Brightness: 1
+    - _DepthPull: 1.2
     - _Gain: 1.1
     - _Length: 0.42
     - _Sparks: 24
     - _Width: 1
-    - _ZTest: 8
+    - _ZTest: 4
     m_Colors:
     - _CoreColor: {r: 1, g: 0.72, b: 0.74, a: 1}
     - _RingColor: {r: 1, g: 0.16, b: 0.2, a: 1}

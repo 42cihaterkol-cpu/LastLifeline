@@ -11,10 +11,12 @@ namespace Game.Simulation
     {
         private readonly RescueVisit _visit;
         private readonly int _priceFactor;
+        private readonly bool _helpsWhenBroke;
 
         /// <param name="tuning">Asset'ten gelen ücret katı, süreler ve mesafeler.</param>
+        /// <param name="helpsWhenBroke">Parası yetmeyen oyuncudan yalnızca kalan parası mı alınsın.</param>
         /// <exception cref="ArgumentOutOfRangeException">Ücret katı negatifse veya süre/mesafe pozitif değilse.</exception>
-        public HullRescue(in HullRescueTuning tuning)
+        public HullRescue(in HullRescueTuning tuning, bool helpsWhenBroke = false)
         {
             if (tuning.PriceFactor < 0)
             {
@@ -22,6 +24,7 @@ namespace Game.Simulation
             }
 
             _priceFactor = tuning.PriceFactor;
+            _helpsWhenBroke = helpsWhenBroke;
             _visit = new RescueVisit(
                 tuning.ApproachSeconds, tuning.RepairSeconds, tuning.LeaveSeconds, tuning.StartDistance, tuning.ExitDistance);
         }
@@ -59,7 +62,19 @@ namespace Game.Simulation
             => chain != null && _visit.TryOffer(GameOverRules.IsHullLost(isDocked, chain.Hull.Value.Integrity));
 
         /// <summary>Ücreti düşer ve gemiyi yola çıkarır. Teklif açık değilse veya kredi yetmezse hiçbir şey değişmez.</summary>
-        public bool TryAccept(CreditWallet wallet) => _visit.TryAccept(wallet, Price);
+        public bool TryAccept(CreditWallet wallet) => _visit.TryAccept(wallet, PriceFor(wallet));
+
+        /// <summary>Oyuncunun ödeyeceği ücret (kr): parası yetmiyorsa ve yardım açıksa kalan parası.</summary>
+        /// <exception cref="ArgumentNullException"><paramref name="wallet"/> null ise.</exception>
+        public int PriceFor(CreditWallet wallet)
+        {
+            if (wallet == null)
+            {
+                throw new ArgumentNullException(nameof(wallet));
+            }
+
+            return _helpsWhenBroke ? Math.Min(Price, wallet.Balance) : Price;
+        }
 
         /// <summary>Teklifi geri çevirir; açık teklif yoksa etkisizdir.</summary>
         public void Decline() => _visit.Decline();

@@ -13,7 +13,11 @@ namespace Game.Runtime
     {
         [Header("Başlangıç")]
         [SerializeField, Range(ReputationModel.MinReputation, ReputationModel.MaxReputation)] private float startingReputation = 100f;
-        [SerializeField, Min(0)] private int startingCredits = 500;
+        [SerializeField, Min(0)] private int startingCredits = 300;
+        [Tooltip("Küçük trenle kolay başlama ve büyüdükçe artan ücret ile tehlike. Asteroit ve korsan asset'leri büyümüş trenin sayılarıdır.")]
+        [SerializeField] private GrowthTuning growth = GrowthTuning.Default;
+        [Tooltip("Yolda yakıtı biten ve parası yetmeyen oyuncuya, kalan parasına verilen yakıt. 0 = yardım yok (kokpit onarımı da yapılmaz).")]
+        [SerializeField, Min(0f)] private float brokeHelpFuel = 60f;
 
         [Header("Görevler (hepsi bitince zafer)")]
         [Tooltip("En az bir teslimat yapılması gereken farklı istasyon sayısı.")]
@@ -53,6 +57,10 @@ namespace Game.Runtime
         [SerializeField] private ThrusterTuning thrusters = ThrusterTuning.Default;
         [Tooltip("Yok olan vagonun patlaması: halkanın yarıçapı, süre (sn) ve kıvılcım sayısı (en çok 24).")]
         [SerializeField] private BlastSettings wagonBlast = BlastSettings.Wagon;
+
+        [Header("Ses")]
+        [Tooltip("Olay sesinin mesafeyle kısılması (m) ve ESC menüsündeki ses adımı. Step Percent 100'ü tam bölmelidir.")]
+        [SerializeField] private SoundTuning sound = SoundTuning.Default;
 
         [Header("Enkaz Avcılığı")]
         [Tooltip("Güvenli etapta yan şeritte enkaz çıkma olasılığı; 0 = hiç, 1 = her etap.")]
@@ -102,6 +110,9 @@ namespace Game.Runtime
 
         public float StartingReputation => startingReputation;
         public int StartingCredits => startingCredits;
+        public GrowthTuning Growth => growth;
+        public float BrokeHelpFuel => brokeHelpFuel;
+        public SoundTuning Sound => sound;
         public int GoalStations => goalStations;
         public int GoalEarnings => goalEarnings;
         public int GoalOpenedStations => goalOpenedStations;

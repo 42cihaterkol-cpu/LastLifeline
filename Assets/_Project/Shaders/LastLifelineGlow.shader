@@ -11,6 +11,8 @@ Shader "LastLifeline/Glow"
         _Gain ("Glow Strength", Range(0, 5)) = 1.1
         [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("Depth Test", Float) = 4
 
+        _DepthPull ("Blast Pull Toward Camera (m)", Range(0, 3)) = 1
+
         [Header(Written by scripts)]
         _Age ("Blast Age (0..1)", Range(0, 1)) = 0
         _Sparks ("Spark Count", Float) = 24
@@ -58,6 +60,7 @@ Shader "LastLifeline/Glow"
                 float _Length;
                 float _Width;
                 float _Brightness;
+                float _DepthPull;
             CBUFFER_END
 
             struct Attributes
@@ -172,6 +175,10 @@ Shader "LastLifeline/Glow"
                 }
 
                 output.positionHCS = TransformWorldToHClip(positionWS);
+
+                // Derinlik biraz öne alınır, ekrandaki yer değişmez: patlama kendi vagonuna gömülmez ama istasyonun arkasında kalır
+                float4 pulled = TransformWorldToHClip(positionWS + GetWorldSpaceNormalizeViewDir(positionWS) * _DepthPull);
+                output.positionHCS.z = pulled.z / pulled.w * output.positionHCS.w;
                 return output;
             }
 

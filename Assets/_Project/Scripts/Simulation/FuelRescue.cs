@@ -26,6 +26,9 @@ namespace Game.Simulation
 
         /// <summary>Sabit ücretli, sabit miktarlı acil paket.</summary>
         EmergencyPack = 1,
+
+        /// <summary>Parası hiçbir seçeneğe yetmeyen oyuncuya, kalan parasına verilen az yakıt.</summary>
+        BrokeHelp = 2,
     }
 
     /// <summary>
@@ -46,15 +49,22 @@ namespace Game.Simulation
 
         private readonly RescueVisit _visit;
         private readonly TankerPricing _pricing;
+        private readonly float _brokeFuel;
         private float _orderedFuel;
 
         /// <param name="pricing">Asset'ten gelen ücretler ve paket miktarı.</param>
         /// <param name="tuning">Asset'ten gelen süreler ve mesafeler.</param>
+        /// <param name="brokeFuel">Parası yetmeyen oyuncuya verilen yakıt; 0 ise yardım yoktur.</param>
         /// <exception cref="ArgumentOutOfRangeException">
         /// Ücretlerden biri negatifse veya paket yakıtı, süre ya da mesafe pozitif değilse.
         /// </exception>
-        public FuelRescue(in TankerPricing pricing, in TankerTuning tuning)
+        public FuelRescue(in TankerPricing pricing, in TankerTuning tuning, float brokeFuel = 0f)
         {
+            if (!(brokeFuel >= 0f))
+            {
+                throw new ArgumentOutOfRangeException(nameof(brokeFuel), brokeFuel, "Yardım yakıtı negatif olamaz.");
+            }
+
             if (pricing.PackPrice < 0 || !(pricing.FillPricePerUnit >= 0f))
             {
                 throw new ArgumentOutOfRangeException(nameof(pricing), "Tanker ücretleri negatif olamaz.");
@@ -66,6 +76,7 @@ namespace Game.Simulation
             }
 
             _pricing = pricing;
+            _brokeFuel = brokeFuel;
             _visit = new RescueVisit(
                 tuning.ApproachSeconds, tuning.RefuelSeconds, tuning.LeaveSeconds, tuning.StartDistance, tuning.ExitDistance);
         }
@@ -109,12 +120,30 @@ namespace Game.Simulation
 
         /// <summary>Seçenek bu teklifte sunuluyor mu: acil paket yalnızca eksik yakıt paketten fazlaysa görünür.</summary>
         public bool IsOffered(TankerOption option)
-            => option == TankerOption.FullTank || MissingFuel > _pricing.PackFuel;
+            => option == TankerOption.FullTank || (option == TankerOption.EmergencyPack && MissingFuel > _pricing.PackFuel);
+
+        /// <summary>Oyuncunun parası sunulan hiçbir seçeneğe yetmiyor ve tanker yine de yardım ediyor mu.</summary>
+        /// <exception cref="ArgumentNullException"><paramref name="wallet"/> null ise.</exception>
+        public bool HelpsWhenBroke(CreditWallet wallet)
+        {
+            if (wallet == null)
+            {
+                throw new ArgumentNullException(nameof(wallet));
+            }
+
+            return _brokeFuel > 0f && !wallet.CanAfford(PriceOf(TankerOption.FullTank))
+                && !(IsOffered(TankerOption.EmergencyPack) && wallet.CanAfford(PriceOf(TankerOption.EmergencyPack)));
+        }
 
         /// <summary>Seçenekle depoya girecek yakıt.</summary>
-        public float FuelOf(TankerOption option) => option == TankerOption.EmergencyPack ? _pricing.PackFuel : MissingFuel;
+        public float FuelOf(TankerOption option) => option switch
+        {
+            TankerOption.EmergencyPack => _pricing.PackFuel,
+            TankerOption.BrokeHelp => Math.Min(_brokeFuel, MissingFuel),
+            _ => MissingFuel,
+        };
 
-        /// <summary>Seçeneğin ücreti (kr); depoyu doldurmanın küsuratı yukarı yuvarlanır.</summary>
+        /// <summary>Seçeneğin ücreti (kr); depoyu doldurmanın küsuratı yukarı yuvarlanır. Yardımın sabit ücreti yoktur, kalan para alınır.</summary>
         public int PriceOf(TankerOption option)
             => option == TankerOption.EmergencyPack ? _pricing.PackPrice : FillPrice(MissingFuel);
 
@@ -126,7 +155,13 @@ namespace Game.Simulation
         /// <exception cref="ArgumentNullException"><paramref name="wallet"/> null ise.</exception>
         public bool TryAccept(CreditWallet wallet, TankerOption option)
         {
-            if (!IsOffered(option) || !_visit.TryAccept(wallet, PriceOf(option)))
+            bool isHelp = option == TankerOption.BrokeHelp;
+            if (isHelp ? !HelpsWhenBroke(wallet) : !IsOffered(option))
+            {
+                return false;
+            }
+
+            if (!_visit.TryAccept(wallet, isHelp ? wallet.Balance : PriceOf(option)))
             {
                 return false;
             }

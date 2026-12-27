@@ -11,9 +11,10 @@ namespace Game.Runtime
 
         /// <summary>Okunan enkaz kaydı kapansın; varsa sıradaki kayıt gelsin.</summary>
         CloseNote,
-        OpenMap,
         OpenLeaderboard,
         ToggleAudio,
+        LowerVolume,
+        RaiseVolume,
         Restart,
         Quit,
 

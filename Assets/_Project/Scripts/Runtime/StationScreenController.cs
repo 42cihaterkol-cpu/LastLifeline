@@ -825,6 +825,7 @@ namespace Game.Runtime
                 return;
             }
 
+            _market.PayPercent = hudController.PayPercent;
             _market.Open(station);
             ClearPlatform();
             int count = Mathf.Min(_contractBook.GetCount(station), StationMarket.VipOfferId - 1);

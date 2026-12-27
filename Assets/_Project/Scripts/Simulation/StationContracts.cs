@@ -117,9 +117,12 @@ namespace Game.Simulation
 
         /// <summary>Teslim ücreti: taban değerin <see cref="EconomyRules.DeliveryPayPercent"/> kadarı, primliyse prim eklenir. O(1), 0 GC.</summary>
         public static float GetReward(int originNodeId, ModuleKind kind, float baseValue, EconomyRules economy = null)
+            => GetReward(originNodeId, kind, baseValue, economy ?? EconomyRules.Default, (economy ?? EconomyRules.Default).DeliveryPayPercent);
+
+        /// <summary>Teslim ücreti: taban değerin <paramref name="payPercent"/> kadarı, primliyse prim eklenir. O(1), 0 GC.</summary>
+        public static float GetReward(int originNodeId, ModuleKind kind, float baseValue, EconomyRules economy, int payPercent)
         {
-            economy ??= EconomyRules.Default;
-            float pay = baseValue * economy.DeliveryPayPercent / 100f;
+            float pay = baseValue * payPercent / 100f;
             return HasSpecialtyBonus(originNodeId, kind) ? pay * economy.SpecialtyFactor : pay;
         }
     }

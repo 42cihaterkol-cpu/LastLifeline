@@ -27,14 +27,15 @@ namespace Game.Simulation
         /// <param name="secondTrackPrice">İkinci hattın ücreti (kr).</param>
         /// <param name="thirdTrackPrice">Üçüncü ve sonraki hatların ücreti (kr).</param>
         /// <param name="specialtyBonusPercent">Vega yolcusu ve Helios biyo yükünün primi (yüzde).</param>
-        /// <param name="deliveryPayPercent">Yük ve VIP için ödenen oran, taban değerin yüzdesi.</param>
+        /// <param name="deliveryPayPercent">Yük ve VIP için ödenen oran, taban değerin yüzdesi; oyun büyüyünce ulaşılır.</param>
+        /// <param name="startPayPercent">Oyunun başındaki oran; verilmezse baştan sona <paramref name="deliveryPayPercent"/> ödenir.</param>
         /// <param name="fallbackValuePerUnit">Değeri yazılmamış yükün birim ücreti (kr).</param>
         /// <exception cref="ArgumentOutOfRangeException">Fiyat negatifse veya yüzde 0-100 dışındaysa.</exception>
         public EconomyRules(
             int repairKitPrice, int rewindPrice, int sellRatePercent, int scrapRatePercent, int wrongStationPercent, int spoiledCargoPercent,
             int firstTrackPrice = 400, int secondTrackPrice = 700, int thirdTrackPrice = 1000,
             int specialtyBonusPercent = StationContracts.SpecialtyBonusPercent, int fallbackValuePerUnit = 30,
-            int deliveryPayPercent = 100)
+            int deliveryPayPercent = 100, int startPayPercent = -1)
         {
             RepairKitPrice = InRange(repairKitPrice, int.MaxValue, nameof(repairKitPrice));
             RewindPrice = InRange(rewindPrice, int.MaxValue, nameof(rewindPrice));
@@ -49,6 +50,9 @@ namespace Game.Simulation
             SpecialtyBonusPercent = InRange(specialtyBonusPercent, 1000, nameof(specialtyBonusPercent));
             SpecialtyFactor = (100 + specialtyBonusPercent) / 100f;
             DeliveryPayPercent = InRange(deliveryPayPercent, 1000, nameof(deliveryPayPercent));
+            StartPayPercent = startPayPercent == -1
+                ? DeliveryPayPercent
+                : InRange(startPayPercent, DeliveryPayPercent, nameof(startPayPercent));
             FallbackValuePerUnit = InRange(fallbackValuePerUnit, int.MaxValue, nameof(fallbackValuePerUnit));
         }
 
@@ -64,8 +68,15 @@ namespace Game.Simulation
         /// <summary>Bozulmuş biyo yükün ödenen oranı (0..1).</summary>
         public float SpoiledValueFactor { get; }
 
-        /// <summary>Teslimat ücretinin genel ayarı: yükün taban değerinin ödenen yüzdesi.</summary>
+        /// <summary>Teslimat ücretinin genel ayarı: oyun büyüyünce yükün taban değerinin ödenen yüzdesi.</summary>
         public int DeliveryPayPercent { get; }
+
+        /// <summary>Oyunun başında ödenen yüzde.</summary>
+        public int StartPayPercent { get; }
+
+        /// <summary>Verilen kademede (0..1) ödenen yüzde. O(1), 0 GC.</summary>
+        public int PayPercentAt(float level)
+            => StartPayPercent + (int)MathF.Round((DeliveryPayPercent - StartPayPercent) * Math.Clamp(level, 0f, 1f));
 
         public int SpecialtyBonusPercent { get; }
 

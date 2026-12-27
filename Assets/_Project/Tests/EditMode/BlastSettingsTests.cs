@@ -1,3 +1,4 @@
+using System.IO;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -10,6 +11,16 @@ namespace Game.Tests.EditMode
     public sealed class BlastSettingsTests
     {
         private const string Effects = "Assets/_Project/Resources/Effects/";
+
+        /// <summary>Kamera ile patlama arasında istasyon varsa patlama görünmez: ışık derinliğe bakarak çizilir.</summary>
+        [TestCase("LL_Blast_Rock")]
+        [TestCase("LL_Blast_Raider")]
+        [TestCase("LL_Blast_Wagon")]
+        public void Blasts_StayBehindTheStation(string material)
+        {
+            string text = File.ReadAllText(Effects + material + ".mat");
+            Assert.That(text.Contains("- _ZTest: 4\n") || text.Contains("- _ZTest: 4\r\n"), Is.True, "4 = önündeki nesne örter; 8 = her şeyin üstüne çizilir.");
+        }
 
         [Test]
         public void Wagon_IsTheBiggest_AndRockTheSmallest()

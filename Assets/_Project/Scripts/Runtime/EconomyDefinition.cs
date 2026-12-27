@@ -20,8 +20,10 @@ namespace Game.Runtime
         [SerializeField, Range(0, 100)] private int scrapRatePercent = ShipChain.ScrapRatePercent;
 
         [Header("Yük Ödemesi (tam ücretin yüzdesi)")]
-        [Tooltip("Pazardaki her yükün ve VIP'nin ücreti; yükün kendi değerinin yüzdesi. Bütün kazancı birden ayarlar.")]
-        [SerializeField, Range(0, 200)] private int deliveryPayPercent = 80;
+        [Tooltip("Oyunun başında pazardaki her yükün ve VIP'nin ücreti; yükün kendi değerinin yüzdesi. Delivery Pay Percent'i aşamaz.")]
+        [SerializeField, Range(0, 200)] private int startPayPercent = 60;
+        [Tooltip("Tren ve görevler büyüyünce ulaşılan ücret. Aradaki artışın hızı GameRules > Growth içindedir.")]
+        [SerializeField, Range(0, 200)] private int deliveryPayPercent = 100;
         [Tooltip("Yük, hedefi olmayan istasyonda bırakılınca.")]
         [SerializeField, Range(0, 100)] private int wrongStationPercent = 40;
         [Tooltip("Biyo yük bozulunca.")]
@@ -39,6 +41,7 @@ namespace Game.Runtime
         /// <summary>Değerleri simülasyonun okuduğu değişmez kurallara çevirir; oyun açılırken bir kez çağrılır. O(1).</summary>
         public EconomyRules ToRules() => new EconomyRules(
             repairKitPrice, rewindPrice, sellRatePercent, scrapRatePercent, wrongStationPercent, spoiledCargoPercent,
-            firstTrackPrice, secondTrackPrice, thirdTrackPrice, specialtyBonusPercent, fallbackValuePerUnit, deliveryPayPercent);
+            firstTrackPrice, secondTrackPrice, thirdTrackPrice, specialtyBonusPercent, fallbackValuePerUnit, deliveryPayPercent,
+            Mathf.Min(startPayPercent, deliveryPayPercent));
     }
 }

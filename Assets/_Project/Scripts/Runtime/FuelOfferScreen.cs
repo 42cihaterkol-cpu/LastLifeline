@@ -71,6 +71,16 @@ namespace Game.Runtime
             AcceptText = "Depoyu doldur: " + units + " yakıt (" + price + " kr)";
         }
 
+        /// <summary>Parası yetmeyen oyuncuya sunulan yakıt yardımının yazıları; soru açılırken kurulur.</summary>
+        /// <param name="fuel">Verilecek yakıt.</param>
+        /// <param name="credits">Oyuncunun kalan parası; hepsi alınır.</param>
+        public void SetBrokeHelp(float fuel, int credits)
+        {
+            _fullTankUnits = -1; // sonraki teklif yazıları yeniden kursun
+            PriceText = credits > 0 ? "Kalan paran: " + credits + " kr" : "Bedava";
+            AcceptText = "Yardım iste: " + Mathf.CeilToInt(fuel) + " yakıt";
+        }
+
         /// <param name="affordable">Kredi ücrete yetiyorsa <c>true</c>; yetmezse bu düğme kapalıdır.</param>
         /// <param name="showPack">Acil paket sunuluyor mu.</param>
         /// <param name="packAffordable">Kredi acil pakete yetiyor mu.</param>

@@ -87,10 +87,33 @@ namespace Game.Tests.EditMode
         [Test]
         public void Pause_LabelsFollowTheState()
         {
-            Assert.That(PauseScreen.MapLabel(true), Is.EqualTo("Yıldız Haritası"));
-            Assert.That(PauseScreen.MapLabel(false), Is.EqualTo("Yıldız Haritası (seferde kilitli)"));
-            Assert.That(PauseScreen.AudioLabel(false), Is.EqualTo("Ses: Açık"));
-            Assert.That(PauseScreen.AudioLabel(true), Is.EqualTo("Ses: Kapalı"));
+            var screen = new PauseScreen(new MenuWindow(), 10);
+            var volume = new VolumeSetting(100, muted: false, step: 10);
+            Assert.That(screen.AudioLabel(volume), Is.EqualTo("Ses: %100"));
+            volume.Lower();
+            Assert.That(screen.AudioLabel(volume), Is.EqualTo("Ses: %90"));
+            Assert.That(screen.AudioLabel(volume), Is.SameAs(screen.AudioLabel(volume)), "Yazı her karede kurulmaz.");
+            volume.ToggleMuted();
+            Assert.That(screen.AudioLabel(volume), Is.EqualTo("Ses: Kapalı"));
+        }
+
+        /// <summary>Yıldız haritası ESC menüsünde yoktur; rota yalnızca istasyondaki ROTA düğmesinden ve M ile açılır.</summary>
+        [Test]
+        public void Pause_HasNoMapButton()
+            => Assert.That(System.Enum.GetNames(typeof(MenuAction)), Has.None.EqualTo("OpenMap"));
+
+        [Test]
+        public void FuelOffer_ShowsTheHelp_AndForgetsItOnTheNextOffer()
+        {
+            var screen = new FuelOfferScreen(new MenuWindow(), 0);
+            screen.SetFullTank(100f, 200);
+            screen.SetBrokeHelp(60f, 35);
+            Assert.That(screen.PriceText, Is.EqualTo("Kalan paran: 35 kr"));
+            Assert.That(screen.AcceptText, Is.EqualTo("Yardım iste: 60 yakıt"));
+            screen.SetBrokeHelp(60f, 0);
+            Assert.That(screen.PriceText, Is.EqualTo("Bedava"));
+            screen.SetFullTank(100f, 200);
+            Assert.That(screen.AcceptText, Is.EqualTo("Depoyu doldur: 100 yakıt (200 kr)"));
         }
 
         private static void AssertRow(LeaderboardScreen screen, int slot, Leaderboard board, int index)

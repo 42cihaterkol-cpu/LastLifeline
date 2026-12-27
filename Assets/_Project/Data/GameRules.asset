@@ -13,7 +13,17 @@ MonoBehaviour:
   m_Name: GameRules
   m_EditorClassIdentifier: Game.Runtime::Game.Runtime.GameRulesDefinition
   startingReputation: 100
-  startingCredits: 500
+  startingCredits: 300
+  growth:
+    StartWagons: 2
+    FullWagons: 6
+    WagonShare: 0.5
+    StartChance: 0.5
+    StartInterval: 1.5
+    StartRaidShips: 1
+    StartWaveStones: 2
+    StartCargoUnits: 10
+  brokeHelpFuel: 60
   goalStations: 6
   goalEarnings: 10000
   goalOpenedStations: 3
@@ -60,6 +70,12 @@ MonoBehaviour:
     Radius: 3.2
     Seconds: 1
     Sparks: 22
+  sound:
+    NearDistance: 8
+    FarDistance: 35
+    FarVolume: 0.15
+    StartPercent: 100
+    StepPercent: 10
   safeWreckChance: 0.2
   shortcutWreckChance: 0.6
   wreck:

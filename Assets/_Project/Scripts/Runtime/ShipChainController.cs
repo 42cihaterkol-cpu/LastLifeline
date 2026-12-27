@@ -66,6 +66,9 @@ namespace Game.Runtime
         /// <summary>Oyuna yüklü başlayan vagonun birim ücreti; HUD, <c>Awake</c> içinde ekonomi asset'inden verir. O(1).</summary>
         public float StartingCargoValuePerUnit { get; set; } = EconomyRules.Default.FallbackValuePerUnit;
 
+        /// <summary>Başlangıç yükünün birimi; HUD, <c>Awake</c> içinde kurallar asset'inden verir. O(1).</summary>
+        public int StartingCargoUnits { get; set; } = GrowthTuning.Default.StartCargoUnits;
+
         /// <summary>Son sabit durarak tamir işleminin kullanıcıya dönen mesajı.</summary>
         public string LastRepairMessage { get; private set; } = string.Empty;
 
@@ -144,11 +147,11 @@ namespace Game.Runtime
                     if (initialModules[i] != null)
                     {
                         DLNode<ShipModuleState> node = AttachModuleLast(initialModules[i]);
-                        // İlk biyo vagon hedefli yükle başlar; diğerleri pazardan yük almak için boştur
-                        if (!startingCargoLoaded && node != null && node.Value.Kind == ModuleKind.BioCargo)
+                        // Yük taşıyan ilk vagon hedefli yükle başlar; ilk sefer boş geçmesin
+                        if (!startingCargoLoaded && node != null && MarketRules.CarriesCargo(node.Value.Kind))
                         {
                             startingCargoLoaded = true;
-                            _chain.LoadPayload(node, node.Value.CargoCapacity);
+                            _chain.LoadPayload(node, StartingCargoUnits);
                             node.Value.CargoValue = node.Value.CurrentLoad * StartingCargoValuePerUnit;
                             node.Value.CargoDestinationId = StationContracts.CeresOutpost;
                             node.Value.CargoOriginId = StationContracts.AlphaDock;
@@ -621,7 +624,7 @@ namespace Game.Runtime
 
         private void HandleSegmentDetached(DLNode<ShipModuleState> detachedHead)
         {
-            AudioFeedback.Current?.Play(SfxKind.WagonDetach);
+            AudioFeedback.Current?.PlayAt(SfxKind.WagonDetach, detachedHead.Value.Position);
 
             if (shipController != null)
             {
@@ -674,7 +677,7 @@ namespace Game.Runtime
 
         private void HandleModuleDestroyed(DLNode<ShipModuleState> destroyedNode)
         {
-            AudioFeedback.Current?.Play(SfxKind.Explosion);
+            AudioFeedback.Current?.PlayAt(SfxKind.Explosion, destroyedNode.Value.Position);
 
             int id = destroyedNode.Value.ModuleId;
             if ((uint)id < (uint)_viewsById.Length && _viewsById[id] != null)

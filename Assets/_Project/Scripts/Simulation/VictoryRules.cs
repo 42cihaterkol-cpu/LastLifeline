@@ -115,6 +115,27 @@ namespace Game.Simulation
             _ => RequiredEarnings,
         };
 
+        /// <summary>Dört görevin ortalama ilerlemesi (0..1); hedefi 0 olan görev sayılmaz. O(1), 0 GC.</summary>
+        public float AverageProgress
+        {
+            get
+            {
+                float sum = 0f;
+                int counted = 0;
+                for (int i = 0; i < MissionCount; i++)
+                {
+                    int target = TargetOf((Mission)i);
+                    if (target > 0)
+                    {
+                        sum += Math.Min(1f, ProgressOf((Mission)i) / (float)target);
+                        counted++;
+                    }
+                }
+
+                return sum / counted;
+            }
+        }
+
         /// <summary>Görev bitti mi. O(1), 0 GC.</summary>
         public bool IsDone(Mission mission) => ProgressOf(mission) >= TargetOf(mission);
 

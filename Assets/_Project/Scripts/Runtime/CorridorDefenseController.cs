@@ -96,8 +96,21 @@ namespace Game.Runtime
             _showers.RestoreStorm(active);
         }
 
+        // Verilmezse asset'teki tam zorluk geçerlidir
+        private GrowthTuning _growth = GrowthTuning.Default;
+        private float _dangerLevel = 1f;
+
+        /// <summary>Yolun zorluk kademesini ayarlar; istasyondayken ve kalkışta çağrılır, etap boyunca değişmez. O(1), 0 GC.</summary>
+        /// <param name="growth">Kademe 0'ın sayıları.</param>
+        /// <param name="level">Kademe (0..1); 1'de asset'teki sayılar aynen geçerlidir.</param>
+        public void SetGrowth(in GrowthTuning growth, float level)
+        {
+            _growth = growth;
+            _dangerLevel = level;
+        }
+
         /// <summary>Asset'teki değerler; Play Mode'da değiştirilirse hemen geçerli olur. O(1), 0 GC.</summary>
-        private ShowerSettings CurrentShowers => new ShowerSettings
+        private ShowerSettings CurrentShowers => _growth.Ease(new ShowerSettings
         {
             SpawnIntervalSeconds = asteroidWaves.SpawnIntervalSeconds,
             StormSpawnIntervalScale = asteroidWaves.StormSpawnIntervalScale,
@@ -105,10 +118,10 @@ namespace Game.Runtime
             ShortcutChance = asteroidWaves.ShortcutShowerChance,
             StormChance = asteroidWaves.StormShowerChance,
             GraceSeconds = asteroidWaves.ShowerGraceSeconds,
-        };
+        }, _dangerLevel);
 
         /// <summary>Asset'teki baskın değerleri; Play Mode'da değiştirilirse hemen geçerli olur. O(1), 0 GC.</summary>
-        private RaidSettings CurrentRaids => new RaidSettings
+        private RaidSettings CurrentRaids => _growth.Ease(new RaidSettings
         {
             SafeChance = raiderWaves.SafeRaidChance,
             ShortcutChance = raiderWaves.ShortcutRaidChance,
@@ -120,7 +133,7 @@ namespace Game.Runtime
             ShipStaggerSeconds = raiderWaves.ShipStaggerSeconds,
             MassChance = raiderWaves.MassRaidChance,
             MassShips = raiderWaves.MassRaidShips,
-        };
+        }, _dangerLevel);
 
         private void Awake()
         {
@@ -174,7 +187,6 @@ namespace Game.Runtime
             _combat.TurretFired += HandleTurretFired;
             _combat.ThreatImpactedModule += HandleThreatImpactedModule;
             _combat.AsteroidShowerStarted += HandleAsteroidShowerStartedAudio;
-            _combat.AsteroidDestroyed += HandleAsteroidDestroyed;
             _combat.AsteroidHitStation += HandleAsteroidHitStation;
             _combat.RaiderFired += HandleRaiderFired;
         }
@@ -426,7 +438,7 @@ namespace Game.Runtime
 
         /// <summary>
         /// Asteroit yağmuru veya yakındaki tekil asteroitler için hedef döngü ses düzeyini (<c>0 .. 0.35</c>) hesaplar.
-        /// Yağmurda <c>0.35</c>; yakındaki asteroitlerde trene en yakın mesafeye göre daha kısık (<c>0 .. 0.22</c>).
+        /// İkisi de trene en yakın taşın uzaklığına göre kısılır; yağmur yakındayken <c>0.35</c>, tekil taşlar en çok <c>0.22</c>.
         /// O(M), 0 GC.
         /// </summary>
         public float CalculateAsteroidAudioVolume()
@@ -434,11 +446,6 @@ namespace Game.Runtime
             if (_combat == null || _safeZone || _rewinding || _sheltered)
             {
                 return 0f;
-            }
-
-            if (_combat.IsAsteroidShowerActive)
-            {
-                return AudioFeedback.AsteroidShowerVolume;
             }
 
             ShipChain chain = chainController != null ? chainController.Chain : null;
@@ -453,8 +460,7 @@ namespace Game.Runtime
             float maxX = headPos.X > tailPos.X ? headPos.X : tailPos.X;
             float trainZ = headPos.Z;
 
-            float nearestSq = AsteroidAudioRange * AsteroidAudioRange;
-            bool found = false;
+            float nearestSq = float.MaxValue;
             int maxThreats = _combat.MaxThreats;
             for (int i = 0; i < maxThreats; i++)
             {
@@ -471,17 +477,16 @@ namespace Game.Runtime
                 if (distSq < nearestSq)
                 {
                     nearestSq = distSq;
-                    found = true;
                 }
             }
 
-            if (!found)
+            float nearest = Mathf.Sqrt(nearestSq);
+            if (_combat.IsAsteroidShowerActive)
             {
-                return 0f;
+                return AudioFeedback.AsteroidShowerVolume * (AudioFeedback.Current != null ? AudioFeedback.Current.VolumeAt(nearest) : 1f);
             }
 
-            float proximity = 1f - (Mathf.Sqrt(nearestSq) / AsteroidAudioRange);
-            return AudioFeedback.AsteroidNearbyMaxVolume * proximity;
+            return AudioFeedback.AsteroidNearbyMaxVolume * Mathf.Max(0f, 1f - (nearest / AsteroidAudioRange));
         }
 
         /// <summary>
@@ -639,7 +644,6 @@ namespace Game.Runtime
             _combat.TurretFired -= HandleTurretFired;
             _combat.ThreatImpactedModule -= HandleThreatImpactedModule;
             _combat.AsteroidShowerStarted -= HandleAsteroidShowerStartedAudio;
-            _combat.AsteroidDestroyed -= HandleAsteroidDestroyed;
             _combat.AsteroidHitStation -= HandleAsteroidHitStation;
             _combat.RaiderFired -= HandleRaiderFired;
         }
@@ -772,7 +776,7 @@ namespace Game.Runtime
                 laneEdgeOffsetZ: -1f, // Seçilen üst/alt kenara göre simülasyondaki asimetrik doğuş mesafesi kullanılır
                 hazardFactor: asteroidWaves.ShowerHazardFactor,
                 baseWaves: asteroidWaves.WaveCount,
-                baseAsteroidsPerWave: asteroidWaves.AsteroidsPerWave,
+                baseAsteroidsPerWave: _growth.WaveStones(asteroidWaves.AsteroidsPerWave, _dangerLevel),
                 baseWaveGapSeconds: asteroidWaves.WaveGapSeconds,
                 hitPoints: asteroidWaves.ShowerHitPoints,
                 damage: asteroidWaves.ShowerDamage,
@@ -941,22 +945,17 @@ namespace Game.Runtime
             AudioFeedback.Current?.Play(SfxKind.Warning);
         }
 
-        private void HandleAsteroidDestroyed()
-        {
-            AudioFeedback.Current?.Play(SfxKind.AsteroidBreak);
-        }
-
-        // Bina peronun önünde kalabilir; patlama, görünsün diye uçuş düzleminde çizilir
+        // Taş binanın arkasında kaldıysa patlaması da arkada kalır: patlama derinliğe bakarak çizilir
         private void HandleAsteroidHitStation(FlightVector2 position)
         {
-            AudioFeedback.Current?.Play(SfxKind.AsteroidBreak);
+            AudioFeedback.Current?.PlayAt(SfxKind.AsteroidBreak, position);
             float planeY = shipController != null ? shipController.FlightPlaneY : 0f;
             SpawnRockBurst(new Vector3(position.X, planeY, position.Z));
         }
 
         private void HandleThreatImpactedModule(ThreatImpactEvent impact)
         {
-            AudioFeedback.Current?.Play(SfxKind.Impact);
+            AudioFeedback.Current?.PlayAt(SfxKind.Impact, impact.Position);
             float planeY = shipController != null ? shipController.FlightPlaneY : 0f;
             SpawnRockBurst(new Vector3(impact.Position.X, planeY, impact.Position.Z));
         }
@@ -966,7 +965,11 @@ namespace Game.Runtime
             AudioFeedback.Current?.Play(SfxKind.TurretShot);
             if (shot.TargetKind == ThreatKind.Pirate)
             {
-                AudioFeedback.Current?.Play(SfxKind.Impact);
+                AudioFeedback.Current?.PlayAt(SfxKind.Impact, shot.TargetPosition);
+            }
+            else if (shot.TargetDestroyed)
+            {
+                AudioFeedback.Current?.PlayAt(SfxKind.AsteroidBreak, shot.TargetPosition);
             }
 
             if (poolManager == null || chainController == null || chainController.Chain == null)
@@ -1064,8 +1067,8 @@ namespace Game.Runtime
 
         private void HandleRaiderFired(RaiderShotEvent shot)
         {
-            AudioFeedback.Current?.Play(SfxKind.EnemyShot);
-            AudioFeedback.Current?.Play(SfxKind.Impact);
+            AudioFeedback.Current?.PlayAt(SfxKind.EnemyShot, shot.Origin);
+            AudioFeedback.Current?.PlayAt(SfxKind.Impact, shot.Target);
 
             if (poolManager == null)
             {

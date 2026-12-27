@@ -40,6 +40,7 @@ namespace Game.Simulation
             EconomyRules economy = null)
         {
             _economy = economy ?? EconomyRules.Default;
+            PayPercent = _economy.DeliveryPayPercent;
             _platform = platform;
             _enqueueGroup = enqueueGroup;
             _enqueueVip = enqueueVip;
@@ -47,6 +48,9 @@ namespace Game.Simulation
 
         /// <summary>Şu an satılan teklifler. O(1).</summary>
         public MarketBoard Board { get; } = new MarketBoard(MaxOffers);
+
+        /// <summary>Bundan sonra eklenen yüklerin ücreti (değerin yüzdesi); tezgâhtaki yüklerin ücreti değişmez. O(1).</summary>
+        public int PayPercent { get; set; }
 
         /// <summary>Pazarı açık olan istasyon; henüz açılmadıysa 0. O(1).</summary>
         public int StationNodeId { get; private set; }
@@ -79,7 +83,7 @@ namespace Game.Simulation
                 throw new ArgumentOutOfRangeException(nameof(cargo), cargo.OfferId, "Teklif kimliği aralık dışında.");
             }
 
-            float reward = StationContracts.GetReward(StationNodeId, cargo.RequiredModuleKind, cargo.Value, _economy);
+            float reward = StationContracts.GetReward(StationNodeId, cargo.RequiredModuleKind, cargo.Value, _economy, PayPercent);
             Board.TryAddOfferUnsorted(CreateOffer(cargo.OfferId, in cargo, cargo.Name, reward, contract.DestinationNodeId));
             if (_enqueueGroup != null && cargo.RequiredModuleKind == ModuleKind.Passenger)
             {
@@ -133,7 +137,7 @@ namespace Game.Simulation
 
             if (shouldShow)
             {
-                Board.TryAddOffer(CreateOffer(VipOfferId, in cargo, vipName, cargo.Value * _economy.DeliveryPayPercent / 100f * rewardFactor, destinationNodeId));
+                Board.TryAddOffer(CreateOffer(VipOfferId, in cargo, vipName, cargo.Value * PayPercent / 100f * rewardFactor, destinationNodeId));
                 if (_enqueueVip != null)
                 {
                     _tickets[VipOfferId - 1] = _enqueueVip(VipOfferId);

@@ -1,4 +1,5 @@
 using UnityEngine;
+using Game.Simulation;
 
 namespace Game.Runtime
 {
@@ -82,10 +83,17 @@ namespace Game.Runtime
         private const float TankerEngineMaxPitch = 1.04f;
         private const float TankerFadeRate = 2.0f;
 
+        // Oyuncunun ses ayarının kaydı (PlayerPrefs)
+        public const string VolumeKey = "LastLifeline.Volume";
+        public const string MutedKey = "LastLifeline.Muted";
+
         private readonly AudioClip[] _clips = new AudioClip[SfxCount];
         private readonly AudioSource[] _pool = new AudioSource[PoolSize];
         private readonly SfxKind[] _slotKinds = new SfxKind[PoolSize];
         private readonly float[] _lastPlayTimes = new float[SfxCount];
+        private readonly float[] _lastVolumes = new float[SfxCount];
+        private SoundTuning _tuning = SoundTuning.Default;
+        private ShipChainController _train;
 
         private AudioSource _engineSource;
         private AudioSource _repairSource;
@@ -102,6 +110,38 @@ namespace Game.Runtime
 
         /// <summary>Tüm sesler kapalıysa <c>true</c>. O(1).</summary>
         public bool IsMuted => _muted;
+
+        /// <summary>Oyuncunun ses ayarı; değiştirince <see cref="ApplyVolume"/> çağrılır. O(1).</summary>
+        public VolumeSetting Volume { get; private set; } = new VolumeSetting(
+            SoundTuning.Default.StartPercent, muted: false, SoundTuning.Default.StepPercent);
+
+        /// <summary>Mesafe ayarını ve treni alır, kayıtlı ses düzeyini geri yükler. Oyun açılırken bir kez çağrılır.</summary>
+        public void Configure(in SoundTuning tuning, ShipChainController train)
+        {
+            _tuning = tuning;
+            _train = train;
+            Volume = new VolumeSetting(
+                PlayerPrefs.GetInt(VolumeKey, tuning.StartPercent), PlayerPrefs.GetInt(MutedKey, 0) != 0, tuning.StepPercent);
+            ApplyVolume();
+        }
+
+        /// <summary><see cref="Volume"/> düzeyini bütün seslere uygular. O(P), 0 GC.</summary>
+        public void ApplyVolume()
+        {
+            AudioListener.volume = Volume.Percent / (float)VolumeSetting.MaxPercent;
+            SetMuted(Volume.IsMuted);
+        }
+
+        /// <summary>Ses düzeyini sonraki açılış için kaydeder; yalnızca menüde değişince çağrılır.</summary>
+        public void SaveVolume()
+        {
+            PlayerPrefs.SetInt(VolumeKey, Volume.Percent);
+            PlayerPrefs.SetInt(MutedKey, Volume.IsMuted ? 1 : 0);
+            PlayerPrefs.Save();
+        }
+
+        /// <summary>Trenden bu kadar uzaktaki olayın ses çarpanı. O(1), 0 GC.</summary>
+        public float VolumeAt(float distance) => _tuning.VolumeAt(distance);
 
         private void Awake()
         {
@@ -202,9 +242,6 @@ namespace Game.Runtime
                 }
             }
         }
-
-        /// <summary>Ses açık/kapalı durumunu tersine çevirir. O(P), 0 GC.</summary>
-        public void ToggleMuted() => SetMuted(!_muted);
 
         /// <summary>Oyun duraklatıldığında döngüdeki tüm sesleri anında susturur. O(1), 0 GC.</summary>
         public void SetPaused(bool paused)
@@ -403,9 +440,16 @@ namespace Game.Runtime
 
         /// <summary>
         /// Verilen efekt sesini önceden ayrılmış havuzdan çalar. Aynı ses bekleme süresindeyse atlanır, hâlâ
-        /// çalıyorsa kendi yuvasında yeniden başlatılarak üst üste yığılma engellenir. O(P), 0 GC.
+        /// çalıyorsa kendi yuvasında yeniden başlatılarak üst üste yığılma engellenir. Mesafeye bakmaz: arayüz sesleri
+        /// ve uyarılar içindir. O(P), 0 GC.
         /// </summary>
-        public void Play(SfxKind kind)
+        public void Play(SfxKind kind) => Play(kind, 1f);
+
+        /// <summary>Uçuş düzlemindeki bir olayın sesini, trenin en yakın parçasına uzaklığına göre kısarak çalar. O(P + n), 0 GC.</summary>
+        public void PlayAt(SfxKind kind, FlightVector2 position)
+            => Play(kind, _tuning.VolumeAt(SoundTuning.DistanceToTrain(_train != null ? _train.Chain : null, position)));
+
+        private void Play(SfxKind kind, float scale)
         {
             if (_muted)
             {
@@ -425,12 +469,16 @@ namespace Game.Runtime
             }
 
             float now = Time.unscaledTime;
-            if (now - _lastPlayTimes[idx] < Cooldowns[idx])
+            float volume = Volumes[idx] * scale;
+
+            // Uzaktaki kısık ses, hemen ardından gelen yakındaki sesi bekletmez
+            if (now - _lastPlayTimes[idx] < Cooldowns[idx] && volume <= _lastVolumes[idx])
             {
                 return;
             }
 
             _lastPlayTimes[idx] = now;
+            _lastVolumes[idx] = volume;
 
             int chosen = -1;
             int freeSlot = -1;
@@ -442,7 +490,7 @@ namespace Game.Runtime
                     continue;
                 }
 
-                if (src.isPlaying && _slotKinds[i] == kind)
+                if (src.isPlaying && _slotKinds[i] == kind && src.volume <= volume)
                 {
                     chosen = i;
                     break;
@@ -469,7 +517,7 @@ namespace Game.Runtime
             _slotKinds[chosen] = kind;
             target.Stop();
             target.clip = clip;
-            target.volume = Volumes[idx];
+            target.volume = volume;
             target.pitch = 1f;
             target.Play();
         }
