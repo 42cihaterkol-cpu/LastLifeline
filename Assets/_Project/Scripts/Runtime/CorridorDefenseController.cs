@@ -138,6 +138,7 @@ namespace Game.Runtime
 
             _combat = new CorridorCombatSimulation(maxThreats);
             _combat.ConfigureAsteroids(asteroidWaves.Asteroid);
+            _combat.Stations = _stations;
             ConfigureTurrets(TurretSpec.Default);
             _threatViews = new PooledEntity[maxThreats];
             _threatViewIds = new int[maxThreats];
@@ -174,6 +175,7 @@ namespace Game.Runtime
             _combat.ThreatImpactedModule += HandleThreatImpactedModule;
             _combat.AsteroidShowerStarted += HandleAsteroidShowerStartedAudio;
             _combat.AsteroidDestroyed += HandleAsteroidDestroyed;
+            _combat.AsteroidHitStation += HandleAsteroidHitStation;
             _combat.RaiderFired += HandleRaiderFired;
         }
 
@@ -192,15 +194,18 @@ namespace Game.Runtime
 
         private bool _safeZone;
         private bool _nearStation;
+        private float _dockAhead = float.PositiveInfinity;
+        private float _dockBehind = float.PositiveInfinity;
+        private StationObstacles _stations;
         private bool _rewinding;
         private bool _sheltered;
 
-        /// <summary>Hedef istasyona bu mesafe kala yeni asteroit gelmez. O(1).</summary>
+        /// <summary>Hedef istasyona bu mesafe kala yeni korsan baskını başlamaz. O(1).</summary>
         public float StationClearDistance => asteroidWaves.StationClearDistance;
 
         /// <summary>
-        /// Trenin istasyon yaklaşma bölgesinde olup olmadığını bildirir. Bölgede yeni asteroit üretilmez,
-        /// sahadakiler kendi hattında devam eder; başlamış korsan baskını varışa kadar sürer. O(C), 0 GC.
+        /// Trenin istasyon yaklaşma bölgesinde olup olmadığını bildirir. Bölgede yeni korsan baskını başlamaz; başlamış olan
+        /// ve asteroitler varışa kadar sürer. O(1), 0 GC.
         /// </summary>
         public void SetStationApproach(bool near)
         {
@@ -210,15 +215,37 @@ namespace Game.Runtime
             }
 
             _nearStation = near;
-            if (!near || _combat == null)
+            if (near)
             {
-                return;
+                _raids.Cancel();
             }
-
-            _showers.CancelShower();
-            _raids.Cancel();
-            _combat.StopNewAsteroids();
         }
+
+        /// <summary>
+        /// Varılacak ve kalkılan istasyona kalan yolu bildirir. Yanaşmadan önce yetişemeyecek taş hiç başlatılmaz; böylece
+        /// uyarısı çıkan taş mutlaka gelir. O(1), 0 GC.
+        /// </summary>
+        /// <param name="ahead">Gidilen istasyona kalan yol.</param>
+        /// <param name="behind">Kalkılan istasyona kalan yol.</param>
+        public void SetDockDistance(float ahead, float behind)
+        {
+            _dockAhead = ahead;
+            _dockBehind = behind;
+        }
+
+        /// <summary>Taşların parçalanacağı, sahnede duran istasyonları verir. O(1).</summary>
+        public void SetStations(StationObstacles stations)
+        {
+            _stations = stations;
+            if (_combat != null)
+            {
+                _combat.Stations = stations;
+            }
+        }
+
+        /// <summary>Tren bu hızla giderse, verilen süreden önce bir istasyona yanaşmış olur mu. O(1), 0 GC.</summary>
+        private bool DocksWithin(float seconds, float forwardSpeed)
+            => forwardSpeed >= 0f ? forwardSpeed * seconds > _dockAhead : -forwardSpeed * seconds > _dockBehind;
 
         /// <summary>
         /// Zaman Pusulası geri sarmaya başlayınca sahadaki asteroit, korsan ve yağmuru temizler; sürerken yenisi
@@ -295,6 +322,7 @@ namespace Game.Runtime
         {
             _legSeconds = 0f;
             _legIsShortcut = shortcut;
+            SetDockDistance(float.PositiveInfinity, float.PositiveInfinity);
             _showers.BeginLeg(shortcut, CurrentShowers);
             _raids.BeginLeg(shortcut, CurrentRaids);
         }
@@ -458,21 +486,30 @@ namespace Game.Runtime
 
         /// <summary>
         /// Bekleyen yağmuru, yolun çekilen noktası geçildiyse ve kalkıştan beri bekleme süresi dolduysa başlatır.
-        /// <paramref name="travelled"/> etabın tamamlanan oranıdır (0..1). O(W × C), 0 GC.
+        /// İlk taşlar yanaşmadan önce yetişmeyecekse başlatmaz. O(W × C), 0 GC.
         /// </summary>
-        public void TryStartLegShower(float travelled)
+        /// <param name="travelled">Etabın tamamlanan oranı (0..1).</param>
+        /// <param name="legLength">Etabın uzunluğu.</param>
+        public void TryStartLegShower(float travelled, float legLength)
         {
-            if (!_showers.IsPending || _safeZone || _nearStation || _sheltered)
+            if (!_showers.IsPending || _safeZone || _sheltered || shipController == null)
             {
                 return;
             }
 
+            // Geri giden trende yalnızca yetişip yetişmeyeceğine bakılır
+            float speed = shipController.ForwardSpeed;
+            float arrival = _combat.ShowerArrivalSeconds(asteroidWaves.WarningSeconds, ShowerStoneSpeed);
+            float latest = speed < 0f ? (DocksWithin(arrival, speed) ? 0f : 1f) : 1f - (speed * arrival / Mathf.Max(1f, legLength));
+
             bool raidersPresent = _combat.CountRaiders() > 0 || _combat.PendingRaiderCount > 0;
-            if (_showers.TryStart(travelled, _legSeconds, raidersPresent, CurrentShowers, out bool shortcut))
+            if (_showers.TryStart(travelled, _legSeconds, raidersPresent, CurrentShowers, out bool shortcut, latest))
             {
                 TriggerAsteroidShowerAhead(shortcut);
             }
         }
+
+        private float ShowerStoneSpeed => asteroidWaves.ThreatSpeed * asteroidWaves.ShowerSpeedFactor;
 
         private void FixedUpdate()
         {
@@ -499,7 +536,7 @@ namespace Game.Runtime
                 TryFocusThreatAtScreenPoint(_pendingClickScreenPos);
             }
 
-            if (autoSpawnThreats && !_nearStation && _showers.StepSpawn(Time.fixedDeltaTime, CurrentShowers))
+            if (autoSpawnThreats && _showers.StepSpawn(Time.fixedDeltaTime, CurrentShowers))
             {
                 SpawnSideThreatWave();
             }
@@ -603,6 +640,7 @@ namespace Game.Runtime
             _combat.ThreatImpactedModule -= HandleThreatImpactedModule;
             _combat.AsteroidShowerStarted -= HandleAsteroidShowerStartedAudio;
             _combat.AsteroidDestroyed -= HandleAsteroidDestroyed;
+            _combat.AsteroidHitStation -= HandleAsteroidHitStation;
             _combat.RaiderFired -= HandleRaiderFired;
         }
 
@@ -688,11 +726,20 @@ namespace Game.Runtime
             ShipFlightState hull = shipController.CurrentState;
             float sideSign = side == ThreatSide.Top ? 1f : -1f;
             _combat.GetSidePacing(side, asteroidWaves.WarningSeconds, out float spawnOffsetZ, out float pacedWarning, out float speedMult);
+
+            // Shift'e basılsa bile taş, istasyon ekranı açılmadan önce görünmüş olmalı
+            float forwardSpeed = shipController.ForwardSpeed;
+            float fastest = shipController.IsBoosting ? forwardSpeed : forwardSpeed * shipController.BoostMultiplier;
+            if (DocksWithin(pacedWarning, fastest))
+            {
+                return;
+            }
+
             float effectiveSpeed = asteroidWaves.ThreatSpeed * speedMult;
             float speedLeadX = hull.Speed > 0.1f
                 ? Mathf.Clamp(hull.Speed * (pacedWarning + (spawnOffsetZ / Mathf.Max(1f, effectiveSpeed))) * 0.80f, 0f, 80f)
                 : 0f;
-            float leadOffsetX = (column * 4f) + speedLeadX;
+            float leadOffsetX = (column * 4f) + Mathf.Min(speedLeadX, _dockAhead);
             var spawnPos = new FlightVector2(hull.Position.X + leadOffsetX, hull.Position.Z + (sideSign * spawnOffsetZ));
             var velocity = new FlightVector2(0f, -sideSign * effectiveSpeed);
 
@@ -732,8 +779,9 @@ namespace Game.Runtime
                 zoneHalfWidth: asteroidWaves.ShowerZoneHalfWidth,
                 isShortcutRoute: shortcut,
                 warningSeconds: asteroidWaves.WarningSeconds,
-                asteroidSpeed: asteroidWaves.ThreatSpeed * asteroidWaves.ShowerSpeedFactor,
-                trainSpeed: hull.Speed);
+                asteroidSpeed: ShowerStoneSpeed,
+                trainSpeed: hull.Speed,
+                zoneLimitX: hull.Position.X + _dockAhead);
         }
 
         private void ComputeCameraOffscreenBounds()
@@ -896,6 +944,14 @@ namespace Game.Runtime
         private void HandleAsteroidDestroyed()
         {
             AudioFeedback.Current?.Play(SfxKind.AsteroidBreak);
+        }
+
+        // Bina peronun önünde kalabilir; patlama, görünsün diye uçuş düzleminde çizilir
+        private void HandleAsteroidHitStation(FlightVector2 position)
+        {
+            AudioFeedback.Current?.Play(SfxKind.AsteroidBreak);
+            float planeY = shipController != null ? shipController.FlightPlaneY : 0f;
+            SpawnRockBurst(new Vector3(position.X, planeY, position.Z));
         }
 
         private void HandleThreatImpactedModule(ThreatImpactEvent impact)

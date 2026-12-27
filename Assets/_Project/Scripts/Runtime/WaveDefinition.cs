@@ -48,7 +48,7 @@ namespace Game.Runtime
         [SerializeField, Range(0f, 1f)] private float showerLatestStart = 0.6f;
         [Tooltip("Her kaçıncı tekil asteroit sırası boş geçilir.")]
         [SerializeField, Min(1)] private int skippedTurn = 3;
-        [Tooltip("İstasyona bu kadar yol kala yeni asteroit gelmez; sahadakiler kendi hattında geçip gider.")]
+        [Tooltip("İstasyona bu kadar yol kala yeni korsan baskını başlamaz. Asteroitleri durdurmaz.")]
         [SerializeField, Min(0f)] private float stationClearDistance = 60f;
 
         [Header("Taşların hızı, boyu, ve yana kayması")]

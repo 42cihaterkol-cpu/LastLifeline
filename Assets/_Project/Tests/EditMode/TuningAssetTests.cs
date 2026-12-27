@@ -134,6 +134,7 @@ namespace Game.Tests.EditMode
             {
                 1.3f, 0.78f, 0.9f, 2.15f, 1.8f, 0.85f, 0.6f, 0.35f,
                 0.65f, 0.8f, 0.55f, 1.15f, 0.75f, 0.5f, 1.2f, 0.7f, 0.55f,
+                0.7f, // taşın görünen yarıçapı
                 0.14f, 0.15f, 0.78f, 1.22f, 10f, 0.85f,
                 8f, // değen taşların yana kayma hızı
                 0.6f, 1.5f,
@@ -227,6 +228,14 @@ namespace Game.Tests.EditMode
                 new FlightVector2(0f, z > 0f ? -6f : 6f), warningSeconds: 0f, lifetimeSeconds: hitPoints / 20f, hitPoints: hitPoints,
                 damage: hitPoints * 0.4f, sizeScale: 1.3f);
 
+        /// <summary>Taşların önüne duran 10 birimlik istasyon duvarı.</summary>
+        private static StationFootprint Wall()
+        {
+            var wall = new StationFootprint(-5f, 0f, 5f, 0f);
+            wall.AddTriangle(new ModelPoint(-5f, -3f, 0f), new ModelPoint(5f, -3f, 0f), new ModelPoint(0f, 6f, 0f));
+            return wall;
+        }
+
         private static long FlyThroughAsteroids(AsteroidTuning tuning)
         {
             long hash = 17;
@@ -236,6 +245,8 @@ namespace Game.Tests.EditMode
                 var combat = new CorridorCombatSimulation(maxThreats: 64, turretRange: 7f, turretDamage: 30f, turretFireInterval: 0.45f);
                 combat.SetLateralSpawnBounds(24f, 14f, 22f, 12f);
                 combat.ConfigureAsteroids(in tuning);
+                combat.Stations = new StationObstacles(1);
+                combat.Stations.Place(0, Wall(), 70f, 9f);
                 float x = 0f;
                 for (int i = 0; i < 1000; i++)
                 {
@@ -651,6 +662,9 @@ namespace Game.Tests.EditMode
             var combat = new CorridorCombatSimulation(maxThreats: 8);
             AsteroidTuning asteroid = AsteroidTuning.Default;
             asteroid.SlideSpeed = 0f;
+            Assert.Throws<ArgumentOutOfRangeException>(() => combat.ConfigureAsteroids(in asteroid));
+            asteroid = AsteroidTuning.Default;
+            asteroid.BodyRadius = 0f;
             Assert.Throws<ArgumentOutOfRangeException>(() => combat.ConfigureAsteroids(in asteroid));
 
             RaiderSettings raider = RaiderSettings.Default;

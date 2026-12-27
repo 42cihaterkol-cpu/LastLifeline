@@ -88,6 +88,8 @@ namespace Game.Runtime
         private readonly float[] _dockX = new float[6];
         // Ölçeklenmiş modellerin, kendi nesnelerinin merkezine göre sınırları
         private readonly Bounds[] _bounds = new Bounds[6];
+        // Modellerin taşlara değen yüzeyleri, kendi nesnelerine göre
+        private readonly StationFootprint[] _footprints = new StationFootprint[6];
         private Camera _view;
         private float _viewMargin;
         private CorridorCameraFollow _follow;
@@ -103,6 +105,9 @@ namespace Game.Runtime
 
         /// <summary>İstasyonun (0 tabanlı) model yolu; rota haritası da aynı modeli kullanır. O(1).</summary>
         public static string ResourcePath(int index) => ResourcePaths[index];
+
+        /// <summary>Sahnede duran istasyonların taşlara engel olan yüzeyleri. O(1).</summary>
+        public StationObstacles Obstacles { get; } = new StationObstacles(6);
 
         /// <summary>İstasyonun gizlenmeden önce ekran kenarından uzaklaşacağı payı ayarlar. O(1).</summary>
         public void Configure(float viewMargin) => _viewMargin = viewMargin;
@@ -144,6 +149,7 @@ namespace Game.Runtime
 
                     _models[i].transform.localScale *= _scale;
                     _bounds[i] = MeasureBounds(_models[i]);
+                    _footprints[i] = MeasureFootprint(_models[i], i);
                     ApplyStationMaterials(_models[i], MaterialSets[i]);
                     _models[i] = _models[i].transform.parent.gameObject;
                     _models[i].SetActive(false);
@@ -316,6 +322,15 @@ namespace Game.Runtime
         {
             _models[index].transform.position = PositionAt(index, _places.PositionOf(index));
             _models[index].SetActive(_places.IsPlaced(index));
+            if (_places.IsPlaced(index))
+            {
+                Vector3 position = _models[index].transform.position;
+                Obstacles.Place(index, _footprints[index], position.x, position.z);
+            }
+            else
+            {
+                Obstacles.Remove(index);
+            }
         }
 
         /// <summary>Bağlı trenin ortasının kokpite göre <c>X</c> farkı. O(n), 0 GC.</summary>
@@ -385,6 +400,49 @@ namespace Game.Runtime
             }
 
             return total;
+        }
+
+        /// <summary>
+        /// Modelin üçgenlerinden, taşların uçtuğu yükseklikteki yüzeyini çıkarır. Model dosyasında Read/Write kapalıysa
+        /// <c>null</c> döner ve taşlar o istasyondan geçer. Yalnızca <c>Awake</c>. O(model yüzeyi).
+        /// </summary>
+        private StationFootprint MeasureFootprint(GameObject model, int index)
+        {
+            Bounds bounds = _bounds[index];
+            var footprint = new StationFootprint(bounds.min.x, bounds.min.z, bounds.max.x, bounds.max.z);
+            Transform holder = model.transform.parent;
+            float height = OffsetOf(index).y;
+            foreach (MeshFilter part in model.GetComponentsInChildren<MeshFilter>(true))
+            {
+                Mesh mesh = part.sharedMesh;
+                if (mesh == null)
+                {
+                    continue;
+                }
+
+                if (!mesh.isReadable)
+                {
+                    Debug.LogWarning("[StationBackdrop] Modelin Read/Write ayarı kapalı, taşlar istasyondan geçer: " + holder.name, this);
+                    return null;
+                }
+
+                Matrix4x4 toHolder = holder.worldToLocalMatrix * part.transform.localToWorldMatrix;
+                Vector3[] vertices = mesh.vertices;
+                var points = new ModelPoint[vertices.Length];
+                for (int v = 0; v < vertices.Length; v++)
+                {
+                    Vector3 place = toHolder.MultiplyPoint3x4(vertices[v]);
+                    points[v] = new ModelPoint(place.x, place.y + height, place.z);
+                }
+
+                int[] triangles = mesh.triangles;
+                for (int t = 0; t < triangles.Length; t += 3)
+                {
+                    footprint.AddTriangle(in points[triangles[t]], in points[triangles[t + 1]], in points[triangles[t + 2]]);
+                }
+            }
+
+            return footprint;
         }
 
         private GameObject CreateStation(string resourcePath)

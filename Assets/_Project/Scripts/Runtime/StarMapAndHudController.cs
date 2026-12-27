@@ -244,6 +244,11 @@ namespace Game.Runtime
             _wasDocked = true;
             _station = new GameObject("StationBackdrop").AddComponent<StationBackdrop>();
             _station.Configure(rules.StationViewMargin);
+            if (defenseController != null)
+            {
+                defenseController.SetStations(_station.Obstacles);
+            }
+
             _mapView = new GameObject("RouteMapView").AddComponent<RouteMapView>();
             _mapView.Initialize(_starMap);
             _mapTexts = new RouteMapTexts(
@@ -836,6 +841,7 @@ namespace Game.Runtime
             if (defenseController != null)
             {
                 defenseController.SetStationApproach(_voyage.Remaining <= defenseController.StationClearDistance);
+                defenseController.SetDockDistance(_voyage.Remaining, _voyage.Progress);
             }
 
             UpdateLegThreats();
@@ -962,7 +968,7 @@ namespace Game.Runtime
         {
             if (defenseController != null)
             {
-                defenseController.TryStartLegShower(_voyage.Progress / _voyage.LegLength);
+                defenseController.TryStartLegShower(_voyage.Progress / _voyage.LegLength, _voyage.LegLength);
                 defenseController.UpdateLegRaid(_voyage.Progress, _voyage.LegLength);
             }
         }

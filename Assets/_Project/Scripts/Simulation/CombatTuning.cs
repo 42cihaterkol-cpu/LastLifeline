@@ -63,6 +63,9 @@ namespace Game.Simulation
         public float RadiusBase;
         public float RadiusGrowth;
 
+        /// <summary>Taşın görünen yarıçapı (boyu 1 iken); istasyona değip değmediği buna göre bulunur.</summary>
+        public float BodyRadius;
+
         /// <summary>Küçük taşın büyükten ne kadar hızlı olduğu.</summary>
         public float SizeSpeedBias;
         public float SpeedJitter;
@@ -109,6 +112,7 @@ namespace Game.Simulation
             HitRadius = 1.2f,
             RadiusBase = 0.7f,
             RadiusGrowth = 0.55f,
+            BodyRadius = 0.7f,
             SizeSpeedBias = 0.14f,
             SpeedJitter = 0.15f,
             SpeedMin = 0.78f,

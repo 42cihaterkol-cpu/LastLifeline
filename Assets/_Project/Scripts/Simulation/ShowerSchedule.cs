@@ -34,6 +34,9 @@ namespace Game.Simulation
     /// </summary>
     public sealed class ShowerSchedule
     {
+        // Yağmur, ilk taşların istasyondan önce yetişebileceği son andan bu kadar (yolun payı) önce başlatılır
+        private const float ArrivalMargin = 0.1f;
+
         private readonly float _earliestStart;
         private readonly float _latestStart;
         private readonly int _skippedTurn;
@@ -135,9 +138,6 @@ namespace Game.Simulation
             }
         }
 
-        /// <summary>İstasyona yaklaşıldı: bekleyen yağmur bu etapta artık başlamaz. O(1), 0 GC.</summary>
-        public void CancelShower() => IsPending = false;
-
         /// <summary>Etap bitti: bekleyen yağmur ve fırtına durumu silinir. O(1), 0 GC.</summary>
         public void EndLeg()
         {
@@ -148,18 +148,23 @@ namespace Game.Simulation
 
         /// <summary>
         /// Bekleyen yağmurun zamanı geldiyse onu başlatılmış sayar: yolun çekilen noktası geçilmiş, kalkış bekleme süresi
-        /// dolmuş ve korsan kalmamış olmalıdır. Etap başına en çok bir kez <c>true</c> döner. O(1), 0 GC.
+        /// dolmuş ve korsan kalmamış olmalıdır. İlk taşlar istasyondan önce yetişmeyecekse başlamaz, uyarısı da çıkmaz; yetişsin
+        /// diye gerekirse çekilen noktadan erken başlar. Etap başına en çok bir kez <c>true</c> döner. O(1), 0 GC.
         /// </summary>
         /// <param name="travelled">Etabın tamamlanan oranı (0..1).</param>
         /// <param name="legSeconds">Kalkıştan beri geçen süre.</param>
         /// <param name="raidersPresent">Sahada veya sırada korsan var mı.</param>
         /// <param name="settings">Asset değerleri.</param>
         /// <param name="shortcut">Yağmur kestirme hattın yoğunluğunda mı olacak.</param>
+        /// <param name="latestTravelled">Bu orandan sonra başlayan yağmurun taşları istasyondan önce yetişemez.</param>
         public bool TryStart(
-            float travelled, float legSeconds, bool raidersPresent, in ShowerSettings settings, out bool shortcut)
+            float travelled, float legSeconds, bool raidersPresent, in ShowerSettings settings, out bool shortcut,
+            float latestTravelled = 1f)
         {
             shortcut = _onShortcut;
-            if (!IsPending || legSeconds < settings.GraceSeconds || travelled < _startsAt || raidersPresent)
+            float startsAt = Math.Max(_earliestStart, Math.Min(_startsAt, latestTravelled - ArrivalMargin));
+            if (!IsPending || legSeconds < settings.GraceSeconds || travelled < startsAt || travelled > latestTravelled
+                || raidersPresent)
             {
                 return false;
             }

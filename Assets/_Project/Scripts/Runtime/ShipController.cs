@@ -88,6 +88,20 @@ namespace Game.Runtime
         public bool IsBoosting => _pendingInput.Boost && _pendingInput.Throttle > 0f && !CurrentState.IsOutOfFuel
             && !_docked && !_rewinding && !_held;
 
+        /// <summary>Öne doğru hız; geri giderken eksidir. O(1), 0 GC.</summary>
+        public float ForwardSpeed
+        {
+            get
+            {
+                ShipFlightState state = CurrentState;
+                FlightVector2 ahead = state.Forward;
+                return (state.Velocity.X * ahead.X) + (state.Velocity.Z * ahead.Z);
+            }
+        }
+
+        /// <summary>Shift'in azami hıza katkısı. O(1), 0 GC.</summary>
+        public float BoostMultiplier => _simulation != null ? _simulation.Spec.BoostMultiplier : 1f;
+
         /// <summary>Uçuş girdisi kilitliyse (ör. Game Over) <c>true</c>. O(1).</summary>
         public bool IsInputLocked => _inputLocked;
 

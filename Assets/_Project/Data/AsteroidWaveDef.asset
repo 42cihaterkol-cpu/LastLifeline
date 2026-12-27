@@ -58,6 +58,7 @@ MonoBehaviour:
     HitRadius: 1.2
     RadiusBase: 0.7
     RadiusGrowth: 0.55
+    BodyRadius: 0.7
     SizeSpeedBias: 0.14
     SpeedJitter: 0.15
     SpeedMin: 0.78

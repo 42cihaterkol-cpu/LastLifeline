@@ -146,13 +146,46 @@ namespace Game.Tests.EditMode
             Assert.That(onShortcut, Is.EqualTo(shortcut));
         }
 
-        [Test]
-        public void Shower_IsCancelled_NearTheStationAndAtTheEndOfTheLeg()
-        {
-            ShowerSchedule near = WithPendingShower();
-            near.CancelShower();
-            Assert.That(TryStart(near, 0.9f), Is.False);
+        private static bool TryStart(ShowerSchedule schedule, float travelled, float latest)
+            => schedule.TryStart(travelled, 60f, false, Settings(), out _, latest);
 
+        /// <summary>Taşları yetişmeyecek yağmur başlamaz (uyarı da çıkmaz); tren yavaşlayıp yetişir olunca başlar.</summary>
+        [Test]
+        public void Shower_NeverStarts_WhenItsStonesCannotArrive()
+        {
+            ShowerSchedule schedule = WithPendingShower();
+            Assert.That(TryStart(schedule, 0.7f, latest: 0.69f), Is.False);
+            Assert.That(TryStart(schedule, 0.95f, latest: 0.4f), Is.False);
+            Assert.That(schedule.IsPending, Is.True);
+            Assert.That(TryStart(schedule, 0.95f, latest: 1f), Is.True);
+        }
+
+        /// <summary>Hangi nokta çekilmiş olursa olsun yağmur, yetişebileceği son andan önce başlar ve kaçırılmaz.</summary>
+        [Test]
+        public void Shower_StartsEarlier_SoThatItsStonesArrive()
+        {
+            for (uint seed = 1; seed <= 200; seed++)
+            {
+                var schedule = new ShowerSchedule(seed * 0x9E3779B9u, Interval);
+                ShowerSettings always = Settings();
+                always.SafeChance = 1f;
+                schedule.BeginLeg(false, in always);
+                float started = -1f;
+                for (float travelled = 0f; travelled <= 1f && started < 0f; travelled += 0.01f)
+                {
+                    if (schedule.TryStart(travelled, 60f, false, in always, out _, latestTravelled: 0.45f))
+                    {
+                        started = travelled;
+                    }
+                }
+
+                Assert.That(started, Is.InRange(0.19f, 0.45f), "tohum " + seed);
+            }
+        }
+
+        [Test]
+        public void Shower_IsCancelled_AtTheEndOfTheLeg()
+        {
             ShowerSchedule docked = WithStormShower();
             docked.EndLeg();
             Assert.That(docked.IsPending, Is.False);
@@ -304,7 +337,6 @@ namespace Game.Tests.EditMode
                 schedule.TryStart(0.9f, 60f, false, in settings, out _);
                 schedule.RestoreStorm(false);
                 schedule.RestartSpawnTimer(in settings);
-                schedule.CancelShower();
                 schedule.EndLeg();
                 ShowerSchedule.ChancePercent(true, true, in settings);
             }

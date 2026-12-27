@@ -268,6 +268,9 @@ namespace Game.Simulation
         /// <summary>Bir asteroit taret atışıyla parçalandığında tetiklenir.</summary>
         public event Action AsteroidDestroyed;
 
+        /// <summary>Bir taş istasyon modeline değip parçalanınca, değdiği yerle tetiklenir.</summary>
+        public event Action<FlightVector2> AsteroidHitStation;
+
         /// <summary>Tıkla-Odaklan hedefi değiştiğinde (<c>0</c> = odak temizlendi) tetiklenir.</summary>
         public event Action<int> FocusTargetChanged;
 
@@ -302,13 +305,16 @@ namespace Game.Simulation
                 && tuning.SizeBase > 0f && tuning.HitPointsBase > 0f && tuning.HitRadius > 0f && tuning.RadiusBase > 0f
                 && tuning.SpeedMin > 0f && tuning.SpeedMax >= tuning.SpeedMin && tuning.SpawnDelayMax >= 0f
                 && tuning.TopWarningSeconds >= 0f && tuning.DamageBase >= 0f && tuning.CrowdedDelay >= 0f
-                && tuning.SlideSpeed > 0f))
+                && tuning.SlideSpeed > 0f && tuning.BodyRadius > 0f))
             {
                 throw new ArgumentOutOfRangeException(nameof(tuning), "Asteroit ayarları geçersiz.");
             }
 
             _tuning = tuning;
         }
+
+        /// <summary>Taşların parçalanacağı, sahnede duran istasyonlar; yoksa <c>null</c>. O(1).</summary>
+        public StationObstacles Stations { get; set; }
 
         /// <summary>Bütün taretlerin menzilini, hasarını ve atış aralığını ayarlar. O(1), 0 GC.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Değerlerden biri pozitif değilse.</exception>
@@ -464,6 +470,23 @@ namespace Game.Simulation
         }
 
         /// <summary>
+        /// Uyarıdan, ilk dalganın trenin hattına varmasına kadar geçen en uzun süre (sn); yağmurun hangi yandan geleceği
+        /// önceden bilinmediği için yavaş yan sayılır. O(1), 0 GC.
+        /// </summary>
+        /// <param name="warningSeconds">Asset'teki uyarı süresi.</param>
+        /// <param name="asteroidSpeed">Asset'teki yağmur hızı.</param>
+        public float ShowerArrivalSeconds(float warningSeconds, float asteroidSpeed)
+            => MathF.Max(
+                ShowerArrivalSeconds(ThreatSide.Top, warningSeconds, asteroidSpeed),
+                ShowerArrivalSeconds(ThreatSide.Bottom, warningSeconds, asteroidSpeed));
+
+        private float ShowerArrivalSeconds(ThreatSide side, float warningSeconds, float asteroidSpeed)
+        {
+            GetSidePacing(side, warningSeconds, out float distance, out float warning, out float speedScale);
+            return warning + _tuning.SpawnDelayMax + (distance / MathF.Max(1f, asteroidSpeed * _tuning.ShowerSpeedScale * speedScale));
+        }
+
+        /// <summary>
         /// Kopuk/sürüklenen vagonların mevcut dünya pozisyonlarını çarpışma kontrolü için önceden ayrılmış
         /// sabit boyutlu tampona senkronize eder. O(S + k), 0 GC.
         /// </summary>
@@ -613,6 +636,7 @@ namespace Game.Simulation
         /// Dalgalar arasında <c>WaveGapSeconds</c> geçiş boşluğu bırakır; böylece oyuncu durup bekleyebilir,
         /// taret + <c>Freight</c> tamponuyla içinden geçebilir veya dalga aralarından sıyrılabilir.
         /// </para>
+        /// <para><paramref name="zoneLimitX"/>: yağmur bölgesinin ortası bu noktadan (varış istasyonu) ileri düşmez.</para>
         /// </summary>
         public bool TriggerAsteroidShower(
             float zoneCenterX,
@@ -629,7 +653,8 @@ namespace Game.Simulation
             float damage = 35f,
             float zoneHalfWidth = 8f,
             uint seed = 0u,
-            float trainSpeed = 0f)
+            float trainSpeed = 0f,
+            float zoneLimitX = float.PositiveInfinity)
         {
             if (hazardFactor < 1f || baseWaves <= 0 || baseAsteroidsPerWave <= 0 || baseWaveGapSeconds <= 0f || asteroidSpeed <= 0f)
             {
@@ -675,7 +700,7 @@ namespace Game.Simulation
             _shower = new AsteroidShowerState
             {
                 IsActive = true,
-                ZoneCenterX = zoneCenterX + leadX,
+                ZoneCenterX = MathF.Min(zoneCenterX + leadX, zoneLimitX),
                 ZoneCenterZ = zoneCenterZ,
                 LaneEdgeOffsetZ = effectiveLaneOffsetZ,
                 ZoneHalfWidth = zoneHalfWidth * _tuning.ShowerSpread,
@@ -859,7 +884,7 @@ namespace Game.Simulation
                 }
 
                 MoveThreat(ref threat, deltaTime);
-                if (CheckCollisionAgainstChain(chain, ref threat) || IsOutOfBounds(in threat, hullPos))
+                if (CheckCollisionAgainstChain(chain, ref threat) || BreaksOnStation(in threat) || IsOutOfBounds(in threat, hullPos))
                 {
                     DeactivateThreat(i);
                 }
@@ -931,6 +956,18 @@ namespace Game.Simulation
                 threat.Position.Z + (threat.Velocity.Z * deltaTime));
         }
 
+        /// <summary>Taş istasyon modeline değdiyse parçalandığını bildirir; istasyon hasar almaz. 0 GC.</summary>
+        private bool BreaksOnStation(in SideThreatState threat)
+        {
+            if (Stations == null || !Stations.Touches(threat.Position.X, threat.Position.Z, threat.SizeScale * _tuning.BodyRadius))
+            {
+                return false;
+            }
+
+            AsteroidHitStation?.Invoke(threat.Position);
+            return true;
+        }
+
         private bool IsOutOfBounds(in SideThreatState threat, FlightVector2 hull)
             => MathF.Abs(threat.Position.X - hull.X) > MaxHorizontalCullDistance
                 || MathF.Abs(threat.Position.Z - hull.Z) > MaxLateralCullDistance;
@@ -954,8 +991,8 @@ namespace Game.Simulation
         }
 
         /// <summary>
-        /// Tren istasyondayken veya yardım beklerken sahadakileri ekrandan çıkarır: taşlar kendi hatlarında geçip gider,
-        /// kimse çarpmaz, ateş etmez, yenisi gelmez. Önce <see cref="StopNewAsteroids"/> ve <see cref="WithdrawRaiders"/> çağrılmış olmalıdır. O(C × M), 0 GC.
+        /// Tren istasyondayken veya yardım beklerken sahadakileri ekrandan çıkarır: taşlar kendi hatlarında geçip gider
+        /// (istasyona değen parçalanır), trene kimse çarpmaz, ateş etmez, yenisi gelmez. Önce <see cref="StopNewAsteroids"/> ve <see cref="WithdrawRaiders"/> çağrılmış olmalıdır. O(C × M), 0 GC.
         /// </summary>
         /// <param name="chain">Duran tren.</param>
         /// <param name="deltaTime">Zaman adımı.</param>
@@ -991,7 +1028,7 @@ namespace Game.Simulation
                 }
 
                 MoveThreat(ref threat, deltaTime);
-                if (IsOutOfBounds(in threat, hull))
+                if (BreaksOnStation(in threat) || IsOutOfBounds(in threat, hull))
                 {
                     DeactivateThreat(i);
                 }
